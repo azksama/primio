@@ -5,6 +5,15 @@ $env:JAVA_HOME='C:/Program Files/Android/Android Studio/jbr'
 if(!$env:ANDROID_HOME){$env:ANDROID_HOME=Join-Path $env:LOCALAPPDATA 'Android/Sdk'}
 $env:PATH="$env:JAVA_HOME/bin;$env:PATH"
 $adb=Join-Path $env:ANDROID_HOME 'platform-tools/adb.exe'
+$isEmulator=$DeviceSerial -match '^emulator-[0-9]+$' -and (& $adb -s $DeviceSerial shell getprop ro.kernel.qemu) -eq '1'
+if(!$isEmulator){throw 'Use an Android Studio emulator dedicated to these player tests.'}
+
+function Get-PrimioEmulatorSetting([string]$scope,[string]$key) {
+ $value=& $adb -s $DeviceSerial shell settings --user current get $scope $key
+ if($LASTEXITCODE -ne 0){throw "Cannot read emulator setting $key."}
+ return [string]$value
+}
+
 $android=Join-Path $root 'apps/client/src-tauri/gen/android'
 $output=Join-Path $root 'tmp/player-tests'
 New-Item -ItemType Directory -Force $output | Out-Null
@@ -15,7 +24,9 @@ try {
  if($LASTEXITCODE -ne 0){throw 'Android test build failed'}
 } finally {Pop-Location}
 $fixture=Join-Path $output 'trailer.mp4'
-Invoke-WebRequest 'https://media.w3.org/2010/05/bunny/trailer.mp4' -OutFile $fixture
+if(!(Test-Path -LiteralPath $fixture -PathType Leaf)){
+ Invoke-WebRequest 'https://media.w3.org/2010/05/bunny/trailer.mp4' -OutFile $fixture
+}
 if((Get-FileHash $fixture -Algorithm SHA256).Hash -ne 'B2DED9AE5A20FA36CA8CEC49EF923BFFB5E1A51D9E8C1F8336273D2FA9D35FF0'){throw 'Unexpected video fixture checksum'}
 & $adb -s $DeviceSerial install --no-incremental -r "$android/app/build/outputs/apk/universal/debug/app-universal-debug.apk"
 if($LASTEXITCODE -ne 0){throw 'App installation failed'}
@@ -39,11 +50,54 @@ if($LASTEXITCODE -ne 0){throw 'Multitrack fixture creation failed'}
 if($LASTEXITCODE -ne 0){throw 'Multitrack fixture transfer failed'}
 
 & $adb -s $DeviceSerial shell pm grant fr.azks.primio android.permission.POST_NOTIFICATIONS
+if($LASTEXITCODE -ne 0){throw 'Notification permission grant failed'}
+$restoreTutorial=$false
+$unsetScales=@()
 try {
- $result=& $adb -s $DeviceSerial shell am instrument -w -r -e class $TestClass fr.azks.primio.test/androidx.test.runner.AndroidJUnitRunner
+ # The first-use Android overlay takes focus from PlayerActivity and consumes Back.
+ # Preserve both an absent setting ("null") and an explicitly empty value.
+ $previous=Get-PrimioEmulatorSetting secure immersive_mode_confirmations
+ if($previous -cne 'confirmed'){
+  if($previous -cnotin @('null','')){throw 'Unexpected full-screen tutorial state.'}
+  $restoreTutorial=$true
+  & $adb -s $DeviceSerial shell settings --user current put secure immersive_mode_confirmations confirmed
+  if($LASTEXITCODE -ne 0 -or (Get-PrimioEmulatorSetting secure immersive_mode_confirmations) -cne 'confirmed'){throw 'Cannot prepare the emulator full-screen tutorial.'}
+ }
+ # Android restores the animation scales but may persist an originally implicit default.
+ foreach($key in 'window_animation_scale','transition_animation_scale','animator_duration_scale'){
+  if((Get-PrimioEmulatorSetting global $key) -ceq 'null'){$unsetScales+=$key}
+ }
+ # Keep window transitions out of the time the player controls are visible.
+ $result=& $adb -s $DeviceSerial shell am instrument -w -r --no-window-animation -e class $TestClass fr.azks.primio.test/androidx.test.runner.AndroidJUnitRunner
+ $instrumentExit=$LASTEXITCODE
  $result | Set-Content (Join-Path $output 'instrumentation.txt') -Encoding utf8
  $result
- if(($result -join "`n") -notmatch 'OK \(\d+ tests\)'){throw 'Player instrumentation tests failed'}
+ if($instrumentExit -ne 0 -or $result -notcontains 'INSTRUMENTATION_CODE: -1' -or
+    !($result -match '^OK \([1-9]\d* tests?\)$') -or ($result -match '^INSTRUMENTATION_STATUS_CODE: -')){
+  throw 'Player instrumentation tests failed or skipped'
+ }
+ if($TestClass -eq 'fr.azks.primio.PlayerFlowTest'){
+  $tests=@($result -match '^INSTRUMENTATION_STATUS: test=.+' | Sort-Object -Unique)
+  $passed=@($result -match '^INSTRUMENTATION_STATUS_CODE: 0$')
+  if($result -notcontains 'OK (18 tests)' -or $tests.Count -ne 18 -or $passed.Count -ne 18){
+   throw 'Expected all 18 PlayerFlowTest cases to pass'
+  }
+ }
 } finally {
- & $adb -s $DeviceSerial shell rm -f /sdcard/Android/data/fr.azks.primio/files/validation.mp4 /sdcard/Android/data/fr.azks.primio/files/validation.mkv /sdcard/Android/data/fr.azks.primio/files/validation-preview.mp4
+ try {
+  if($restoreTutorial){
+   if($previous -ceq 'null'){
+    & $adb -s $DeviceSerial shell settings --user current delete secure immersive_mode_confirmations | Out-Null
+   }else{
+    & $adb -s $DeviceSerial shell "settings --user current put secure immersive_mode_confirmations ''"
+   }
+   if($LASTEXITCODE -ne 0 -or (Get-PrimioEmulatorSetting secure immersive_mode_confirmations) -cne $previous){throw 'Failed to restore the emulator full-screen tutorial.'}
+  }
+  foreach($key in $unsetScales){
+   & $adb -s $DeviceSerial shell settings --user current delete global $key | Out-Null
+   if($LASTEXITCODE -ne 0 -or (Get-PrimioEmulatorSetting global $key) -cne 'null'){throw "Failed to restore emulator setting $key."}
+  }
+ } finally {
+  & $adb -s $DeviceSerial shell rm -f /sdcard/Android/data/fr.azks.primio/files/validation.mp4 /sdcard/Android/data/fr.azks.primio/files/validation.mkv /sdcard/Android/data/fr.azks.primio/files/validation-preview.mp4
+ }
 }

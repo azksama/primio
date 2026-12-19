@@ -61,7 +61,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private lateinit var skipButton:TextView
  private lateinit var skipCountdown:PrimioCountdown
  private var countdownKey=""
- private var countdownElapsed=0f
+ private var countdownSeekFrom:Double?=null
  private lateinit var nextEpisodeButton:TextView
  private var currentSegment:JSONObject?=null
  private val skipped=mutableSetOf<Double>()
@@ -300,8 +300,15 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  }
  override fun surfaceDestroyed(holder:SurfaceHolder){release()}
  private fun release(){handler.removeCallbacks(timer);if(handle!=0L){emit(isFinishing);val old=handle;handle=0;nativeDestroy(old)}}
- private fun command(vararg args:String){if(handle==0L)return;try{nativeCommand(handle,JSONArray(args.toList()).toString())}catch(e:Exception){feedback("Commande indisponible")}}
+ private fun command(vararg args:String){
+  if(handle==0L)return
+  try{
+   nativeCommand(handle,JSONArray(args.toList()).toString())
+   if(args.firstOrNull()=="seek")countdownSeekFrom=position
+  }catch(e:Exception){feedback("Commande indisponible")}
+ }
  private fun poll(){if(handle==0L)return;try{
+  val wasPaused=last.optBoolean("paused")
   last=JSONObject(nativeState(handle));val nextPosition=last.optDouble("position",position);if(nextPosition!=position)stalledAt=SystemClock.elapsedRealtime();position=nextPosition;duration=last.optDouble("duration",duration)
   if(!loaded&&last.optBoolean("loaded")){loaded=true;showControls();if(options.optString("language")=="original"){val tracks=last.optJSONArray("tracks")?:JSONArray();val original=(0 until tracks.length()).map{tracks.getJSONObject(it)}.firstOrNull{it.optString("type")=="audio"&&Regex("(?i)\\boriginal\\b|\\bVO\\b").containsMatchIn(it.optString("title"))};original?.let{command("set","aid",it.optInt("id").toString())}};val subs=options.optJSONArray("subtitles")?:JSONArray();if(options.optBoolean("showSubtitles",true)&&options.optJSONObject("trackPreferences")?.optJSONObject("subtitle")==null){val preferred=options.optString("subtitleLanguage");val sub=(0 until subs.length()).map{subs.getJSONObject(it)}.firstOrNull{it.optString("lang")==preferred};if(sub!=null)selectExternalSubtitle(sub)};restoreTrackPreferences()}
   if(loaded)restoreTrackPreferences()
@@ -338,17 +345,25 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   val nextThreshold=if(hasOutro)30.0 else 60.0
   val nextAvailable=loaded&&hasNext&&duration>0&&((duration-position).coerceAtLeast(0.0)<=nextThreshold||currentSegment?.optString("kind")=="outro")
   val fallbackCountdown=!hasOutro&&!cancelledNext&&hasNext&&duration>63&&duration-position>60&&duration-position<=63&&currentSegment==null
-  countdownKey=upcoming?.let{it.optString("kind")+":"+it.optDouble("start")}?:if(fallbackCountdown)"next" else ""
-  countdownElapsed=when{upcoming!=null->(3-(upcoming.optDouble("start")-position)).toFloat();fallbackCountdown->(63-(duration-position)).toFloat();else->3f}.coerceIn(0f,3f)
+  val warningKey=upcoming?.let{it.optString("kind")+":"+it.optDouble("start")}?:if(fallbackCountdown)"next" else ""
+  val paused=last.optBoolean("paused")
+  // mpv can still report a final frame after pause. Only an explicit seek or a
+  // different warning should move the paused countdown. Seeks are asynchronous.
+  val seekMoved=countdownSeekFrom?.let{it!=position}==true
+  if(!paused||seekMoved)countdownSeekFrom=null
+  if(warningKey.isNotEmpty()&&(!paused||!wasPaused||warningKey!=countdownKey||seekMoved)){
+   skipCountdown.elapsed=if(upcoming!=null)(3-(upcoming.optDouble("start")-position)).toFloat()
+    else (63-(duration-position)).toFloat()
+  }
+  countdownKey=warningKey
   val canShow=loaded&&!scrubbing&&!reportedError&&!last.optBoolean("buffering")&&!isInPictureInPictureMode&&sheet==null&&hasWindowFocus()
-  skipCountdown.elapsed=countdownElapsed
   val warning=canShow&&countdownKey.isNotEmpty()&&currentSegment==null
   skipCountdown.visibility=if(warning)View.VISIBLE else View.GONE
   nextEpisodeButton.visibility=if(canShow&&nextAvailable&&!warning)View.VISIBLE else View.GONE
   skipButton.visibility=if(canShow&&!nextAvailable&&currentSegment!=null)View.VISIBLE else View.GONE
   if(isInPictureInPictureMode){overlay.visibility=View.GONE;gestureLabel.visibility=View.GONE}
   if(Build.VERSION.SDK_INT>=31||isInPictureInPictureMode)setPictureInPictureParams(pipParams())
-  pause.symbol=if(last.optBoolean("paused"))"play" else "pause"
+  pause.symbol=if(paused)"play" else "pause"
   // mpv's disk cache is append-only. Stop disk writes with headroom for packets in flight.
   if(cacheActive&&(last.optLong("cacheBytes")>=cacheLimit*9/10||cacheDir.usableSpace<256_000_000L)){command("set","cache-on-disk","no");cacheActive=false}
   if(!last.isNull("error")&&!reportedError){reportedError=true;showError(last.getString("error"))}

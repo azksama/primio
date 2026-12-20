@@ -2082,6 +2082,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "jsonwebtoken"
+version = "9.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a87cc7a48537badeae96744432de36f4be2b4a34a05a5ef32e9dd8a1c169dde"
+dependencies = [
+ "base64 0.22.1",
+ "js-sys",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "keyboard-types"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2863,11 +2876,13 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "primio"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "arboard",
+ "base64 0.22.1",
  "image",
  "jni",
+ "jsonwebtoken",
  "libc",
  "libmpv2",
  "primio-plugin-sdk",
@@ -2884,6 +2899,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "url",
+ "uuid",
  "windows",
  "windows-sys 0.61.2",
 ]

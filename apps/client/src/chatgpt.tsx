@@ -1,0 +1,136 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { invoke } from '@tauri-apps/api/core'
+import { Sparkles } from 'lucide-react'
+import { Dialog } from './app-ui'
+import { t } from './i18n'
+import { openLink } from './platform'
+import type { Meta } from './types'
+
+type Connection = { connected: boolean; email?: string; allowed?: boolean; revoked?: boolean; welcome?: boolean }
+type Model = { id: string; name: string }
+const request = <T,>(scope: string, action: string, data?: object) =>
+  invoke<T>('chatgpt', { scope, action, data: data ?? null })
+function problem(error: unknown) {
+  switch (error) {
+    case 'limit': return t('Limite ChatGPT atteinte')
+    case 'login': return t('Reconnectez-vous à ChatGPT.')
+    case 'permission': return t('Autorisez l’utilisation de votre forfait ChatGPT.')
+    case 'denied': return t('Connexion annulée')
+    default: return t('ChatGPT indisponible. Réessayez.')
+  }
+}
+function Usage() {
+  return <button className="metadata-help" onClick={() => void openLink('https://chatgpt.com/settings/usage')}>
+    {t('Gérer mon utilisation')}</button>
+}
+
+export function ChatSettings({ scope }: { scope: string }) {
+  const [account,setAccount] = useState<Connection>()
+  const [busy,setBusy] = useState(false)
+  const [notice,setNotice] = useState('')
+  useEffect(() => {
+    let current = true
+    void request<Connection>(scope,'status').then(c => {if (current) setAccount(c)})
+      .catch(e => { if (current) setNotice(problem(e)) })
+    return () => {current = false}
+  }, [scope])
+  async function change(action: string) {
+    setBusy(true)
+    setNotice('')
+    try {
+      const result = await request<Connection>(scope,action)
+      setAccount(result)
+      if (result.revoked === false) setNotice(t('Déconnecté ici. Vérifiez la révocation dans ChatGPT.'))
+      if (result.connected && !result.allowed) setNotice(problem('permission'))
+    } catch (e) {setNotice(problem(e))}
+    finally {setBusy(false)}
+  }
+  return <section className="metadata-settings integration-card connected-service">
+    <div className="metadata-heading"><h2>ChatGPT</h2>{account?.connected && <span>{account.email || t('Connecté')}</span>}</div>
+    <p className="muted">{t('Les recommandations à la demande utilisent votre forfait ChatGPT. Choisissez les titres à partager depuis l’accueil.')}</p>
+    <div className="metadata-actions">
+      {(!account?.connected || !account.allowed || !!notice) && <button className="secondary chat-signin" disabled={busy || !account} onClick={() => void change('login')}>
+        {t(busy ? 'Connexion…' : 'Continuer avec ChatGPT')}</button>}
+      {account?.connected && <button className="secondary" disabled={busy} onClick={() => void change('logout')}>{t('Déconnecter')}</button>}
+      <Usage/>
+    </div>
+    {notice && <p role="status">{notice}</p>}
+    {account?.welcome && <Dialog title={t('Votre forfait ChatGPT est activé')} onClose={() => setAccount({...account,welcome:false})}>
+      <p>{t('Les recommandations à la demande utilisent votre forfait ChatGPT. Choisissez les titres à partager depuis l’accueil.')}</p>
+      <div className="metadata-actions"><button className="primary" onClick={() => setAccount({...account,welcome:false})}>{t('Compris')}</button><Usage/></div>
+    </Dialog>}
+  </section>
+}
+
+const names = (items: Meta[]) => [...new Set(items.map(m => m.name.trim().slice(0,120)).filter(n => n && !n.includes('://')))]
+export function ChatPicks({scope,seeds,options,renderItem,configure}: {
+  scope:string; seeds:Meta[]; options:Meta[]; renderItem:(m: Meta) => ReactNode; configure:()=>void
+}) {
+  const [selection,setSelection] = useState<{liked:string[];options:Meta[]}>()
+  if (!seeds.length || !options.length) return null
+  return <>
+    <button className="chat-action" onClick={() => setSelection({
+      liked:names(seeds).slice(0,8), options:options.filter(m => names([m]).length).slice(0,30)
+    })}><Sparkles size={16}/>ChatGPT</button>
+    {selection && <PickDialog scope={scope} {...selection} renderItem={renderItem}
+      onClose={() => setSelection(undefined)} configure={() => {setSelection(undefined); configure()}}/>}
+  </>
+}
+
+function PickDialog({ scope,liked,options,renderItem,configure,onClose }: {
+  scope:string; liked:string[]; options:Meta[];renderItem:(m:Meta)=>ReactNode;configure:()=>void;onClose:()=>void
+}) {
+  const [models,setModels] = useState<Model[]>()
+  const [model,setModel] = useState('')
+  const [selected,setSelected] = useState(liked)
+  const [notice,setNotice] = useState('')
+  const [config,setConfig] = useState(false)
+  const [busy,setBusy] = useState(false)
+  const [results,setResults] = useState<Meta[]>()
+  const resultsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (results) resultsRef.current?.querySelector<HTMLButtonElement>('.poster')?.focus() }, [results])
+  const candidates = options.map(m => m.name.trim().slice(0,120))
+  useEffect(() => {
+    let current = true
+    void (async () => {
+      const account = await request<Connection>(scope, 'status')
+      if (!current) return
+      if (!account.connected || !account.allowed) {setConfig(true); return}
+      const list = await request<Model[]>(scope,'models')
+      if (!current) return
+      if (!list.length) throw Error()
+      setModels(list)
+      setModel(list[0].id)
+    })().catch(e => { if (current) {setNotice(problem(e));setConfig(true)} })
+    return () => {current = false}
+  }, [scope])
+  const submit = async () => {
+    setBusy(true)
+    setNotice('')
+    try {
+      const ids = await request<number[]>(scope, 'recommend', { model, liked:selected, options:candidates })
+      setResults(ids.map(id => options[id]).filter(Boolean))
+    } catch(e) {setNotice(problem(e));if (e === 'login' || e === 'permission') setConfig(true)}
+    finally {setBusy(false)}
+  }
+  return <Dialog title={t('Suggestions de ChatGPT')} onClose={onClose} className="chat-picks">
+    {results ? <div ref={resultsRef} className="chat-results" onClick={e => {
+      if ((e.target as Element).closest('.poster')) onClose()
+    }}>{results.map(renderItem)}</div> : <>
+      <p className="muted">{t('Seuls les titres sélectionnés et les candidats ci-dessous seront envoyés à OpenAI. Cette demande utilise votre forfait ChatGPT.')}</p>
+      {config ? <button className="primary" onClick={configure}>{t('Services connectés')}</button>
+        : models ? <>
+          {liked.map(name => <label className="relay-option" key={name}><input type="checkbox" checked={selected.includes(name)}
+            disabled={busy} onChange={e => setSelected(e.target.checked ? [...selected,name] : selected.filter(n => n !== name))}/>{name}</label>)}
+          <details><summary>{t('{n} titres à classer',{n:candidates.length})}</summary><p>{candidates.join(' · ')}</p></details>
+          <select aria-label={t('Modèle')} value={model} disabled={busy} onChange={e => setModel(e.target.value)}>
+            {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+          <button className="primary" disabled={!selected.length || !candidates.length || busy || !model} onClick={() => void submit()}>
+            {t(busy ? 'Chargement…' : 'Obtenir mes suggestions')}</button>
+        </> : <p>{t('Chargement…')}</p>}
+    </>}
+    {notice && <p role="alert">{notice}</p>}
+    <Usage/>
+  </Dialog>
+}

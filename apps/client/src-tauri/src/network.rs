@@ -209,6 +209,7 @@ pub async fn api_request(
         "/account/sync/version",
         "/account/sync/changes",
         "/account/progress",
+        "/account/presence",
         "/account/diagnostics",
         "/account/integrations",
         "/auth/verify-email",

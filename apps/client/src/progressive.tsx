@@ -1,3 +1,4 @@
+import { groupAnimeCards } from './anime-seasons'
 import { sortCatalog, type CatalogSort } from './catalog-sort'
 import { t } from './i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -182,7 +183,7 @@ export function CatalogFeed({
         </p>
       )}
       <ProgressiveList
-        items={sortCatalog(filterItem ? state.items.filter(filterItem) : state.items, sort)}
+        items={sortCatalog(groupAnimeCards(filterItem ? state.items.filter(filterItem) : state.items), sort)}
         renderItem={renderItem}
         className="poster-grid"
         hasMore={state.hasMore}

@@ -94,14 +94,16 @@ async fn upload(app: tauri::AppHandle, event: Value) -> Result<(), String> {
     if progress.is_empty() {
         return Ok(());
     }
-    crate::network::api_request(
-        "/account/progress",
-        "POST",
-        json!({"profiles":[{"id":context["profileId"],"progress":progress}]}),
-        Some(token.into()),
-    )
-    .await
-    .map_err(|e| e.message)?;
+    let mut body = json!({"profiles":[{"id":context["profileId"],"progress":progress}]});
+    if let (Some(mode @ ("app" | "title")), Some(session)) = (
+        context["discordRelay"].as_str(),
+        context["sessionId"].as_str(),
+    ) {
+        body["presence"] = json!({"mode":mode,"session":session,"closed":event["closed"]==true});
+    }
+    crate::network::api_request("/account/progress", "POST", body, Some(token.into()))
+        .await
+        .map_err(|e| e.message)?;
     Ok(())
 }
 

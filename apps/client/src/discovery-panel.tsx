@@ -1,3 +1,4 @@
+import { groupAnimeCards } from './anime-seasons'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Addon, Collection, Meta } from './types'
@@ -272,7 +273,7 @@ export function SearchSuggestions({
   }, [query, addons, library, category, signature, suggest])
   if (!open || !suggest) return null
   const local = library.filter((m) => fuzzyScore(m.name, query) > 0 && matchesDiscovery(m, criteria)),
-    titles = [...new Map([...local, ...items].filter(m => matchesDiscovery(m, criteria)).map((m) => [m.type + ':' + m.id, m])).values()].slice(0, 6)
+    titles = groupAnimeCards([...new Map([...local, ...items].filter(m => matchesDiscovery(m, criteria)).map((m) => [m.type + ':' + m.id, m])).values()]).slice(0, 6)
   const people = [
     ...new Set([...library, ...items].flatMap((m) => [...(m.cast ?? []), ...(m.director ?? [])])),
   ]
@@ -391,7 +392,7 @@ export function UniversalSearch({
           ? affinity(b, fullSeeds).score - affinity(a, fullSeeds).score
           : fuzzyScore(b.name, parsed.query) - fuzzyScore(a.name, parsed.query),
       )
-      if (active) setItems(filtered)
+      if (active) setItems(groupAnimeCards(filtered))
     })()
       .catch(() => {
         if (active) setError(true)

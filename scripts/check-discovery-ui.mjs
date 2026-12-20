@@ -36,7 +36,7 @@ try {
   await expect(page.locator('.metadata-settings [role=alert]')).toBeVisible()
   await page.getByLabel('API Read Access Token').fill('private-ui-token')
   await page.getByRole('button', { name:'Verify and save',exact:true }).click()
-  await expect(page.locator('.metadata-heading')).toContainText('Connected')
+  await expect(page.locator('.metadata-settings:not(.connected-service) .metadata-heading')).toContainText('Connected')
   expect(await page.getByLabel('API Read Access Token').inputValue()).toBe('')
   expect(await page.evaluate(()=>window.__TAURI_INTERNALS__.invoke('secure_read',{key:'state'}))).not.toContain('private-ui-token')
   await page.screenshot({path:output+'/metadata-settings.png'})

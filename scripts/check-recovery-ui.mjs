@@ -64,7 +64,7 @@ try {
     expect(await modal.evaluate(el => {
       const title = el.querySelector('h2').getBoundingClientRect()
       const logo = el.querySelector('.detail-logo').getBoundingClientRect()
-      return title.bottom <= logo.y && logo.bottom <= el.querySelector('.row').getBoundingClientRect().top &&
+      return title.bottom <= logo.y && logo.bottom <= el.querySelector('.detail-action').getBoundingClientRect().top &&
         el.scrollWidth <= el.clientWidth + 1
     })).toBe(true)
     if (process.env.PRIMIO_QA_OUT) await page.screenshot({path: process.env.PRIMIO_QA_OUT + '/menu-' + width + '.png'})

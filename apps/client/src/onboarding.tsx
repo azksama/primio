@@ -112,7 +112,7 @@ export function Onboarding({
               />
             </label>
             <AvatarPicker
-              value={profile.avatar ?? '01'}
+              value={profile.avatar ?? '14'}
               profiles={state.profiles}
               editing={profile.id}
               onChange={(avatar) => updateProfile({ avatar })}

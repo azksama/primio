@@ -2,6 +2,11 @@ import { useProfilePin, PinSettings } from './profile-pin'
 import { applyTheme, resolveTheme } from './themes'
 import { useSwipeNavigation } from './swipe-navigation'
 import { Brand, Navigation, Remaining, episodeCode, seasonLabel } from './cinema'
+import { expandSeasons, groupAnimeCards, isGrouped } from './anime-seasons'
+import { ChatSettings } from './chatgpt'
+import { useDiscord, DiscordSettings } from './discord'
+import { QuickSearch } from './quick-search'
+import { Layers3, FolderPlus } from 'lucide-react'
 import { Captions, ChevronLeft as Previous, ChevronRight as Next, Info as DetailsIcon, Ellipsis } from 'lucide-react'
 import { useFeatured, useFeaturedSwipe } from './featured'
 import { genreLabel } from './genres'
@@ -235,6 +240,8 @@ export default function App() {
   }, [collectionId, state.collections])
   const [selectedLibrary, setSelectedLibrary] = useState<string[]>([])
   const [selectingLibrary, setSelectingLibrary] = useState(false)
+  const [quickAdd, setQuickAdd] = useState<{ meta: Meta; open: boolean }>()
+  const [quickSearch, setQuickSearch] = useState(false)
   const [collectionPicker, setCollectionPicker] = useState(false)
   useEffect(() => {
     setSelectedLibrary([])
@@ -335,6 +342,8 @@ export default function App() {
     setSelectedLibrary([])
     setSelectingLibrary(false)
     setCollectionPicker(false)
+    setQuickAdd(undefined)
+    setQuickSearch(false)
     setCastTarget(null)
     setPluginConfiguration(null)
   }, [playbackScope])
@@ -712,7 +721,12 @@ export default function App() {
     const cached = !refresh && cachedMetadata(catalogAddons, meta)
     setSelected(cached || meta)
     setDetailLoading(!cached)
-    if (cached) return
+    const group = (detail: Meta) => {
+      const active = () => seq === detailSequence.current
+      void expandSeasons(catalogAddons, meta, detail, [...catalogue, ...state.library], active)
+        .then(m => { if (m && active()) setSelected(m) }).catch(() => { /* Keep the standalone page. */ })
+    }
+    if (cached) { group(cached); return }
     try {
       const m = await metadata(catalogAddons, meta, {
         refresh,
@@ -720,7 +734,7 @@ export default function App() {
           if (seq === detailSequence.current) setSelected(m)
         },
       })
-      if (seq === detailSequence.current) setSelected(m)
+      if (seq === detailSequence.current) { setSelected(m); group(m) }
     } catch {
       if (seq === detailSequence.current) setSelected({ ...meta, metadataStatus: 'unavailable' })
     } finally {
@@ -728,7 +742,26 @@ export default function App() {
     }
   }
 
+  const discord = useDiscord(playbackScope, token, ready && !onboarding && !profileGate && !profileLocked && !loggingOut && !expired, playback)
+  const unlocked = ready && !onboarding && !profileGate && !profileLocked && !playback
+  useEffect(() => {
+    if (!unlocked) { setQuickSearch(false); setQuickAdd(undefined); return }
+    const shortcut = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return
+      e.preventDefault()
+      if (e.repeat || e.isComposing || document.querySelector('dialog[open]:not(.quick-search)')) return
+      setQuickSearch(v => !v)
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [unlocked])
+  useEffect(() => {
+    if (!quickAdd || quickAdd.open) return
+    const id = setTimeout(() => setQuickAdd(undefined), 9000)
+    return () => clearTimeout(id)
+  }, [quickAdd])
   function bookmark(meta: Meta) {
+    setQuickAdd(saved(meta) ? undefined : { meta, open: false })
     setState((s) => ({
       ...s,
       library: s.library.some((x) => x.id === meta.id && x.type === meta.type)
@@ -814,7 +847,7 @@ export default function App() {
       pool.completed = request.then(result => result.items, () => [])
       const [r, fullMeta] = await Promise.all([
         request,
-        meta.logo && (meta.type === 'movie' || meta.videos?.length) ? Promise.resolve(meta) : metadata(catalogAddons, meta),
+        isGrouped(meta) || meta.logo && (meta.type === 'movie' || meta.videos?.length) ? Promise.resolve(meta) : metadata(catalogAddons, meta),
       ])
       if (seq !== sourceSequence.current) return
       if (early && await early) return
@@ -1042,6 +1075,7 @@ export default function App() {
           }),
           progressContext: JSON.stringify({
             sessionId: p.sessionId,
+            discordRelay: discord.relay,
             profileId: state.activeProfileId,
             accountId: token ? email : 'local',
             meta: {
@@ -1670,7 +1704,7 @@ export default function App() {
             ))}
           </div>
         ) : catalogue.length ? (
-          <div className="poster-rail">{catalogue.filter(m => !hero || collectionKey(m) !== collectionKey(hero)).slice(0, 12).map(poster)}</div>
+          <div className="poster-rail">{groupAnimeCards(catalogue).filter(m => !hero || collectionKey(m) !== collectionKey(hero)).slice(0, 12).map(poster)}</div>
         ) : (
           <Empty
             title={t('Votre cinéma commence ici')}
@@ -1688,6 +1722,8 @@ export default function App() {
         <Recommendations
           key={(token ? email : 'local') + ':' + state.activeProfileId + category}
           category={category}
+          chatScope={isTauri() ? playbackScope : undefined}
+          configureChat={() => navigate('integrations')}
           addons={catalogAddons}
           library={state.library}
           progress={state.progress}
@@ -2086,46 +2122,6 @@ export default function App() {
               </button>
               <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
               <button className="icon detail-download" aria-label={t('Télécharger')} onClick={() => chooseSources(selected, undefined, undefined, true)}><Download /></button>
-            </section>
-              {!detailLoading &&
-                selected.metadataStatus &&
-                selected.metadataStatus !== 'loaded' && (
-                  <div className="metadata-status" role="status">
-                    <p>
-                      {t(
-                        selected.metadataStatus === 'unavailable'
-                          ? 'La fiche détaillée est indisponible pour le moment.'
-                          : 'Certaines informations ne sont pas fournies par vos addons.',
-                      )}
-                    </p>
-                    <button className="secondary" onClick={() => void details(selected, true)}>
-                      {t('Réessayer')}
-                    </button>
-                  </div>
-                )}
-
-            {detailActions && <Dialog className="detail-options" title={selected.name} onClose={() => setDetailActions(false)}>
-              <ContentLogo src={selected.logo} title={selected.name} />
-              {trailerUrl(selected) && <button className="row" onClick={() => {
-                setDetailActions(false)
-                setTrailer({ url: trailerUrl(selected), name: selected.name })
-              }}><Clapperboard />{t('Bande-annonce')}</button>}
-              <button className="row" onClick={() => {
-                setDetailActions(false)
-                void chooseSources(selected, undefined, undefined, true)
-              }}><Download />{t('Choisir une source')}</button>
-              {!selected.videos?.length && (
-                <button
-                  className="watched-toggle secondary"
-                  aria-pressed={isWatched(findProgress(state.progress, selected.type, selected.id))}
-                  onClick={() => toggleWatched(selected, selected.id)}
-                >
-                  <Check size={18} />
-                  {isWatched(findProgress(state.progress, selected.type, selected.id))
-                    ? t('Vu · Marquer non vu')
-                    : t('Marquer comme vu')}
-                </button>
-              )}
               <StatusChoice
                 meta={selected}
                 progress={state.progress}
@@ -2155,6 +2151,51 @@ export default function App() {
                   }))
                 }
               />
+            </section>
+              {!detailLoading &&
+                selected.metadataStatus &&
+                selected.metadataStatus !== 'loaded' && (
+                  <div className="metadata-status" role="status">
+                    <p>
+                      {t(
+                        selected.metadataStatus === 'unavailable'
+                          ? 'La fiche détaillée est indisponible pour le moment.'
+                          : 'Certaines informations ne sont pas fournies par vos addons.',
+                      )}
+                    </p>
+                    <button className="secondary" onClick={() => void details(selected, true)}>
+                      {t('Réessayer')}
+                    </button>
+                  </div>
+                )}
+
+            {detailActions && <Dialog className="detail-options" title={selected.name} onClose={() => setDetailActions(false)}>
+              <ContentLogo src={selected.logo} title={selected.name} />
+              {trailerUrl(selected) && <button className="detail-action" onClick={() => {
+                setDetailActions(false)
+                setTrailer({ url: trailerUrl(selected), name: selected.name })
+              }}><span><Clapperboard /></span>{t('Regarder la bande-annonce')}<ChevronRight /></button>}
+              <button className="detail-action" onClick={() => {
+                setDetailActions(false)
+                void chooseSources(selected, undefined, undefined, true)
+              }}><span><Layers3 /></span>{t('Choisir une source')}<ChevronRight /></button>
+              {saved(selected) && <button className="detail-action" onClick={() => {
+                setDetailActions(false)
+                setQuickAdd({ meta: selected, open: true })
+              }}><span><FolderPlus /></span>{t('Ajouter à une collection')}<ChevronRight /></button>}
+              {!selected.videos?.length && (
+                <button
+                  className="watched-toggle secondary"
+                  aria-pressed={isWatched(findProgress(state.progress, selected.type, selected.id))}
+                  onClick={() => toggleWatched(selected, selected.id)}
+                >
+                  <Check size={18} />
+                  {isWatched(findProgress(state.progress, selected.type, selected.id))
+                    ? t('Vu · Marquer non vu')
+                    : t('Marquer comme vu')}
+                </button>
+              )}
+
 
             </Dialog>}
             <section className="detail-body">
@@ -2866,6 +2907,8 @@ export default function App() {
               {tab === 'diagnostics' && <DiagnosticsPanel token={token} />}
               {tab === 'integrations' && (
                 <>
+                {isTauri() && <ChatSettings key={'chat'+playbackScope} scope={playbackScope} />}
+                {isTauri() && <DiscordSettings key={'discord'+playbackScope} service={discord}/>}
                 <MetadataSettings key={token ? email : 'local'} accountId={token ? email : 'local'} />
                 <IntegrationsPanel
                   token={token}
@@ -3433,6 +3476,17 @@ export default function App() {
           <p className="muted">{t('Aperçu navigateur · lecteur HTML5')}</p>
         </Dialog>
       )}
+      {unlocked && quickSearch && <QuickSearch addons={catalogAddons}
+        items={[...state.progress.slice().sort((a,b) => b.updatedAt - a.updatedAt).slice(0,20), ...state.library, ...catalogue]}
+        onClose={() => setQuickSearch(false)} onOpen={m => { setQuickSearch(false); void details(m) }} />}
+      {unlocked && quickAdd && saved(quickAdd.meta) && (quickAdd.open
+        ? <AddToCollection state={state} setState={setState} items={[collectionKey(quickAdd.meta)]} onClose={() => setQuickAdd(undefined)} />
+        : <div className="quick-add" role="status">
+            <Check size={18}/><span><strong>{quickAdd.meta.name}</strong>
+              <button onClick={() => setQuickAdd({ ...quickAdd, open: true })}><FolderPlus size={18}/>{t('Ajouter à une collection')}</button>
+            </span>
+            <button className="icon" aria-label={t('Fermer')} onClick={() => setQuickAdd(undefined)}><X /></button>
+          </div>)}
       {toast && (
         <div className="toast glass" role="status">
           <Check size={18} />

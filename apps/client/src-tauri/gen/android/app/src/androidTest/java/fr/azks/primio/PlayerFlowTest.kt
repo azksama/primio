@@ -214,6 +214,27 @@ class PlayerFlowTest {
             waitUntil("Segment was not skipped"){playerState().optDouble("position")>=19.5}
         }
     }
+    @Test fun stationaryHoldDoublesSpeedUntilReleaseOrCancel() {
+        start(position=5.0,next=false)
+        waitUntil("Player not running"){playerState().optBoolean("loaded")&&!playerState().optBoolean("paused")}
+        val root=views().filterIsInstance<android.widget.FrameLayout>().first{it.childCount>1&&it.getChildAt(0) is android.view.SurfaceView}
+        val layer=root.getChildAt(1)
+        val before=playerState().getDouble("speed")
+        for (end in listOf(MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL)) {
+            val down=SystemClock.uptimeMillis()
+            fun touch(action:Int){instrumentation.runOnMainSync{
+                val e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,layer.width*.4f,layer.height*.32f,0)
+                layer.dispatchTouchEvent(e);e.recycle()
+            }}
+            touch(MotionEvent.ACTION_DOWN)
+            waitUntil("Hold must play at 2x"){playerState().optDouble("speed")==2.0}
+            if(end==MotionEvent.ACTION_UP)capture("native-speed-hold")
+            touch(end)
+            waitUntil("Release must restore the prior speed"){playerState().optDouble("speed")==before}
+            assertFalse(playerState().optBoolean("paused"))
+        }
+    }
+
     @Test fun horizontalHoldSeeksPreciselyWithoutOtherControls() {
         start(position=8.0,next=false)
         waitUntil("Player did not load"){find("Lecture ou pause")!=null}

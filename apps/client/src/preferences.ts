@@ -71,18 +71,20 @@ export const defaults: Settings = {
   skipRecaps: true,
   autoSkipRecap: false,
 }
-export const avatars = Array.from({ length: 13 }, (_, i) => String(i + 1).padStart(2, '0'))
+// 01–10 are retired portraits. Keep stable IDs for the three Cinema mascots.
+export const defaultAvatar = '14'
+export const avatars = [...Array.from({ length: 18 }, (_, i) => String(i + 14)), '11', '12', '13']
 export const avatarUrl = (avatar?: string) =>
   avatar && ['11', '12', '13'].includes(avatar)
     ? '/brand/' + ['cat', 'ghost', 'fox'][Number(avatar) - 11] + '.webp'
-    : '/avatars/' + (avatars.includes(avatar ?? '') ? avatar : '01') + '.jpg'
+    : '/avatars/' + String(avatars.includes(avatar ?? '') ? Number(avatar) - 13 : 1).padStart(2, '0') + '.jpg'
 export const freeAvatar = (profiles: Profile[], except?: string) =>
-  avatars.find((a) => !profiles.some((p) => p.id !== except && p.avatar === a)) ?? '01'
+  avatars.find((a) => !profiles.some((p) => p.id !== except && p.avatar === a)) ?? defaultAvatar
 export const profileColors = ['#DAD4C5', '#BFBADE', '#C2D4BE', '#D9B5A2', '#AFC9D0', '#D8C183']
 export function createState(): UserState {
   const profile: Profile = {
     id: 'main',
-    avatar: '11',
+    avatar: defaultAvatar,
     name: t('Mon profil'),
     color: profileColors[0],
     library: [],
@@ -110,12 +112,13 @@ export function normalizeState(raw: Partial<UserState>): UserState {
   state.profiles = raw.profiles?.length
     ? raw.profiles.map((p) => ({ ...p, settings: { ...defaults, ...p.settings } }))
     : [{ ...base.profiles[0], library: state.library, progress: state.progress, settings }]
+  const reserved = new Set(state.profiles.map(p => p.avatar).filter(a => a && avatars.includes(a)))
   const used = new Set<string>()
   state.profiles = state.profiles.map((p) => {
     const avatar =
       p.avatar && avatars.includes(p.avatar) && !used.has(p.avatar)
         ? p.avatar
-        : avatars.find((a) => !used.has(a))!
+        : avatars.find((a) => !used.has(a) && !reserved.has(a)) ?? defaultAvatar
     used.add(avatar)
     return { ...p, avatar }
   })

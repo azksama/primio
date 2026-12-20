@@ -44,7 +44,7 @@ export function Navigation({ page, tab, profile, navigate, profiles }: Navigatio
         </nav>
         <div className="nav-tools">
           {page === 'library' && <button className="icon mobile-history" aria-label={t('Historique')} onClick={() => navigate('history')}><History /></button>}
-          <button className="icon nav-search" aria-label={t('Rechercher')} onClick={search}><Search /></button>
+          <button className="icon nav-search" aria-keyshortcuts="Control+k" title={t('Recherche rapide') + ' (Ctrl+K)'} aria-label={t('Rechercher')} onClick={search}><Search /></button>
           <button className="icon nav-download" aria-label={t('Téléchargements')} aria-current={page === 'downloads' ? 'page' : undefined} onClick={() => navigate('downloads')}><Download /></button>
           <button className="nav-profile" aria-label={profile.name + ' · ' + t('Paramètres')} aria-haspopup="dialog"
             onClick={() => setOpen(true)}>{avatar}<ChevronDown /></button>

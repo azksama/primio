@@ -147,6 +147,28 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private val handler=Handler(Looper.getMainLooper())
  private val timer=object:Runnable {override fun run(){poll();handler.postDelayed(this,250)}}
  private val hide=Runnable{if(sheet==null&&!dragging)overlay.visibility=View.GONE}
+ private var speedBeforeHold:Double?=null
+ private val holdSpeed=Runnable{
+  if(handle!=0L&&loaded&&!scrubbing&&!dragging&&!last.optBoolean("paused")&&!isInPictureInPictureMode&&sheet==null&&hasWindowFocus()){
+   speedBeforeHold=options.optDouble("playbackSpeed",last.optDouble("speed",1.0))
+   command("set","speed","2")
+   handler.removeCallbacks(clearGesture)
+   gestureLabel.text="▶▶  2×"
+   gestureLabel.visibility=View.VISIBLE
+  }
+ }
+ private fun stopHold():Boolean{
+  handler.removeCallbacks(holdSpeed)
+  val speed=speedBeforeHold?:return false
+  speedBeforeHold=null
+  command("set","speed",speed.toString())
+  gestureLabel.visibility=View.GONE
+  return true
+ }
+ override fun onWindowFocusChanged(hasFocus:Boolean){
+  super.onWindowFocusChanged(hasFocus)
+  if(!hasFocus&&::gestureLabel.isInitialized)stopHold()
+ }
  private val clearGesture=Runnable{gestureLabel.visibility=View.GONE}
  private fun tr(s:String)=PrimioI18n.text(this,s)
  private fun dp(n:Int)=PrimioStyle.dp(this,n)
@@ -271,6 +293,20 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   detector.setIsLongpressEnabled(false)
   layer.setOnTouchListener{_,event->
    if(event.actionMasked==MotionEvent.ACTION_DOWN){downX=event.x;downY=event.y;downTime=event.eventTime;startPosition=position;burstTap=event.eventTime-seekBurstAt in 0..700&&seekBurstAhead==(event.x>root.width/2)}
+   if(event.actionMasked==MotionEvent.ACTION_DOWN){
+    stopHold()
+    handler.postDelayed(holdSpeed,450)
+   }
+   if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL){
+    if(stopHold()){
+     val cancel=MotionEvent.obtain(event)
+     cancel.action=MotionEvent.ACTION_CANCEL
+     detector.onTouchEvent(cancel)
+     cancel.recycle()
+     burstTap=false
+     return@setOnTouchListener true
+    }
+   }else if(event.pointerCount>1||abs(event.x-downX)>dp(12)||abs(event.y-downY)>dp(12))stopHold()
    pinch.onTouchEvent(event)
    if(event.pointerCount>1||pinching){
     burstTap=false;seekBurstAt=0
@@ -344,6 +380,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  }
  override fun surfaceDestroyed(holder:SurfaceHolder){release()}
  private fun release(){
+  stopHold()
   handler.removeCallbacks(timer)
   pipSnapshot=null
   if(handle==0L)return
@@ -755,6 +792,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private fun leavePlayer(){if(reportedError||!enterPip())finish()}
  override fun onUserLeaveHint(){super.onUserLeaveHint();if(Build.VERSION.SDK_INT<31)enterPip()}
  override fun onPictureInPictureModeChanged(inPip:Boolean,configuration:android.content.res.Configuration){
+  stopHold()
   super.onPictureInPictureModeChanged(inPip,configuration)
   command("set","panscan",if(inPip)"0" else if(fillScreen)"1" else "0")
   if(::surface.isInitialized){surface.holder.setSizeFromLayout();surface.requestLayout()}
@@ -763,7 +801,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private var lifecycleStopped=false
  override fun onStart(){super.onStart();lifecycleStopped=false}
  override fun onStop(){super.onStop();lifecycleStopped=true;if(isInPictureInPictureMode){command("set","pause","yes");emit(false)}}
- override fun onPause(){if(::preview.isInitialized)preview.setActive(false);endScrub(false);if(isInPictureInPictureMode){emit(false);super.onPause();return};resumeAfterPause=handle!=0L&&!last.optBoolean("paused");command("set","pause","yes");emit(false);super.onPause()}
+ override fun onPause(){stopHold();if(::preview.isInitialized)preview.setActive(false);endScrub(false);if(isInPictureInPictureMode){emit(false);super.onPause();return};resumeAfterPause=handle!=0L&&!last.optBoolean("paused");command("set","pause","yes");emit(false);super.onPause()}
  override fun onResume(){super.onResume();if(::preview.isInitialized)preview.setActive(true);if(resumeAfterPause){command("set","pause","no");resumeAfterPause=false}}
  private fun showSeekPreview(fraction:Float){
   previewTime.text=format(duration*fraction)

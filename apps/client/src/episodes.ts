@@ -1,3 +1,4 @@
+import { isGrouped } from './anime-seasons'
 import { t } from './i18n'
 import { findProgress, isWatched, viewingFraction } from './progress'
 import { compareEpisodes, isEpisodeAvailable } from './episode-order'
@@ -61,7 +62,7 @@ export function playbackTitle(meta: Meta, id: string) {
 export function watchVideoId(meta: Meta, progress: Progress[], now = Date.now()) {
   if (meta.type === 'movie' || (meta.type !== 'series' && meta.type !== 'anime' && !meta.videos?.length)) return meta.id
   const videos = [...(meta.videos ?? [])].sort(compareEpisodes)
-  const latest = progress.filter(p => p.id === meta.id && p.type === meta.type &&
+  const latest = progress.filter(p => (p.id === meta.id || isGrouped(meta) && videos.some(v => v.id === p.videoId)) && p.type === meta.type &&
     p.videoId !== meta.id && (p.position > 0 || isWatched(p)),
   ).sort((a, b) => b.updatedAt - a.updatedAt)[0]
   if (latest) {

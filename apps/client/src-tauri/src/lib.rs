@@ -1,4 +1,5 @@
 mod casting;
+mod chatgpt;
 #[cfg(target_os = "windows")]
 mod desktop;
 #[cfg(target_os = "windows")]
@@ -7,6 +8,8 @@ mod desktop_artwork;
 mod desktop_downloads;
 #[cfg(target_os = "windows")]
 mod desktop_player;
+#[cfg(target_os = "windows")]
+mod discord;
 mod extensions;
 mod network;
 mod playback_sync;
@@ -230,6 +233,7 @@ async fn secure_read(app: tauri::AppHandle, key: String) -> Result<Option<String
         "startupProfile",
         "downloadPolicy",
         "metadataCredentials",
+        "discordConfig",
     ]
     .contains(&key.as_str())
     {
@@ -263,6 +267,7 @@ async fn secure_write(app: tauri::AppHandle, key: String, value: String) -> Resu
         "startupProfile",
         "downloadPolicy",
         "metadataCredentials",
+        "discordConfig",
     ]
     .contains(&key.as_str())
         || value.len() > 2_000_000
@@ -488,6 +493,9 @@ pub fn run() {
             google_cast,
             casting::cast_discover,
             casting::cast_control,
+            #[cfg(target_os = "windows")]
+            discord::discord_presence,
+            chatgpt::chatgpt,
             secure_read,
             secure_write,
             play_media,

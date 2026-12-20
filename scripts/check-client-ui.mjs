@@ -189,14 +189,14 @@ try {
     'Repeated provider synopsis with a sufficiently long unique paragraph.',
   )
   await detailsMenu(page)
-  await expect(page.getByRole('button', { name: 'Trailer', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Watch trailer', exact: true })).toBeVisible()
   await page.route('https://www.youtube-nocookie.com/embed/**', (route) =>
     route.fulfill({
       contentType: 'text/html',
       body: '<body style="background:#111;color:white">Trailer provider fixture</body>',
     }),
   )
-  await page.getByRole('button', { name: 'Trailer', exact: true }).click()
+  await page.getByRole('button', { name: 'Watch trailer', exact: true }).click()
   await expect(page.locator('.trailer-dialog iframe')).toHaveAttribute(
     'src',
     /youtube-nocookie.com\/embed\/abcdefghijk/,
@@ -285,7 +285,7 @@ try {
   )
 } catch (error) {
   await page.screenshot({ path: output + '/failure.png', fullPage: true })
-  console.error(await page.locator('main:visible').ariaSnapshot())
+  console.error(await page.locator('body').ariaSnapshot({timeout:1500}).catch(()=>'Page unavailable'))
   throw error
 } finally {
   await browser.close()

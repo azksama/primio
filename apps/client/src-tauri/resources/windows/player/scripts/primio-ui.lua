@@ -526,9 +526,19 @@ local function enter_pip()
     last_move=mp.get_time();return true
 end
 local function leave_player() if pip or not enter_pip() then mp.commandv('quit') end end
-mp.observe_property('focused','bool',function(_,focused)if focused==false then end_scrub(false)end end)
-mp.observe_property('window-minimized','bool',function(_,minimized)if minimized then enter_pip()end end)
+local speed_before_hold, hold_timer
+local function stop_hold()
+    if hold_timer then hold_timer:kill();hold_timer=nil end
+    if not speed_before_hold then return false end
+    mp.set_property_number('speed',speed_before_hold)
+    speed_before_hold=nil
+    return true
+end
+mp.observe_property('pause','bool',function(_,paused)if paused then stop_hold() end end)
+mp.observe_property('focused','bool',function(_,focused)if focused==false then stop_hold();end_scrub(false)end end)
+mp.observe_property('window-minimized','bool',function(_,minimized)if minimized then stop_hold();enter_pip()end end)
 mp.add_forced_key_binding('MBTN_LEFT_DBL','primio-double',function()
+    stop_hold()
     if pip then restore_player();return end
     if panel or not loaded or scrub then return end
     local mx=mp.get_mouse_pos();double_up=true;jump(mx/scale>width/2)
@@ -619,6 +629,10 @@ local function render()
             end
         end
     end
+    if speed_before_hold and not panel and not pip then
+        rect(a,width/2-46,76,92,34,17,'161310','19')
+        label(a,width/2,93,'>>  2×',17,5,foreground,nil,true)
+    end
     local feedback_age=mp.get_time()-seek_feedback_at
     if seek_feedback~=0 and feedback_age<.75 and not panel and not pip and not scrub then
         local alpha=config.reduceMotion and '00' or string.format('%02X',math.floor(math.max(0,math.min(255,(feedback_age-.5)/.25*255))))
@@ -684,6 +698,7 @@ mp.add_forced_key_binding('mouse_move','primio-move',function()
  end
  if press and not press.hit and loaded and not panel and not pip then
   local dx,dy=vx-press.x,vy-press.y
+  if math.abs(dx)>12 or math.abs(dy)>12 then stop_hold() end
   if not scrub and mp.get_time()-press.at>=.35 and math.abs(dx)>12 and math.abs(dx)>math.abs(dy)*1.5 then
    scrub={start=press.position,target=press.position,paused=mp.get_property_native('pause')};mp.set_property_native('pause',true)
   end
@@ -710,12 +725,23 @@ mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
     end
     if event.event=='down' then
         press={x=mx,y=my,at=mp.get_time(),position=mp.get_property_number('time-pos',0),hit=hit_at()}
+        stop_hold()
+        if not press.hit and loaded and not pip and not panel and not double_up and not mp.get_property_native('pause') then
+            local initial=press
+            hold_timer=mp.add_timeout(.45,function()
+                if press~=initial or scrub or panel or pip or not loaded or mp.get_property_native('pause') then return end
+                speed_before_hold=mp.get_property_number('speed',1)
+                mp.set_property_number('speed',2)
+                render()
+            end)
+        end
         if press.hit and press.hit.timeline and mp.get_property_number('duration',0)>0 then
             scrub={timeline=true,target=math.max(0,math.min(1,(mx-28)/(width-56)))*math.max(0,mp.get_property_number('duration',0)-.001),paused=mp.get_property_native('pause')}
             mp.set_property_native('pause',true);request_preview(scrub.target,mx);render()
         end
     elseif event.event=='up' then
-        if scrub then end_scrub(true)
+        if stop_hold() then press=nil
+        elseif scrub then end_scrub(true)
         elseif double_up then double_up=false;press=nil
         elseif press then
             local hit=hit_at()
@@ -738,7 +764,7 @@ mp.register_script_message('close',function()panel=nil end)
 mp.register_script_message('open',function(name)open(name=='episodes' and 'episodes' or name=='style' and 'style' or name=='subtitle-delay' and 'subtitle-delay' or name=='speed' and 'speed' or 'tracks')end)
 mp.register_script_message('next-offer',function()next_offer=true end)
 mp.register_script_message('inferred-watched',function(raw)for _,change in ipairs(utils.parse_json(raw) or {})do for _,ep in ipairs(config.episodes or {})do if ep.id==change.videoId then ep.watched=true end end end end)
-mp.register_event('start-file',function()loaded=false end)
+mp.register_event('start-file',function()stop_hold();press=nil;loaded=false end)
 mp.register_event('playback-restart',function()loaded=true;last_move=mp.get_time()end)
 mp.register_event('shutdown',function()hide_logo();hide_episode_images()end)
 local last_volume,last_brightness,last_mute

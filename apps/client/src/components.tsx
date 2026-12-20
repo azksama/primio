@@ -1,4 +1,5 @@
-import { EllipsisVertical, CircleCheck } from 'lucide-react'
+import { nextBroadcast } from './episode-order'
+import { Clock3, EllipsisVertical, CircleCheck } from 'lucide-react'
 import { durationLabel } from './preferences'
 import { LanguageFlag } from './language-flag'
 import { cleanDescription } from './content'
@@ -233,6 +234,18 @@ export function Episodes({
   const [actions, setActions] = useState<string>()
   const [revealed, setRevealed] = useState<string[]>([])
   const [synopsis, setSynopsis] = useState<{ title: string; text: string } | null>(null)
+  const [now, setNow] = useState(Date.now)
+  const next = nextBroadcast(meta, now)
+  const until = next ? Date.parse(next.released!) - now : 0
+  useEffect(() => {
+    if (!next) return
+    const refresh = () => setNow(Date.now())
+    const id = setTimeout(refresh, Math.min(until, 1000))
+    document.addEventListener('visibilitychange', refresh)
+    return () => { clearTimeout(id); document.removeEventListener('visibilitychange', refresh) }
+  }, [next, until])
+  const pad = (n: number) => String(Math.floor(n) % 60).padStart(2, '0')
+  const countdown = [Math.floor(until / 3600000), pad(until / 60000), pad(until / 1000)].join(':')
   const available = seasons(meta),
     [season, setSeason] = useState(meta.videos?.find(v => v.id === currentId)?.season ?? available.find((s) => s > 0) ?? available[0])
   const active = available.includes(season) ? season : available[0]
@@ -255,6 +268,11 @@ export function Episodes({
       )}
       <small>{t('{n} sur {total} terminés', { n: entries.filter(v => isWatched(findProgress(progress, meta.type, v.id))).length, total: entries.length })}</small>
       </div>
+      {next && <time className="next-air" dateTime={next.released}
+        title={new Date(next.released!).toLocaleString(locale())}>
+        <Clock3 size={16}/> {t('Prochain épisode dans {time}', { time: countdown })}
+        {next.episode && ' · S' + (next.season ?? 1) + ' E' + next.episode}
+      </time>}
       <ProgressiveList
         key={meta.id + ':' + active}
         className="episode-list"
@@ -419,7 +437,7 @@ export function Profiles({
   const [editing, setEditing] = useState<string | null>(null),
     [name, setName] = useState(''),
     [color, setColor] = useState(profileColors[0]),
-    [avatar, setAvatar] = useState('01'),
+    [avatar, setAvatar] = useState('14'),
     [removing, setRemoving] = useState<string | null>(null)
   const save = () => {
     if (!name.trim()) return
@@ -628,14 +646,14 @@ export function AvatarPicker({
 }) {
   return (
     <div className="avatar-picker" role="group" aria-label={t('Image du profil')}>
-      {avatars.map((a) => {
+      {avatars.map((a, index) => {
         const used = profiles.some((p) => p.id !== editing && p.avatar === a)
         return (
           <button
             key={a}
             type="button"
             disabled={used}
-            aria-label={t('Avatar {n}', { n: Number(a) }) + (used ? ' · ' + t('Déjà utilisé') : '')}
+            aria-label={t('Avatar {n}', { n: index + 1 }) + (used ? ' · ' + t('Déjà utilisé') : '')}
             aria-pressed={value === a}
             className={value === a ? 'selected' : ''}
             onClick={() => onChange(a)}

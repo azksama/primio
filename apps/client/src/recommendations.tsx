@@ -1,3 +1,5 @@
+import { ChatPicks } from './chatgpt'
+import { groupAnimeCards } from './anime-seasons'
 import { t } from './i18n'
 import { ThumbsDown } from './icons'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -8,6 +10,8 @@ import { Deferred } from './progressive'
 import { affinity, discoveryPool, enrichDiscovery } from './discovery'
 import type { Addon, Meta, Progress, UserState } from './types'
 type Props = {
+  chatScope?: string
+  configureChat?: () => void
   category: string
   addons: Addon[]
   library: UserState['library']
@@ -25,7 +29,7 @@ export function Recommendations(props: Props) {
   )
 }
 function RecommendationShelf({
-  category,
+  chatScope, configureChat, category,
   addons,
   library,
   progress,
@@ -89,7 +93,7 @@ function RecommendationShelf({
       active = false
     }
   }, [category, addonKey, libraryKey, historyKey])
-  const available = items.filter(m => !dismissed.includes(m.type + ':' + m.id))
+  const available = groupAnimeCards(items.filter(m => !dismissed.includes(m.type + ':' + m.id)))
   const sharedCast = available.some(m => m.cast?.some(actor => seeds.some(s => s.cast?.includes(actor))))
   const currentMood = mood === 'cast' && !sharedCast ? 'similar' : mood
   const ranked = available
@@ -120,6 +124,8 @@ function RecommendationShelf({
         </p>
       )}
       <div className="recommendation-moods" role="group" aria-label={t('Votre envie')}>
+        {chatScope && configureChat && <ChatPicks scope={chatScope} seeds={seeds} options={available}
+          renderItem={renderItem} configure={configureChat} />}
         {[
           ['similar', 'Même ambiance'],
           ['darker', 'Plus sombre'],

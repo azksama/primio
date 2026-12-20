@@ -1,5 +1,5 @@
 import { api } from './platform'
-import { snapshotState } from './preferences'
+import { avatars, snapshotState } from './preferences'
 import type { UserState } from './types'
 
 export interface PendingImport {
@@ -25,7 +25,7 @@ export function mergeRemoteImport(local: UserState, remote: UserState | null, ba
   if (!exists && base.profiles.length >= 6) throw Error('Profile limit exceeded')
   const imported = { ...profile, library }
   if (!exists && base.profiles.some(p => p.avatar === imported.avatar)) {
-    imported.avatar = Array.from({ length: 13 }, (_, i) => String(i + 1).padStart(2, '0'))
+    imported.avatar = avatars
       .find(avatar => base.profiles.every(p => p.avatar !== avatar))
   }
   const profiles = exists

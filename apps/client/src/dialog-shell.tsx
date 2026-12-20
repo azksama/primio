@@ -50,6 +50,8 @@ export function DialogShell({
       ].filter((node) => node.getClientRects().length > 0)
     focusable()[0]?.focus()
     const keyboard = (event: KeyboardEvent) => {
+      // Async results can remove the focused button and move focus to body.
+      if (event.defaultPrevented || [...document.querySelectorAll('dialog[open]')].at(-1) !== dialog) return
       if (event.key === 'Escape') {
         event.preventDefault()
         close.current()
@@ -67,9 +69,9 @@ export function DialogShell({
         first?.focus()
       }
     }
-    dialog.addEventListener('keydown', keyboard)
+    window.addEventListener('keydown', keyboard)
     return () => {
-      dialog.removeEventListener('keydown', keyboard)
+      window.removeEventListener('keydown', keyboard)
       desktopDialogs--
       if (workspace && desktopDialogs === 0) workspace.inert = false
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus()

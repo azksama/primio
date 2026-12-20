@@ -17,7 +17,7 @@ export function CreateSession({
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
-  const [avatar, setAvatar] = useState('01')
+  const [avatar, setAvatar] = useState('14')
   if (state.profiles.length >= 6) return null
   return (
     <>

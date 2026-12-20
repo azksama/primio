@@ -19,7 +19,7 @@ it('preserves provider order on a tie, genre affinity and type-specific saved ID
 
 it('rotates one movie, one series and one anime without classifying anime as series', () => {
   const items: Meta[] = [
-    { id: 'a', type: 'series', name: 'Anime', category: 'anime' },
+    { id: 'a', type: 'series', name: 'Anime', category: 'anime', country: 'JP', genres: ['Animation'] },
     { id: 's', type: 'series', name: 'Series' },
     { id: 'm', type: 'movie', name: 'Movie', genres: ['Drama'] },
     { id: 'n', type: 'movie', name: 'New movie', genres: ['Drama'] },

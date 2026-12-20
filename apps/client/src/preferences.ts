@@ -157,8 +157,23 @@ export function durationLabel(seconds: number) {
 }
 const normalizeOrigin = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[\s.'’_-]/g, '')
 const animeOrigins = new Set(['JP', 'JPN', 'Japan', 'Japon', '日本', 'KR', 'KOR', 'KP', 'PRK', 'Korea', 'South Korea', 'North Korea', 'Republic of Korea', 'Corée', 'Corée du Sud', 'Corée du Nord', '한국', '대한민국', 'CN', 'CHN', 'China', 'Chine', 'People’s Republic of China', 'PR China', 'Mainland China', '中国', '中國', '中华人民共和国', '中華人民共和國'].map(normalizeOrigin))
+function originsOf(meta: Partial<Meta>) {
+  return [meta.country].flat().concat(meta.origin_country ?? [], (meta.production_countries ?? []).flatMap(c => [c.iso_3166_1, c.name])).flatMap(c => typeof c === 'string' ? c.split(/[,;|]/) : [])
+}
+
+export function needsAnimeMetadata(meta: Partial<Meta>) {
+  return !meta.genres?.length || !originsOf(meta).some(c => c.trim())
+}
+
+const japan = new Set(['jp', 'jpn', 'japan', 'japon', 'japao', 'giappone', 'japón', '日本', '日本国', '일본'].map(normalizeOrigin))
+export function isJapaneseAnimation(meta: Partial<Meta>) {
+  // A language, addon label or "Anime" alias is not a production country or an Animation tag.
+  return originsOf(meta).some(country => japan.has(normalizeOrigin(country))) &&
+    !!meta.genres?.some(genre => /^(animation|animación|animação|アニメーション|动画|動畫|动画片|動畫片|애니메이션)$/iu.test(genre.trim()))
+}
+
 export function isAnime(meta: Pick<Meta, 'id' | 'type' | 'category'> & Partial<Meta>) {
-  const origins = [meta.country].flat().concat(meta.origin_country ?? [], (meta.production_countries ?? []).flatMap(c => [c.iso_3166_1, c.name])).flatMap(c => typeof c === 'string' ? c.split(/[,;|]/) : [])
+  const origins = originsOf(meta)
   const eastAsian = origins.some(c => animeOrigins.has(normalizeOrigin(c)))
   const animation = isAnimation(meta)
   const original = meta.originalLanguage ?? meta.original_language ?? ''

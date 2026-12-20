@@ -134,6 +134,21 @@ const progressPath = path.join(
 const oldProgress = await fs.readFile(progressPath).catch(() => null)
 let player, downloadId
 try {
+  const sessionId = 'broken-' + Date.now()
+  await invoke('play_media', {
+    ...args, url: 'http://127.0.0.1:9341/missing.mkv',
+    progressContext: JSON.stringify({ ...context, sessionId }),
+    playerExtra: JSON.stringify({ ...extra, mediaSession: sessionId }),
+  })
+  const broken = await until(
+    async () => JSON.parse(await invoke('secure_read', { key: 'playerProgress' }) || 'null'),
+    event => event?.context?.sessionId === sessionId && event.closed,
+  )
+  assert.equal(broken.context.sourceError, true)
+  assert.equal(broken.sourceFailed, true)
+  assert.equal(broken.duration, 0)
+  assert.equal(broken.position, args.position)
+  passed('HTTP failure is scoped to the session and preserves the initial seek')
   await invoke('play_media', args)
   player = await connectPlayer()
   await until(

@@ -101,6 +101,22 @@ class PlayerFlowTest {
     private fun journal() = JSONObject(PrimioStore.read(context, "playerProgress") ?: "{}")
     private fun waitForNext() = waitUntil("No next episode request") { journal().optString("requestedVideoId") == "qa:2" }
 
+    @Test fun failedStreamClosesWithSessionAndNoSpuriousProgress() {
+        val options = JSONObject().put("url", "http://127.0.0.1:1/unavailable.mkv")
+            .put("position", 193.0).put("title", "Validation").put("mediaSession", "qa-missing")
+            .put("hardwareDecoding", false).put("cacheSizeGb", 0).put("currentVideoId", "qa:1")
+            .put("context", JSONObject().put("videoId", "qa:1").put("profileId", "qa").put("sessionId", "qa-missing"))
+        activity = instrumentation.startActivitySync(Intent(context, PlayerActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK).putExtra("options", options.toString()))
+        waitUntil("Player did not hand off the failed stream") { journal().optBoolean("closed") }
+        val value = journal()
+        assertTrue(value.getBoolean("sourceFailed"))
+        assertTrue(value.getJSONObject("context").getBoolean("sourceError"))
+        assertEquals("qa-missing", value.getJSONObject("context").getString("sessionId"))
+        assertEquals(0.0, value.getDouble("duration"), 0.0)
+        assertFalse(value.optBoolean("autoPlay"))
+    }
+
     @Test fun seekPreviewFollowsCursorWithoutSeekingUntilRelease() {
         start(previewFrame = true)
         waitUntil("Player did not load") { find("Audio et sous-titres") != null }

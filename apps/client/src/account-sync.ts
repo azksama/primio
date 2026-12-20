@@ -354,11 +354,13 @@ export function useAccountSync(
     }, 30000)
     // Read only the revision while idle. Download/merge the snapshot as soon as
     // another device changes addons, profiles, settings or playback.
-    let checking = false
-    const changesTimer = window.setInterval(async () => {
-      if (!active || refused || checking || !navigator.onLine || document.visibilityState === 'hidden') return
-      checking = true
+    let changesTimer: number
+    const listen = async () => {
+      if (!active || refused) return
+      const started = Date.now()
+      let received = false
       try {
+        if (!navigator.onLine || document.visibilityState === 'hidden') return
         const from = version
         const watch = modern.current && from >= 0
         const result = watch
@@ -367,6 +369,7 @@ export function useAccountSync(
         if (active && Number.isSafeInteger(result?.version) && result.version !== version && from === version) {
           if (watch && result.playbackOnly && result.version === from + 1) playbackFrom = from
           await sync()
+          received = watch && version > from
         }
       } catch (error) {
         if (unauthorized(error)) return
@@ -375,9 +378,15 @@ export function useAccountSync(
           disabledUntil = Date.now() + 60_000
         }
       } finally {
-        checking = false
+        // Re-arm immediately on a commit or after a long hold. Keep the
+        // legacy cadence if an endpoint returns quickly without a change.
+        if (active && !refused) {
+          const delay = received ? 0 : Math.max(0, 1500 - (Date.now() - started))
+          changesTimer = window.setTimeout(listen, delay)
+        }
       }
-    }, 1500)
+    }
+    changesTimer = window.setTimeout(listen, 500)
     window.addEventListener('online', sync)
     window.addEventListener('focus', sync)
     document.addEventListener('visibilitychange', visible)
@@ -386,7 +395,7 @@ export function useAccountSync(
       queue.stop()
       run.current = async () => {}
       clearInterval(timer)
-      clearInterval(changesTimer)
+      clearTimeout(changesTimer)
       window.removeEventListener('online', sync)
       window.removeEventListener('focus', sync)
       document.removeEventListener('visibilitychange', visible)

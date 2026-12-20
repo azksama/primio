@@ -29,6 +29,7 @@ import { recordDiagnostic } from './diagnostics'
 import { useTvMode } from './tv'
 import type { CastTarget } from './cast-panel'
 import { useAnimeClassification } from './anime-classification'
+import { sourceRecovery, type Recovery } from './source-recovery'
 import { equivalentSources, rememberSource, previouslyUsedSource, failSavedSource } from './source-preferences'
 import { PasswordField } from './password-field'
 import { CopyTitle, ContentLogo } from './copy-title'
@@ -50,7 +51,7 @@ import {
 } from './discovery-panel'
 import { matchesDiscovery, type DiscoveryFilters } from './discovery'
 import { loadLocale, localeReady, setLocale } from './i18n'
-import { Recommendations } from './recommendations'
+import { Recommendations, RelatedTitles } from './recommendations'
 import { episodeQueue, playbackTitle, watchVideoId } from './episodes'
 import { version } from '../package.json'
 import { MediaImage, CardSkeleton } from './media-image'
@@ -181,7 +182,7 @@ type Tab =
   | 'options'
   | 'history'
   | 'downloads'
-type Playback = { meta: Meta; videoId: string; stream: Stream; subs: Subtitle[]; url: string; fingerprint?: string; startedAt: number; profileId: string; accountId: string }
+type Playback = { sessionId?: string; recovery?: Recovery; lastEvent?: number; closed?: boolean; meta: Meta; videoId: string; stream: Stream; subs: Subtitle[]; url: string; fingerprint?: string; startedAt: number; profileId: string; accountId: string }
 const message = (e: unknown) =>
   e instanceof Error
     ? e.message
@@ -253,7 +254,9 @@ export default function App() {
   const posterOrigin = useRef<DOMRect | null>(null)
   const navigationHistory = useRef<Tab[]>([])
   const backAction = useRef<() => void>(() => {})
-  const recoverSource = useRef<() => void>(() => {})
+  const sourcePool = useRef<{ items: Stream[]; completed: Promise<Stream[]> } | null>(null)
+  const pendingRecovery = useRef<Playback | null>(null)
+  const onPlayerEvent = useRef<(event: NativeProgress, restored?: boolean) => void>(() => {})
   const [libraryTools, setLibraryTools] = useState(false)
   const [advancedSearchOpen, setAdvancedSearchOpen] = useState(false)
   const [busy, setBusy] = useState(false),
@@ -321,6 +324,8 @@ export default function App() {
     ++sourceSequence.current
     ++detailSequence.current
     sourceResume.current = null
+    sourcePool.current = null
+    pendingRecovery.current = null
     setPlayback(null)
     setSourceTarget(null)
     setSourceLoading(false)
@@ -484,12 +489,7 @@ export default function App() {
       try {
         const raw = await readSecure('playerProgress')
         if (raw && active) {
-          const event = JSON.parse(raw) as NativeProgress
-          if ((event.context?.accountId ?? 'local') === (token ? email : 'local'))
-            setState((s) => mergeNativeProgress(s, event))
-          const current = currentPlayback.current
-          if (event.closed && current?.videoId === event.context?.videoId && event.updatedAt >= current.startedAt)
-            setPlayback(null)
+          onPlayerEvent.current(JSON.parse(raw) as NativeProgress, true)
         }
       } catch (e) {
         fail(e)
@@ -499,18 +499,14 @@ export default function App() {
     window.addEventListener('focus', restore)
     document.addEventListener('visibilitychange', restore)
     const unlisten = listen<NativeProgress>('player-progress', (e) => {
-      if ((e.payload.context?.accountId ?? 'local') === (token ? email : 'local'))
-        setState((s) => mergeNativeProgress(s, e.payload))
-      if (!e.payload.closed && !e.payload.requestedVideoId) warmNext.current?.(e.payload)
-      if (e.payload.requestedVideoId) episodeRequest.current(e.payload)
-      if (e.payload.closed && currentPlayback.current?.videoId === e.payload.context?.videoId && e.payload.updatedAt >= currentPlayback.current.startedAt)
-        setPlayback(null)
+      if (active) onPlayerEvent.current(e.payload)
     })
     const unlistenError = listen<string>('player-error', (e) => {
       recordDiagnostic('player', e.payload)
       const current = currentPlayback.current
       if (current) setState(s => ({ ...s, settings: failSavedSource(s.settings, current.meta, current.videoId, current.fingerprint) }))
-      recoverSource.current()
+      setPlayback(null)
+      if (current?.stream.url) void chooseSources(current.meta, current.videoId, undefined, true)
       fail(e.payload)
     })
     return () => {
@@ -796,23 +792,28 @@ export default function App() {
       const saved = state.settings.sourcePreferences?.find(p =>
         p.contentId === meta.type + ':' + meta.id && p.videoId === videoId)
       let early: Promise<boolean> | undefined
+      const pool = { items: [] as Stream[], completed: Promise.resolve([] as Stream[]) }
+      sourcePool.current = pool
+      const request = streams(catalogAddons, meta.type, videoId, (result) => {
+        pool.items = result.items
+        if (seq !== sourceSequence.current) return
+        setSourceGroups(result.groups)
+        const ordered = result.groups.flatMap(group => equivalentSources(rankSources(result.items.filter(s => s.addonKey === group.key), plugins), state.settings, meta).items)
+        setSourceList(ordered)
+        setSourceLoading(result.pending > 0)
+        if (!forcePicker && !early && saved?.fingerprint && !saved.failedAt &&
+            result.groups.some(g => g.key === saved.provider && !g.pending && !g.failed) &&
+            !result.groups.some(g => g.key === saved.provider && g.pending)) {
+          early = previouslyUsedSource(ordered, state.settings, meta, videoId).then(async stream => {
+            if (!stream || seq !== sourceSequence.current || launchLock.current) return false
+            await play(stream, { meta, id: videoId })
+            return true
+          }).catch(() => false)
+        }
+      })
+      pool.completed = request.then(result => result.items, () => [])
       const [r, fullMeta] = await Promise.all([
-        streams(catalogAddons, meta.type, videoId, (result) => {
-          if (seq !== sourceSequence.current) return
-          setSourceGroups(result.groups)
-          const ordered = result.groups.flatMap(group => equivalentSources(rankSources(result.items.filter(s => s.addonKey === group.key), plugins), state.settings, meta).items)
-          setSourceList(ordered)
-          setSourceLoading(result.pending > 0)
-          if (!forcePicker && !early && saved?.fingerprint && !saved.failedAt &&
-              result.groups.some(g => g.key === saved.provider && !g.pending && !g.failed) &&
-              !result.groups.some(g => g.key === saved.provider && g.pending)) {
-            early = previouslyUsedSource(ordered, state.settings, meta, videoId).then(async stream => {
-              if (!stream || seq !== sourceSequence.current || launchLock.current) return false
-              await play(stream, { meta, id: videoId })
-              return true
-            }).catch(() => false)
-          }
-        }),
+        request,
         meta.logo && (meta.type === 'movie' || meta.videos?.length) ? Promise.resolve(meta) : metadata(catalogAddons, meta),
       ])
       if (seq !== sourceSequence.current) return
@@ -891,10 +892,47 @@ export default function App() {
       notify(t('Collection prête dans Ma liste'))
     }
   }
-  recoverSource.current = () => {
+  onPlayerEvent.current = (event, restored) => {
+    if ((event.context?.accountId ?? 'local') !== (token ? email : 'local')) return
     const current = currentPlayback.current
+    const matches = current && event.context?.videoId === current.videoId &&
+      event.context.profileId === current.profileId && event.context.meta?.id === current.meta.id &&
+      event.context.sessionId === current.sessionId && event.updatedAt >= current.startedAt
+    if (current && !matches && event.context?.sessionId) return
+    setState(s => mergeNativeProgress(s, event))
+    if (!matches || current.closed || (current.lastEvent ?? 0) > event.updatedAt) return
+    current.lastEvent = event.updatedAt
+    current.recovery?.update(event)
+    if (event.requestedVideoId) {
+      episodeRequest.current(event)
+      return
+    }
+    if (!event.closed) {
+      if (!restored) warmNext.current?.(event)
+      return
+    }
+    current.closed = true
     setPlayback(null)
-    if (current) void chooseSources(current.meta, current.videoId, undefined, true)
+    if (event.context.sourceError && current.recovery) {
+      recordDiagnostic('player', 'Stream unavailable')
+      if (launchLock.current) pendingRecovery.current = current
+      else void recoverPlayback(current)
+    }
+  }
+  async function recoverPlayback(previous: Playback) {
+    const recovery = previous.recovery
+    if (!recovery || state.activeProfileId !== previous.profileId || (token ? email : 'local') !== previous.accountId) return
+    const sequence = sourceSequence.current
+    sourceResume.current = { videoId: previous.videoId, position: recovery.position }
+    const next = navigator.onLine ? await recovery.next() : undefined
+    if (sequence !== sourceSequence.current || playbackScope !== previousPlaybackScope.current || launchLock.current) return
+    if (next && navigator.onLine) {
+      notify(t('Préparation de la source…'))
+      await play(next, { meta: previous.meta, id: previous.videoId }, recovery)
+    } else {
+      notify(t('La source ne répond pas. Essayez une autre source.'))
+      void chooseSources(previous.meta, previous.videoId, undefined, true)
+    }
   }
   episodeRequest.current = (event) => {
     if (
@@ -920,7 +958,7 @@ export default function App() {
       !event.autoPlay,
     )
   }
-  async function play(stream: Stream, override?: { meta: Meta; id: string }) {
+  async function play(stream: Stream, override?: { meta: Meta; id: string }, retry?: Recovery) {
     if ((!sourceTarget && !override) || launchLock.current) return
     launchLock.current = true
     setLaunching(true)
@@ -958,19 +996,25 @@ export default function App() {
       if (sequence !== sourceSequence.current) return
       const { subs, segments, afterOpen } = extras.snapshot(stream.subtitles ?? [])
       const fingerprint = remembered.sourcePreferences?.find(p => p.contentId === target.meta.type + ':' + target.meta.id && p.videoId === target.id)?.fingerprint
-      const p = { meta: target.meta, videoId: target.id, stream, url, subs, fingerprint,
-        startedAt: Date.now(), profileId: state.activeProfileId, accountId: token ? email : 'local' }
-      setState(s => ({ ...s, settings: { ...s.settings, sourcePreferences: remembered.sourcePreferences } }))
-      currentPlayback.current = p
-      setPlayback(p)
-      const position =
+      const position = retry?.position ?? (
         sourceResume.current?.videoId === target.id
           ? sourceResume.current.position
           : state.settings.rememberPosition
             ? resumePosition(state.progress, target.meta.type, target.id)
-            : 0
-      if (isTauri()) {
-        const mediaSession = crypto.randomUUID?.() ?? Date.now() + '-' + sequence
+            : 0)
+      const mediaSession = crypto.randomUUID?.() ?? Date.now() + '-' + sequence
+      const pool = sourcePool.current
+      const rank = (items: Stream[]) => equivalentSources(rankSources(items, plugins), remembered, target.meta).items
+      const recovery = native && !external && pool
+        ? retry ?? sourceRecovery(stream, position, () => rank(pool.items), pool.completed.then(rank))
+        : undefined
+      const p: Playback = { meta: target.meta, videoId: target.id, stream, url, subs, fingerprint,
+        sessionId: recovery ? mediaSession : undefined, recovery,
+        startedAt: Date.now(), profileId: state.activeProfileId, accountId: token ? email : 'local' }
+      setState(s => ({ ...s, settings: { ...s.settings, sourcePreferences: remembered.sourcePreferences } }))
+      currentPlayback.current = p
+      setPlayback(p)
+      if (native) {
         const queue = episodeQueue(target.meta, target.id, Date.now(), hideSpoilers, state.progress)
         const current = () => currentPlayback.current === p && previousPlaybackScope.current === playbackScope
         warmNext.current = autoNextEpisode && queue.nextVideoId && !external ? event => {
@@ -997,6 +1041,7 @@ export default function App() {
             ),
           }),
           progressContext: JSON.stringify({
+            sessionId: p.sessionId,
             profileId: state.activeProfileId,
             accountId: token ? email : 'local',
             meta: {
@@ -1051,11 +1096,15 @@ export default function App() {
       if (sequence === sourceSequence.current) {
         setState(s => ({ ...s, settings: failSavedSource(s.settings, target.meta, target.id, currentPlayback.current?.fingerprint) }))
         setPlayback(null)
+        if (retry) setSourceTarget(target)
         setSourceError(message(e))
       }
     } finally {
       launchLock.current = false
       setLaunching(false)
+      const pending = pendingRecovery.current
+      pendingRecovery.current = null
+      if (pending) void recoverPlayback(pending)
     }
   }
   async function downloadSource(stream: Stream) {
@@ -2055,7 +2104,7 @@ export default function App() {
                   </div>
                 )}
 
-            {detailActions && <Dialog title={selected.name} onClose={() => setDetailActions(false)}>
+            {detailActions && <Dialog className="detail-options" title={selected.name} onClose={() => setDetailActions(false)}>
               <ContentLogo src={selected.logo} title={selected.name} />
               {trailerUrl(selected) && <button className="row" onClick={() => {
                 setDetailActions(false)
@@ -2121,6 +2170,7 @@ export default function App() {
                 />
               ) : null}
               <aside className="detail-about">
+                {selected.type === 'movie' && <RelatedTitles key={collectionKey(selected)} meta={selected} addons={catalogAddons} movies={catalogue} poster={poster} />}
                 <div className="film-facts">
                 {!!(selected.director?.length || selected.cast?.length || selected.country || selected.originalLanguage) && <h2>{t('À propos')}</h2>}
               {selected.cast?.length || selected.director?.length || selected.country || selected.originalLanguage ? (
@@ -2143,12 +2193,7 @@ export default function App() {
               ) : null}
 
                 </div>
-                {catalogue.some(m => collectionKey(m) !== collectionKey(selected) && m.genres?.some(g => selected.genres?.includes(g))) &&
-                  <div className="film-related"><h3>{t('Dans le même genre')}</h3>
-                    <div className="related-titles">
-                      {catalogue.filter(m => collectionKey(m) !== collectionKey(selected) && m.genres?.some(g => selected.genres?.includes(g))).slice(0, selected.type === 'movie' ? 6 : 2).map(poster)}
-                    </div>
-                  </div>}
+                {selected.type !== 'movie' && <RelatedTitles key={collectionKey(selected)} meta={selected} addons={catalogAddons} movies={catalogue} poster={poster} />}
               </aside>
             </section>
           </main>
@@ -2984,6 +3029,7 @@ export default function App() {
           title={t('Choisir une source')}
           onClose={() => {
             ++sourceSequence.current
+            sourceResume.current = null
             setSourceTarget(null)
           }}
         >
@@ -3017,7 +3063,7 @@ export default function App() {
                   key={sourceTarget.id}
                   items={sourceList}
                   resume={resumeAt > 0}
-                  onCancel={() => { ++sourceSequence.current; setSourceTarget(null) }}
+                  onCancel={() => { ++sourceSequence.current; sourceResume.current = null; setSourceTarget(null) }}
                   groups={sourceGroups}
                   loading={sourceLoading}
                   filters={state.settings.sourceFilters}

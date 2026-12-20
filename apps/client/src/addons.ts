@@ -197,12 +197,16 @@ export function cachedMetadata(addons: Addon[], meta: Meta) {
 export async function metadata(
   addons: Addon[],
   meta: Meta,
-  options: { refresh?: boolean; onUpdate?: (m: Meta) => void } = {},
+  options: { refresh?: boolean; verifyOrigin?: boolean; onUpdate?: (m: Meta) => void } = {},
 ): Promise<Meta> {
-  const key = metadataKey(addons, meta)
+  // A prior library snapshot may have supplied its own country or genres.
+  // Cache provider-only evidence separately for recommendation eligibility.
+  const key = (options.verifyOrigin ? 'origin:' : '') + metadataKey(addons, meta)
   let entry = metadataCache.get(key)
   if (!options.refresh) {
-    const cached = cachedMetadata(addons, meta)
+    const cached = options.verifyOrigin
+      ? entry?.value && Date.now() - entry.at < 300_000 ? entry.value : undefined
+      : cachedMetadata(addons, meta)
     if (cached) return cached
   }
   if (!entry) {
@@ -213,7 +217,7 @@ export async function metadata(
   const current = entry
   if (!entry.promise)
     entry.promise = (async () => {
-      let base = meta
+      let base: Meta = options.verifyOrigin ? { id: meta.id, name: meta.name, type: meta.type } : meta
       if (/^mal:\d+$/.test(meta.id)) {
         try {
           const mapped = await json<{

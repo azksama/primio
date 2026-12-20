@@ -1,8 +1,9 @@
 import { t } from './i18n'
 import { ThumbsDown } from './icons'
 import { useEffect, useState, type ReactNode } from 'react'
+import { collectionKey } from './library-key'
 import { metadata } from './addons'
-import { matchesCategory } from './preferences'
+import { isAnimation, isAnime, isJapaneseAnimation, needsAnimeMetadata, matchesCategory } from './preferences'
 import { Deferred } from './progressive'
 import { affinity, discoveryPool, enrichDiscovery } from './discovery'
 import type { Addon, Meta, Progress, UserState } from './types'
@@ -61,7 +62,7 @@ function RecommendationShelf({
         const seen = new Set([...selected, ...library].map(m => m.type + ':' + m.id))
         setItems(pool.filter(m => {
           const key = m.type + ':' + m.id
-          if (!matchesCategory(m, category) || seen.has(key)) return false
+          if (!(category === 'anime' ? isJapaneseAnimation(m) : matchesCategory(m, category)) || seen.has(key)) return false
           seen.add(key)
           return true
         }))
@@ -73,9 +74,12 @@ function RecommendationShelf({
       const candidates = await discoveryPool(addons, '', [], category, 'all', true, display)
       if (!active) return
       display(candidates)
-      const enriched = await enrichDiscovery(addons, candidates, 24, () => active)
+      const pending = category === 'anime'
+        ? candidates.filter(needsAnimeMetadata)
+        : candidates
+      const enriched = await enrichDiscovery(addons, pending, 24, () => active, category === 'anime')
       await seedDetails
-      display(enriched)
+      display(category === 'anime' ? [...candidates.filter(isJapaneseAnimation), ...enriched] : enriched)
     })()
       .catch(() => {})
       .finally(() => {
@@ -148,5 +152,51 @@ function RecommendationShelf({
         <p className="muted">{t('Aucune suggestion disponible pour le moment.')}</p>
       )}
     </section>
+  )
+}
+
+export function RelatedTitles({ meta, addons, movies, poster }: {
+  meta: Meta
+  addons: Addon[]
+  movies: Meta[]
+  poster: (item: Meta) => ReactNode
+}) {
+  const anime = isAnime(meta)
+  const [verified, setVerified] = useState<Meta[]>([])
+  const limit = meta.type === 'movie' ? 12 : 2
+  const key = collectionKey(meta)
+  useEffect(() => {
+    if (!anime) return
+    let active = true
+    setVerified([])
+    void (async () => {
+      const [tagged, series] = await Promise.all([
+        discoveryPool(addons, '', movies, 'anime'),
+        discoveryPool(addons, '', [], 'series'),
+      ])
+      const pool = [...new Map([...series, ...tagged].map(m => [collectionKey(m), m])).values()]
+      if (!active) return
+      const candidates = pool.filter(m => collectionKey(m) !== key)
+        .sort((a, b) => Number(isAnime(b)) - Number(isAnime(a)))
+      const matches = candidates.filter(isJapaneseAnimation)
+      setVerified(matches)
+      if (matches.length >= limit) return
+      // Only verified entries can reach the screen, including while details load.
+      const missing = candidates.filter(m => needsAnimeMetadata(m) && (isAnime(m) || !m.genres?.length || isAnimation(m)))
+      const full = await enrichDiscovery(addons, missing, 16, () => active, true)
+      if (active) setVerified([...matches, ...full.filter(isJapaneseAnimation)])
+    })().catch(() => {})
+    return () => { active = false }
+  }, [anime, key, addons, movies, limit])
+  const items = anime
+    ? verified.filter(m => collectionKey(m) !== key)
+        .sort((a, b) => affinity(b, [meta]).score - affinity(a, [meta]).score)
+    : movies.filter(m => collectionKey(m) !== key && m.genres?.some(g => meta.genres?.includes(g)))
+  if (!items.length) return null
+  return (
+    <div className="film-related">
+      <h3>{t('Dans le même genre')}</h3>
+      <div className="related-titles">{items.slice(0, limit).map(poster)}</div>
+    </div>
   )
 }

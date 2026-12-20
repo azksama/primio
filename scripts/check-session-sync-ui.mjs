@@ -18,17 +18,38 @@ let remote = { ...profiles[0], profiles, activeProfileId: 'main', addons: [
 ] }
 let version = 0, hold = false, release, held = false
 const events = [], errors = []
+const modern = process.env.PRIMIO_SYNC_MODE === 'changes'
+let progressVersion = -1, deltas = 0
+const waiting = new Set()
+function commit(playback = false) {
+  version++
+  if (playback) progressVersion = version
+  for (const wake of waiting) wake()
+  return version
+}
 async function request({ path, method, body }) {
   events.push({ path, method, at: Date.now() })
   if (path.startsWith('/auth/')) return { token: 'fixture-token', user: { username: 'Alice' } }
   if (path === '/account/logout') return { fixtureError: 'offline', status: 503 }
+  if (path === '/account/sync/changes' && modern) {
+    if (body.readProgress) {
+      deltas++
+      return { version, profiles: remote.profiles.map(({ id, progress }) => ({ id, progress: clone(progress) })) }
+    }
+    if (body.version === version) await new Promise(resolve => {
+      const wake = () => { clearTimeout(timer); waiting.delete(wake); resolve() }
+      const timer = setTimeout(wake, 3500)
+      waiting.add(wake)
+    })
+    return { version, playbackOnly: version === progressVersion && version === body.version + 1 }
+  }
   if (path === '/account/sync/version') return { version }
   if (path === '/account/sync') {
-    if (method !== 'PUT') return { version, state: clone(remote) }
+    if (method !== 'PUT') return { version, state: clone(remote), changes: modern ? 1 : 0 }
     if (hold) { hold = false; held = true; await new Promise(resolve => { release = resolve }); held = false }
     if (body.version !== version) return { fixtureError: 'Conflict', status: 409 }
     remote = clone(body.state)
-    return { version: ++version }
+    return { version: commit() }
   }
   if (path === '/account/progress') {
     const before = JSON.stringify(remote)
@@ -43,7 +64,7 @@ async function request({ path, method, body }) {
       }
       if (profile.id === remote.activeProfileId) remote.progress = profile.progress
     }
-    if (JSON.stringify(remote) !== before) version++
+    if (JSON.stringify(remote) !== before) commit(true)
     return { profiles: remote.profiles.map(({ id, progress }) => ({ id, progress: clone(progress) })) }
   }
   if (path === '/account/integrations') return { connections: [], providers: [] }
@@ -126,6 +147,18 @@ try {
   await a.getByRole('button', { name: /Marquer comme vu :/ }).first().click()
   await expect.poll(() => remote.profiles[0].progress.find(p => p.videoId === 'qa:1')?.watched, { timeout: 1000 }).toBe(true)
   await expect.poll(async () => (await saved(b)).profiles[0].progress.find(p => p.videoId === 'qa:1')?.watched, { timeout: 5000 }).toBe(true)
+  if (modern) {
+    for (const position of [320, 193]) {
+      await request({ path: '/account/progress', method: 'POST', body: { profiles: [{ id: 'main', progress: [
+        { ...series, videoId: 'qa:2', position, duration: 1440, updatedAt: Date.now() },
+      ] }] } })
+      for (const page of [a, b]) await expect.poll(async () =>
+        (await saved(page)).profiles[0].progress.find(p => p.videoId === 'qa:2')?.position,
+        { timeout: 3500 }).toBe(position)
+    }
+    expect(deltas).toBeGreaterThan(0)
+    console.log('PASS watch and progress delta in two sessions, including backwards seek')
+  }
   await a.close(); await b.close()
   for (const width of [390, 1440]) {
     const stale = await pageFor(width, true, true)

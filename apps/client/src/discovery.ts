@@ -1,5 +1,5 @@
 import type { Addon, Meta } from './types'
-import { catalog, metadata } from './addons'
+import { catalog, metadata, mergeMetadata } from './addons'
 import { catalogTargets } from './catalog-pager'
 import { matchesCategory } from './preferences'
 import { canonicalGenre } from './genres'
@@ -219,12 +219,14 @@ export async function discoveryPool(
   })
   return [...map.values()]
 }
-export async function enrichDiscovery(addons: Addon[], pool: Meta[], limit = 36, active = () => true) {
+export async function enrichDiscovery(addons: Addon[], pool: Meta[], limit = 36, active = () => true, verifyOrigin = false) {
   const enriched: Meta[] = []
   for (let i = 0; active() && i < Math.min(pool.length, limit); i += 4) {
-    const batch = await Promise.allSettled(pool.slice(i, i + 4).map((m) => metadata(addons, m)))
+    const batch = await Promise.allSettled(pool.slice(i, i + 4).map((m) => metadata(addons, m, { verifyOrigin })))
     batch.forEach((r, j) =>
-      enriched.push(r.status === 'fulfilled' ? { ...pool[i + j], ...r.value } : pool[i + j]),
+      enriched.push(r.status === 'fulfilled'
+        ? verifyOrigin ? mergeMetadata(r.value, pool[i + j]) : { ...pool[i + j], ...r.value }
+        : pool[i + j]),
     )
   }
   return [...enriched, ...pool.slice(limit)]

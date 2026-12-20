@@ -306,9 +306,19 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
             if result.is_err() || context["playbackReady"] != true {
                 context["sourceFailed"] = json!(true);
             }
+            // Keep the failure, position and session together, even across a focus restore.
+            let recoverable = result.is_err() && context["sessionId"].is_string();
+            if recoverable {
+                context["sourceError"] = json!(true);
+                if context["playbackReady"] != true {
+                    duration = 0.0;
+                }
+            }
             publish(&app, &context, position, duration, true, None);
             if let Err(e) = result {
-                desktop::report_error(&app, e);
+                if !recoverable {
+                    desktop::report_error(&app, e);
+                }
             }
             if extra["deleteWatched"].as_bool() == Some(true)
                 && duration > 0.0
@@ -424,13 +434,15 @@ async fn run(
         (7, "user-data/primio/episode-images"),
         (8, "user-data/primio/inferred-watched"),
         (9, "user-data/primio/display"),
+        (10, "pause"),
     ] {
         send(&mut pipe, json!(["observe_property", id, prop])).await?;
     }
     send(&mut pipe, json!(["loadfile", url])).await?;
     let (read, mut writer) = tokio::io::split(pipe);
     let mut lines = BufReader::new(read).lines();
-    let mut timer = tokio::time::interval(Duration::from_secs(5));
+    let mut timer = tokio::time::interval(Duration::from_secs(2));
+    let mut last_sent = None;
     let mut loaded = false;
     let opened_at = std::time::Instant::now();
     let mut last_advance = opened_at;
@@ -484,6 +496,10 @@ async fn run(
                             changes.retain(|item| item["videoId"] != change["videoId"]);changes.push(change);
                             context["watchedChanges"]=json!(changes);publish(app,context,*position,*duration,false,None);
                         },
+                        "pause"=>if event["data"] == true && *duration > 0.0 && context["playbackReady"] == true && last_sent != Some(*position) {
+                            publish(app,context,*position,*duration,false,None);
+                            last_sent = Some(*position);
+                        },
                         "paused-for-cache"=>{buffering=event["data"].as_bool().unwrap_or(false);last_advance=std::time::Instant::now();},
                         "user-data/primio/episode-images"=>{
                             let w=event["data"]["width"].as_u64().unwrap_or(0);
@@ -513,7 +529,12 @@ async fn run(
                     "file-loaded"=>{loaded=true;for sub in args["subtitles"].as_array().into_iter().flatten(){if let Some(url)=sub["url"].as_str(){send(&mut writer,json!(["sub-add",url,"auto",sub["lang"].as_str().unwrap_or(""),sub["lang"].as_str().unwrap_or("")])).await?;}}},
                     "playback-restart"=>{context["playbackReady"]=json!(true);last_advance=std::time::Instant::now();},
                     "end-file"=>{if event["reason"]=="error" {return Err("This source could not be played. Please choose another source.".into())}
-                        if event["reason"]=="eof" && *duration>0.0 {*position = *duration;}
+                        if event["reason"]=="eof" && *duration>0.0 {
+                            if context["sessionId"].is_string() && crate::playback_sync::interrupted(*position, *duration) {
+                                return Err("Stream interrupted".into());
+                            }
+                            *position = *duration;
+                        }
                         if loaded {break}},
                     "shutdown"=>break,
                     _=>{}
@@ -525,7 +546,10 @@ async fn run(
                 if (context["playbackReady"] != true && opened_at.elapsed()>Duration::from_secs(45)) || (buffering && last_advance.elapsed()>Duration::from_secs(60)) {
                     return Err("This source is not responding. Please choose another source.".into());
                 }
-                if *duration>0.0 {publish(app,context,*position,*duration,false,None);}
+                if *duration>0.0 && context["playbackReady"] == true && last_sent != Some(*position) {
+                    publish(app,context,*position,*duration,false,None);
+                    last_sent = Some(*position);
+                }
             }
         }
     }

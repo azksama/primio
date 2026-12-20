@@ -20,7 +20,9 @@ html.desktop { --bar:36px }
 .desktop-shell {grid-template-rows:var(--bar) minmax(0,1fr)}
 .window-bar {background:var(--background);min-height:var(--bar);border:0}
 .window-drag img {width:19px;height:19px;border-radius:0}
-.window-actions button {height:var(--bar)}
+.window-actions {height:var(--bar);padding:0 6px;align-items:center}
+.window-actions button {height:100%;min-height:0;padding:0;box-sizing:border-box}
+.window-actions button:focus-visible {outline-offset:-3px}
 .desktop .desktop-modal,.desktop .boot-screen,.desktop .profile-picker,.desktop .onboarding {top:var(--bar)}
 .desktop .page-slide {scrollbar-gutter:auto}
 .desktop * {scrollbar-color:var(--raised) transparent}
@@ -287,7 +289,13 @@ progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
 @media(min-width:800px){.hero-actions .primary {width:auto}.hero-copy {max-width:790px}.hero-actions {gap:12px}}
 
 .cinema-nav .bottom-nav button {white-space:nowrap;flex:none}
-dialog .detail-logo {position:static;height:auto;max-height:92px;width:min(100%,290px);object-fit:contain;margin:12px auto 22px}
+dialog .detail-logo {position:static;transform:none;display:block;height:auto;max-height:82px;width:min(100%,260px);object-fit:contain;margin:16px auto 20px;filter:none}
+dialog.detail-options .dialog-head h2 {min-width:0;overflow-wrap:anywhere;line-height:1.22;font-size:1.32rem}
+dialog.detail-options .row {justify-content:flex-start;gap:14px}
+dialog.detail-options button.row {padding-inline:10px;border-radius:var(--radius)}
+dialog.detail-options .row svg {flex:none}
+dialog.detail-options .row:has(select) {justify-content:space-between;flex-wrap:wrap}
+dialog.detail-options .row select {max-width:100%}
 .episode-copy strong {width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .episode-entry .episode-card {min-width:0;grid-template-columns:clamp(136px,14.2vw,244px) minmax(0,1fr)}
 @media(max-width:799px){

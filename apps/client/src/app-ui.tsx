@@ -8,14 +8,16 @@ export function Dialog({
   children,
   onClose,
   error,
+  className,
 }: {
+  className?: string
   error?: string
   title: string
   children: ReactNode
   onClose: () => void
 }) {
   return (
-    <DialogShell title={title} onClose={onClose}>
+    <DialogShell title={title} onClose={onClose} className={className}>
       <div className="dialog-head">
         <h2>{title}</h2>
         <button className="icon" aria-label={t('Fermer')} onClick={onClose}>

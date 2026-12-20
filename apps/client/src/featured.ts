@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { catalog } from './addons'
 import { catalogTargets } from './catalog-pager'
-import { isAnime } from './preferences'
+import { isAnime, isJapaneseAnimation } from './preferences'
 import { collectionKey } from './library-key'
 import type { Addon, Meta } from './types'
 
@@ -95,6 +95,7 @@ export function featuredSelection(items: Meta[], library: Meta[]) {
   const best = new Map<string, { meta: Meta; score: number }>()
   for (const meta of items) {
     const category = isAnime(meta) ? 'anime' : meta.type
+    if (category === 'anime' && !isJapaneseAnimation(meta)) continue
     const favorite = genres.get(category)
     let score = saved.has(collectionKey(meta)) ? -100 : 0
     for (const genre of meta.genres ?? []) if (favorite?.has(genre)) score++

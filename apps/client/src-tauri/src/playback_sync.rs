@@ -105,6 +105,18 @@ async fn upload(app: tauri::AppHandle, event: Value) -> Result<(), String> {
     Ok(())
 }
 
+// A broken connection can appear as EOF. Allow for imprecise durations and short clips.
+pub(crate) fn interrupted(position: f64, duration: f64) -> bool {
+    duration >= 60.0 && duration - position > 12.0_f64.max(duration * 0.03)
+}
+
+#[test]
+fn detects_truncated_streams_without_restarting_at_the_credits() {
+    assert!(interrupted(320.0, 1440.0));
+    assert!(!interrupted(1433.0, 1440.0));
+    assert!(!interrupted(10.0, 0.0));
+}
+
 fn playback_items(event: &Value, snapshot: Option<&Value>) -> Vec<Value> {
     let context = &event["context"];
     let meta = &context["meta"];

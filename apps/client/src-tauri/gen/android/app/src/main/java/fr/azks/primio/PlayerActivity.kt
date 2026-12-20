@@ -141,6 +141,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private var cacheLimit=0L
  private var cacheActive=false
  private var nextProgress=0L
+ private var lastSentPosition=Double.NaN
  private var rewind=10
  private var forward=10
  private val handler=Handler(Looper.getMainLooper())
@@ -373,6 +374,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   preview.playbackState(duration,loaded,last.optBoolean("buffering"),position,last.optDouble("bufferedUntil",position))
   loading.visibility=if(!reportedError&&!loaded)View.VISIBLE else View.GONE;buffering.visibility=if(loaded&&!scrubbing&&!reportedError&&last.optBoolean("buffering"))View.VISIBLE else View.GONE;if(!loaded)overlay.visibility=View.GONE
   if(!dragging){seek.fraction=if(duration>0)(position/duration).toFloat() else 0f;seek.buffered=if(duration>0)(last.optDouble("bufferedUntil",position)/duration).toFloat() else 0f;time.text=format(position)+" / "+format(duration);remaining.text=if(duration>position)"−"+format(duration-position) else ""}
+  if(!last.isNull("error")&&!reportedError){showError(last.getString("error"));return}
+  if(reportedError)return
   if(last.optBoolean("eof")){if(duration>0)position=duration;if(!cancelledNext&&options.optBoolean("autoNextEpisode",true)&&options.optString("nextVideoId").isNotBlank())requestEpisode(options.getString("nextVideoId"),true)else{emit(true);finish()};return}
   if(!inferredPrevious&&duration>0&&position/duration>0.5){
    inferredPrevious=true
@@ -384,7 +387,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   }
   updateEpisodeRows()
   val now=SystemClock.elapsedRealtime()
-  if(!reportedError&&((!loaded&&now-openedAt>45000)||(last.optBoolean("buffering")&&now-stalledAt>60000))){reportedError=true;showError(tr("La source ne répond pas. Essayez une autre source."))}
+  if(!reportedError&&((!loaded&&now-openedAt>45000)||(last.optBoolean("buffering")&&now-stalledAt>60000))){showError(tr("La source ne répond pas. Essayez une autre source."));return}
   val segments=options.optJSONArray("skipSegments")?:JSONArray()
   seek.segments=if(duration>0)(0 until segments.length()).map{segments.getJSONObject(it)}.filter{it.optDouble("start",-1.0)>=0&&it.optDouble("end",0.0)>it.optDouble("start")&&it.optDouble("end")<=duration}.map{Pair((it.optDouble("start")/duration).toFloat(),(it.optDouble("end")/duration).toFloat())}else emptyList()
   val validSegments=(0 until segments.length()).map{segments.getJSONObject(it)}.filter{val start=it.optDouble("start",-1.0);val end=it.optDouble("end",-1.0);val reference=it.optDouble("episodeLength",0.0);start>=0&&end>start&&end<=duration&&!skipped.contains(start)&&(reference==0.0||abs(duration-reference)<max(10.0,duration*0.03))}
@@ -424,8 +427,10 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   pause.symbol=if(paused)"play" else "pause"
   // mpv's disk cache is append-only. Stop disk writes with headroom for packets in flight.
   if(cacheActive&&(last.optLong("cacheBytes")>=cacheLimit*9/10||cacheDir.usableSpace<256_000_000L)){command("set","cache-on-disk","no");cacheActive=false}
-  if(!last.isNull("error")&&!reportedError){reportedError=true;showError(last.getString("error"))}
-  if(SystemClock.elapsedRealtime()>=nextProgress){emit(false);nextProgress=SystemClock.elapsedRealtime()+5000}
+  if(loaded&&duration>0&&position!=lastSentPosition&&((!wasPaused&&last.optBoolean("paused"))||SystemClock.elapsedRealtime()>=nextProgress)){
+   emit(false)
+   nextProgress=SystemClock.elapsedRealtime()+2000
+  }
  }catch(e:Exception){loadingLabel.text="Connexion au lecteur…"}}
  private fun format(seconds:Double):String {val n=seconds.toInt().coerceAtLeast(0);return if(n>=3600)String.format(Locale.ROOT,"%d:%02d:%02d",n/3600,n/60%60,n%60)else String.format(Locale.ROOT,"%02d:%02d",n/60,n%60)}
  private fun showControls(){if(scrubbing||isInPictureInPictureMode||!loaded||last.optBoolean("buffering")||reportedError)return;overlay.visibility=View.VISIBLE;handler.removeCallbacks(hide);handler.postDelayed(hide,4500)}
@@ -434,6 +439,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private var finalProgressSent=false
  private fun emit(closed:Boolean){
   if(finalProgressSent)return
+  if(loaded&&duration>0)lastSentPosition=position
   val sourceFailed=reportedError||(closed&&!loaded)
   val payload=JSONObject().put("context",options.optJSONObject("context")?:JSONObject()).put("position",position).put("duration",duration).put("updatedAt",System.currentTimeMillis()).put("closed",closed).put("requestedVideoId",requestedVideoId).put("actionId",actionId).put("autoPlay",autoPlay).put("sourceFailed",sourceFailed).put("watchedChanges",JSONArray(watchedChanges.values.toList()))
   val json=payload.toString()
@@ -447,7 +453,17 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   nativeProgress(json)
   if(closed&&durable)finalProgressSent=true
  }
- private fun showError(message:String){reportedError=true;emit(false);command("set","pause","yes");loading.visibility=View.GONE;skipCountdown.visibility=View.GONE;nextEpisodeButton.visibility=View.GONE;skipButton.visibility=View.GONE;sheet?.dismiss();sheet=PrimioSheet(this,tr("Lecture indisponible")).apply{section(message);option(tr("Revenir aux sources")){requestEpisode(options.optString("currentVideoId"),false)};show()}}
+ private fun showError(message:String){
+  reportedError=true
+  val context=options.optJSONObject("context")
+  if(context!=null&&context.optString("sessionId").isNotBlank()){
+   context.put("sourceError",true)
+   if(!loaded)duration=0.0
+   emit(true)
+   finish()
+   return
+  }
+  emit(false);command("set","pause","yes");loading.visibility=View.GONE;skipCountdown.visibility=View.GONE;nextEpisodeButton.visibility=View.GONE;skipButton.visibility=View.GONE;sheet?.dismiss();sheet=PrimioSheet(this,tr("Lecture indisponible")).apply{section(message);option(tr("Revenir aux sources")){requestEpisode(options.optString("currentVideoId"),false)};show()}}
  private fun loadLogo(view:ImageView,url:String){
   if(!url.startsWith("https://"))return
   Thread{

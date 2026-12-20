@@ -18,6 +18,7 @@ export async function prepareDiscoveryFixtures(
     ...(variant === 'discovery'
       ? { releaseInfo: '1995', runtime: '105 min', country: 'Japan' }
       : {}),
+    ...(i % 3 === 2 ? { genres: ['Animation', 'Adventure', 'Science Fiction'], country: 'Japan' } : {}),
     imdbRating: '8.2',
     cast: ['QA Actor One', 'QA Actor Two'],
     director: ['QA Director'],

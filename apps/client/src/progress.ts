@@ -118,6 +118,8 @@ export interface NativeProgress {
     meta: Meta
     videoId: string
     sourceFingerprint?: string
+    sessionId?: string
+    sourceError?: boolean
   }
   position: number
   duration: number

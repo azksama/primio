@@ -15,6 +15,7 @@ struct Player {
     last_error: Option<String>,
     loaded: bool,
     ended: bool,
+    streamed: bool,
     tracks_due: std::time::Instant,
     position: f64,
     duration: f64,
@@ -197,6 +198,7 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
             last_error: None,
             loaded: false,
             ended: false,
+            streamed: o["context"]["sessionId"].is_string(),
             tracks_due: std::time::Instant::now(),
             position,
             duration: 0.0,
@@ -272,6 +274,9 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
                 Ok(libmpv2::events::Event::EndFile(libmpv2::mpv_end_file_reason::Eof)) => {
                     p.ended = true
                 }
+                Ok(libmpv2::events::Event::EndFile(libmpv2::mpv_end_file_reason::Error)) => {
+                    p.last_error = Some("Impossible de lire cette source.".into())
+                }
                 Err(_)
                     if !p.loaded || p.mpv.get_property::<bool>("idle-active").unwrap_or(false) =>
                 {
@@ -291,8 +296,12 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
                 p.loaded = true;
             }
         }
-        if p.ended && p.duration > 0.0 {
-            p.position = p.duration;
+        if p.ended || p.mpv.get_property::<bool>("eof-reached").unwrap_or(false) {
+            if p.streamed && crate::playback_sync::interrupted(p.position, p.duration) {
+                p.last_error = Some("Lecture interrompue.".into());
+            } else if p.duration > 0.0 {
+                p.position = p.duration;
+            }
         }
         // Some demuxers update metadata without changing a track ID.
         let tracks = if refresh_tracks || (!was_loaded && p.loaded) {

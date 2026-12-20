@@ -28,19 +28,17 @@
 .detail-body:not(:has(.episodes)) {display:block}
 .film-facts:empty {display:none}
 .film-related,.film-facts {min-width:0}
-@media(min-width:800px){
- .detail-body:not(:has(.episodes)) .detail-about {display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.42fr);gap:clamp(36px,6vw,104px);max-width:1600px;margin:auto}
- .detail-body:not(:has(.episodes)) .film-related h3 {margin-top:0}
- .detail-body:not(:has(.episodes)) .film-facts:empty + .film-related {grid-column:1/-1}
- .detail-body:not(:has(.episodes)) .film-facts:only-child {grid-column:1/-1;max-width:1000px;width:100%;margin:auto}
- .detail-body:not(:has(.episodes)) .related-titles {max-width:none;display:flex;overflow-x:auto;gap:16px;padding:4px;scrollbar-width:thin}
- .detail-body:not(:has(.episodes)) .related-titles .poster {flex:0 0 clamp(140px,30%,226px);width:auto}
-}
-@media(max-width:799px){
- .detail-body:not(:has(.episodes)) .related-titles {display:flex;overflow-x:auto;max-width:none}
- .detail-body:not(:has(.episodes)) .related-titles .poster {flex:0 0 42%}
-}
 .detail-about {min-width:0}
+.detail-body:not(:has(.episodes)) .detail-about {display:flex;flex-direction:column;gap:38px;width:100%}
+.detail-body:not(:has(.episodes)) .film-related h3 {margin-top:0}
+.detail-body:not(:has(.episodes)) .related-titles {max-width:none;display:flex;overflow-x:auto;gap:var(--gap);padding-block:4px;scrollbar-width:thin}
+.detail-body:not(:has(.episodes)) .related-titles .poster {flex:1 0 calc((100% - (var(--tiles) - 1) * var(--gap)) / var(--tiles));width:auto;max-width:max(30%,220px)}
+@media(min-width:800px){
+ .detail-body:not(:has(.episodes)) .content-credits {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:5%}
+}
+@media(max-width:599px){
+ .detail-body:not(:has(.episodes)) .related-titles .poster {flex:0 0 42%;max-width:none}
+}
 .detail-about h3 {font-size:1.4rem;margin:32px 0 24px}
 .content-credits {display:grid;gap:18px;border:0;border-bottom:1px solid var(--line);margin:26px 0;padding:0 0 30px}
 .content-credits div {display:grid;grid-template-columns:minmax(85px,27%) 1fr;gap:8px;font-size:1rem}
@@ -53,7 +51,7 @@
 .episodes-heading h2 {margin:0;font-size:clamp(1.48rem,2.15vw,2rem)}
 .episodes-heading small {font-size:.94rem;margin-left:auto}
 .episodes .choice {margin:0;width:auto;border-radius:var(--radius);background:var(--control)}
-.episodes .choice > .row {display:flex;align-items:center;min-height:44px;padding:10px 20px;margin:0;border:0}
+.episodes .choice > .row {border-radius:inherit;display:flex;align-items:center;min-height:44px;padding:10px 20px;margin:0;border:0}
 .episodes .choice .row > span:first-child {display:none}
 .episodes .choice-value {color:var(--text);font-weight:700;font-size:.95rem;flex-direction:row-reverse}
 .episodes .choice-options {min-width:150px;left:auto;right:0}

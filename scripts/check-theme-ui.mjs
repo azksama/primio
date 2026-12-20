@@ -16,21 +16,24 @@ try {
     page.on('pageerror',e=>errors.push(e.message))
     await prepareDiscoveryFixtures(page)
     // Only this QA vault is persisted; no account or production credentials are used.
-    await page.addInitScript(()=>{
+    await page.addInitScript((manifest)=>{
       const invoke=window.__TAURI_INTERNALS__.invoke
       window.__TAURI_INTERNALS__.invoke=(cmd,args={})=>{
+        if(cmd==='api_request' && args.path.startsWith('/marketplace')) return Promise.resolve({
+          items:[{ status:'published', manifest:{ ...manifest, id:'qa.soft', author:'QA', name:'QA Soft' } }], total:1, perPage:60
+        })
         if(cmd==='set_theme')window.__qaTheme=JSON.parse(args.theme)
         if(cmd==='secure_write')sessionStorage.setItem('qa-vault-'+args.key,args.value)
         if(cmd==='secure_read' && sessionStorage.getItem('qa-vault-'+args.key)!==null)return Promise.resolve(sessionStorage.getItem('qa-vault-'+args.key))
         return invoke(cmd,args)
       }
-    })
+    },require('../../packages/sdk/examples/neo-graphite.primio.json'))
     await page.route('**/qa-logo.svg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="500" height="170"><text x="250" y="115" text-anchor="middle" fill="white" font-family="Georgia" font-size="76">After the rain</text></svg>'}))
     await page.goto(process.argv[2] ?? 'http://127.0.0.1:9477')
     const nav=page.getByRole('navigation')
     const settings=()=>goTo(page, 'Settings')
     const plugins=async()=>{await settings();await page.getByRole('button',{name:/Plugins/}).first().click();await page.locator('.plugin-store-open').click()}
-    const entry=()=>page.locator('.store-entry').filter({has:page.getByRole('heading',{name:'Neo Graphite',exact:true})})
+    const entry=()=>page.locator('.store-entry').filter({has:page.getByRole('heading',{name:'QA Soft',exact:true})})
     const capture=async(name)=>{
       await page.evaluate(()=>document.fonts.ready)
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No page overflow: '+name).toBe(true)
@@ -85,12 +88,12 @@ try {
     await expect(page.locator('html')).toHaveAttribute('data-material','glass')
     await entry().getByRole('button',{name:'Enable',exact:true}).click()
     await expect(page.locator('html')).toHaveAttribute('data-material','neumorphic')
-    await entry().getByRole('button',{name:'Uninstall Neo Graphite',exact:true}).click()
+    await entry().getByRole('button',{name:'Uninstall QA Soft',exact:true}).click()
     await expect(page.locator('html')).toHaveAttribute('data-material','glass')
     expect(errors).toEqual([])
     results.push({viewport,activation:true,persistence:true,disabledRestore:true,uninstallRestore:true,overflow:false,errors})
     await page.close()
   }
   await writeFile(output+'/results.json',JSON.stringify(results,null,2))
-  console.log('PASS: Neo Graphite installation, native payload, navigation, keyboard focus, persistence, disable and uninstall at three viewports (mocked native bridge/providers).')
+  console.log('PASS: QA Soft installation, native payload, navigation, keyboard focus, persistence, disable and uninstall at three viewports (mocked native bridge/providers).')
 } finally {await browser.close()}

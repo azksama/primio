@@ -762,5 +762,11 @@
   "Reprendre en {quality}": "Retomar em {quality}",
   "Lire en {quality}": "Ver em {quality}",
   "{n} saison": "{n} temporada",
-  "{n} saisons": "{n} temporadas"
+  "{n} saisons": "{n} temporadas",
+  "Session expirée": "Sessão expirada",
+  "Se reconnecter": "Entrar novamente",
+  "Reconnectez-vous au même compte pour conserver vos modifications.": "Entre novamente na mesma conta para manter as alterações.",
+  "Reconnectez-vous pour synchroniser votre liste et votre historique.": "Entre novamente para sincronizar sua lista e seu histórico.",
+  "Synchronisé à {time}": "Sincronizado às {time}",
+  "Ce plugin n’est plus disponible.": "Este plugin não está mais disponível."
 }

@@ -56,24 +56,26 @@ function RecommendationShelf({
       const selected = history.length
         ? history
         : library.filter((m) => matchesCategory(m, category)).slice(0, 4)
-      const full = await Promise.all(selected.map((m) => metadata(addons, m).catch(() => m)))
-      const candidates = await enrichDiscovery(
-        addons,
-        await discoveryPool(addons, '', [], category, 'all', true),
-        24,
-      )
-      if (active) {
-        setSeeds(full)
-        setWatched(history.length > 0)
-        setItems(
-          candidates.filter(
-            (m) =>
-              matchesCategory(m, category) &&
-              !selected.some((s) => s.id === m.id) &&
-              !library.some((s) => s.id === m.id && s.type === m.type),
-          ),
-        )
+      const display = (pool: Meta[]) => {
+        if (!active) return
+        const seen = new Set([...selected, ...library].map(m => m.type + ':' + m.id))
+        setItems(pool.filter(m => {
+          const key = m.type + ':' + m.id
+          if (!matchesCategory(m, category) || seen.has(key)) return false
+          seen.add(key)
+          return true
+        }))
       }
+      setSeeds(selected)
+      setWatched(history.length > 0)
+      const seedDetails = Promise.all(selected.map(m => metadata(addons, m).catch(() => m)))
+        .then(full => { if (active) setSeeds(full) })
+      const candidates = await discoveryPool(addons, '', [], category, 'all', true, display)
+      if (!active) return
+      display(candidates)
+      const enriched = await enrichDiscovery(addons, candidates, 24, () => active)
+      await seedDetails
+      display(enriched)
     })()
       .catch(() => {})
       .finally(() => {
@@ -83,12 +85,15 @@ function RecommendationShelf({
       active = false
     }
   }, [category, addonKey, libraryKey, historyKey])
-  const ranked = items
-    .filter((m) => !dismissed.includes(m.type + ':' + m.id))
-    .map((m) => ({ meta: m, ...affinity(m, seeds, mood) }))
-    .filter((m) => !['director', 'cast'].includes(mood) || m.score > 0)
+  const available = items.filter(m => !dismissed.includes(m.type + ':' + m.id))
+  const sharedCast = available.some(m => m.cast?.some(actor => seeds.some(s => s.cast?.includes(actor))))
+  const currentMood = mood === 'cast' && !sharedCast ? 'similar' : mood
+  const ranked = available
+    .map((m) => ({ meta: m, ...affinity(m, seeds, currentMood) }))
+    .filter(m => currentMood !== 'cast' || m.reasons.includes('Acteurs en commun'))
     .sort((a, b) => b.score - a.score)
     .slice(0, 12)
+  if (!busy && !ranked.length) return null
   return (
     <section className="shelf">
       <div className="section-head">
@@ -116,10 +121,9 @@ function RecommendationShelf({
           ['darker', 'Plus sombre'],
           ['funnier', 'Plus drôle'],
           ['shorter', 'Plus court'],
-          ['director', 'Même réalisateur'],
-          ['cast', 'Acteurs en commun'],
+          ...(sharedCast ? [['cast', 'Acteurs en commun']] : []),
         ].map(([v, l]) => (
-          <button key={v} aria-pressed={v === mood} onClick={() => setMood(v)}>
+          <button key={v} aria-pressed={v === currentMood} onClick={() => setMood(v)}>
             {t(l)}
           </button>
         ))}
@@ -131,7 +135,7 @@ function RecommendationShelf({
           {ranked.map(({ meta, reasons }) => (
             <div className="recommendation-item" key={meta.type + meta.id}>
               {renderItem(meta)}
-              {reasons.length > 0 && <small>{reasons.map((r) => t(r)).join(' · ')}</small>}
+              {reasons.includes('Acteurs en commun') && <small>{t('Acteurs en commun')}</small>}
               <div className="recommendation-poster-actions">
                 <button className="recommendation-dismiss glass" aria-label={t('Je ne suis pas intéressé') + ' · ' + meta.name} title={t('Je ne suis pas intéressé')} onClick={() => onDismiss(meta)}>
                   <ThumbsDown size={19} />

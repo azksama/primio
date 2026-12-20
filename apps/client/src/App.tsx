@@ -99,6 +99,7 @@ import {
 } from './icons'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { retiredThemeIds } from '@primio/sdk/catalog'
 import { activatePlugin, pluginSchema, rankSources, type PrimioPlugin, type WatchOrder } from '@primio/sdk'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { parseDeepLink } from './deeplinks'
@@ -370,7 +371,15 @@ export default function App() {
     ready && !loggingOut,
     setSyncVersion,
   )
-  usePlaybackSync(state, setState, token, ready && !loggingOut, accountSync.modern, accountSync.acknowledged)
+  const [reminderHidden, setReminderHidden] = useState(false)
+  const expired = !!token && accountSync.reauthenticate
+  useEffect(() => setReminderHidden(false), [expired])
+  function reconnect() {
+    setError('')
+    setRegister(false)
+    setAuthOpen(true)
+  }
+  usePlaybackSync(state, setState, token, ready && !loggingOut && !expired, accountSync.modern, accountSync.acknowledged)
   const importSync = { syncing: accountSync.syncing, pending: !!state.pendingImports?.length }
   const continuing = useContinueWatching(state.progress, catalogAddons, (token ? email : 'local') + ':' + state.activeProfileId, ready)
   currentPlayback.current = playback
@@ -599,7 +608,7 @@ export default function App() {
       } else if (link.kind === 'plugin') {
         const profileId = state.activeProfileId
         void api<{ manifest: unknown }>('/marketplace/' + link.id).then(row => {
-          if (latestState.current.activeProfileId === profileId) setPluginCandidate(pluginSchema.parse(row.manifest))
+          if (latestState.current.activeProfileId === profileId) setPluginCandidate(availablePlugin(row.manifest))
         }).catch(fail)
       } else {
         void details({ id: link.id, type: link.type, name: t('Chargement…') })
@@ -876,6 +885,11 @@ export default function App() {
       navigate('library')
     }
     notify(t('Collection prête dans Ma liste'))
+  }
+  function availablePlugin(input: unknown) {
+    const plugin = pluginSchema.parse(input)
+    if (retiredThemeIds.includes(plugin.id)) throw Error(t('Ce plugin n’est plus disponible.'))
+    return plugin
   }
   async function savePluginConfiguration(plugin: PrimioPlugin | null, changes: Partial<UserState['settings']>, order?: WatchOrder) {
     const profileId = pluginConfiguration?.profileId
@@ -1191,6 +1205,18 @@ export default function App() {
     (VerificationChallenge & { register: boolean }) | null
   >(null)
   async function finishAuthentication(result: Authenticated, address: string, signup: boolean) {
+    if (token) {
+      // This is a renewal, not a fresh installation. Let the sync queue read
+      // the last common snapshot and merge edits made offline on both devices.
+      const owner = email.trim().toLowerCase()
+      if (signup || !owner || owner !== address.trim().toLowerCase())
+        throw Error(t('Reconnectez-vous au même compte pour conserver vos modifications.'))
+      await writeSecure('session', JSON.stringify({ token: result.token, email, version: syncVersion }))
+      setToken(result.token)
+      setAuthOpen(false)
+      setVerification(null)
+      return
+    }
     // Restore the account before enabling either sync hook: a fresh installation
     // must not upload its placeholder "main" profile into an existing account.
     const remote = await api<{ version: number; state: UserState | null }>(
@@ -1289,6 +1315,7 @@ export default function App() {
     }
   }
   async function sync() {
+    if (expired) return reconnect()
     if (!token) {
       setAuthOpen(true)
       return
@@ -1411,6 +1438,16 @@ export default function App() {
     ), activeCollection?.sortRules?.length ? activeCollection.sortRules :
       [{ key: librarySort as import('./types').CollectionSortKey, direction: libraryDescending ? 'desc' : 'asc' }],
     state.library, libraryMetas, state.progress, state.settings, activeCollection?.items)
+  const reconnectNotice = (
+    <div className="reconnect-notice" role="status">
+      <div><strong>{t('Session expirée')}</strong>
+        <p>{t('Reconnectez-vous pour synchroniser votre liste et votre historique.')}</p>
+      </div>
+      <button className="primary" onClick={reconnect}>{t('Se reconnecter')}</button>
+      {tab !== 'library' && tab !== 'account' && tab !== 'history' &&
+        <button className="icon" aria-label={t('Fermer')} onClick={() => setReminderHidden(true)}><X /></button>}
+    </div>
+  )
   const heading = (
     title: string,
     back = !['home', 'explore', 'library', 'calendar'].includes(tab),
@@ -1621,7 +1658,6 @@ export default function App() {
           </Empty>
         )}
       </section>
-      <RandomPick key={token ? email : 'local'} accountId={token ? email : 'local'} onOpen={details} onConfigure={() => { setTab('integrations'); scrollToTop() }} />
       {(['movie', 'series', 'anime'] as const).map((category) => (
         <Recommendations
           key={(token ? email : 'local') + ':' + state.activeProfileId + category}
@@ -1723,7 +1759,7 @@ export default function App() {
           </div>
           <div className="explorer-filters">
           <Choice
-            separateLabel
+            floating
             label={t('Catalogue')}
             value={catalogChoice}
             options={[
@@ -1755,7 +1791,7 @@ export default function App() {
             }}
           />
           <Choice
-            separateLabel
+            floating
             label={t('Genre')}
             value={genre}
             options={
@@ -1830,6 +1866,7 @@ export default function App() {
           </button>
         </div>
         </div>
+        {advancedSearchOpen && <RandomPick key={token ? email : 'local'} accountId={token ? email : 'local'} onOpen={details} onConfigure={() => { navigate('integrations') }} />}
         {catalogChoice === 'seasonal' && animeFilter ? (
           <SeasonalAnime
             key={genre + searchQuery}
@@ -1946,8 +1983,8 @@ export default function App() {
             <div className="detail-art">
               <MediaImage key={screenKey} src={selected.background ?? selected.poster} fallback={selected.poster} eager retain />
               <div className="detail-toolbar">
-                <button className="icon glass" aria-label={t('Retour')} onClick={goBack}>
-                  <ArrowLeft /><span>{t('Retour')}</span>
+                <button className="icon glass back-button" aria-label={t('Retour')} title={t('Retour')} onClick={goBack}>
+                  <ArrowLeft />
                 </button>
                 <button className="icon glass mobile-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
               </div>
@@ -2094,6 +2131,7 @@ export default function App() {
                 />
               ) : null}
               <aside className="detail-about">
+                <div className="film-facts">
                 {!!(selected.director?.length || selected.cast?.length || selected.country || selected.originalLanguage) && <h2>{t('À propos')}</h2>}
               {selected.cast?.length || selected.director?.length || selected.country || selected.originalLanguage ? (
                 <dl className="content-credits">
@@ -2114,12 +2152,13 @@ export default function App() {
                 </dl>
               ) : null}
 
+                </div>
                 {catalogue.some(m => collectionKey(m) !== collectionKey(selected) && m.genres?.some(g => selected.genres?.includes(g))) &&
-                  <><h3>{t('Dans le même genre')}</h3>
+                  <div className="film-related"><h3>{t('Dans le même genre')}</h3>
                     <div className="related-titles">
-                      {catalogue.filter(m => collectionKey(m) !== collectionKey(selected) && m.genres?.some(g => selected.genres?.includes(g))).slice(0, 2).map(poster)}
+                      {catalogue.filter(m => collectionKey(m) !== collectionKey(selected) && m.genres?.some(g => selected.genres?.includes(g))).slice(0, selected.type === 'movie' ? 6 : 2).map(poster)}
                     </div>
-                  </>}
+                  </div>}
               </aside>
             </section>
           </main>
@@ -2170,7 +2209,7 @@ export default function App() {
         ) : tab === 'notifications' ? (
           <main>
             {heading(t('Notifications'))}
-            <section className="page-content">
+            <section className="page-content notification-center">
               <NotificationCenter
                 releases={releases}
                 settings={state.settings}
@@ -2183,6 +2222,7 @@ export default function App() {
           <main>
             {heading(t('Ma liste'), false, true)}
             <section className="page-content">
+              {expired && reconnectNotice}
               {token && accountSync.error && (
                 <p className="muted" role="status">
                   {t('Synchronisation indisponible. Nouvel essai automatique.')}
@@ -2564,7 +2604,7 @@ export default function App() {
                         const file = e.target.files?.[0]
                         if (!file) return
                         if (file.size > 250000) throw Error(t('Plugin trop volumineux.'))
-                        setPluginCandidate(pluginSchema.parse(JSON.parse(await file.text())))
+                        setPluginCandidate(availablePlugin(JSON.parse(await file.text())))
                       } catch (e) {
                         fail(e)
                       } finally {
@@ -2591,7 +2631,7 @@ export default function App() {
             </section>
           </main>
         ) : (
-          <main>
+          <main className={'preferences-page panel-' + tab}>
             {heading(
               (
                 {
@@ -2706,13 +2746,17 @@ export default function App() {
                     <div>
                       <h2>{token ? t('Votre compte') : t('Votre cinéma vous suit')}</h2>
                       <p>{token ? email : t('Retrouvez votre liste et votre progression.')}</p>
+                      {expired && <p role="status">{t('Session expirée')}</p>}
+                      {token && !expired && accountSync.error && <p role="status">{t('Synchronisation indisponible. Nouvel essai automatique.')}</p>}
+                      {token && !expired && !accountSync.error && accountSync.lastSync > 0 &&
+                        <p className="last-synced">{t('Synchronisé à {time}', {time: new Date(accountSync.lastSync).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })})}</p>}
                     </div>
                     <button
                       className="secondary"
                       onClick={() => (token ? sync() : setAuthOpen(true))}
                       disabled={syncing}
                     >
-                      {token ? t('Synchroniser') : t('Se connecter')}
+                      {expired ? t('Se reconnecter') : token ? t('Synchroniser') : t('Se connecter')}
                     </button>
                   </article>
                   <Choice
@@ -2802,6 +2846,7 @@ export default function App() {
                   onChange={(settings) => setState((s) => ({ ...s, settings }))}
                 />
               )}
+              {tab === 'history' && expired && reconnectNotice}
               {tab === 'history' && (
                 <ViewingHistory
                   items={state.progress}
@@ -2834,10 +2879,12 @@ export default function App() {
       {ready && !onboarding && !profileGate && !profileLocked && (
         <Navigation page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
+      {ready && expired && !reminderHidden && !onboarding && !profileGate && !profileLocked && !authOpen && !selected &&
+        !['account', 'history', 'library'].includes(tab) && <div className="reconnect-float">{reconnectNotice}</div>}
       {ready && profileGate && !onboarding && (
         <div className="profile-picker">
           <header className="onboarding-top">
-            <span className="wordmark">PRIMIO</span>
+            <span aria-hidden="true" />
             {token && <button className="secondary" onClick={logout} disabled={loggingOut}>{t('Se déconnecter')}</button>}
             <button
               className="icon"
@@ -3170,7 +3217,7 @@ export default function App() {
             )}
             <label className="field">
               {t('Adresse e-mail')}
-              <input name="email" type="email" autoComplete="email" required maxLength={254} />
+              <input name="email" type="email" defaultValue={token ? email : ''} readOnly={!!token} autoComplete="email" required maxLength={254} />
             </label>
             <label className="field">
               {t('Mot de passe')}
@@ -3215,9 +3262,9 @@ export default function App() {
               {authBusy ? <LoaderCircle /> : null}
               {register ? t('Créer mon compte') : t('Se connecter')}
             </button>
-            <button type="button" className="text-button" onClick={() => setRegister(!register)}>
+            {!token && <button type="button" className="text-button" onClick={() => setRegister(!register)}>
               {register ? t('Déjà un compte ? Se connecter') : t('Créer un compte')}
-            </button>
+            </button>}
           </form>
         </Dialog>
       )}

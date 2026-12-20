@@ -3,11 +3,15 @@ import { pluginSchema, rankSources } from '@primio/sdk'
 import { storePlugins, installPlugin, enableInstalledPlugin } from './plugin-store'
 import { viewingStatus } from './library-status'
 import { defaults } from './preferences'
+import manifest from '../../../packages/sdk/examples/neo-graphite.primio.json'
+const firstTheme = pluginSchema.parse({ ...manifest, id: 'qa.first', author: 'QA' })
+const secondTheme = { ...firstTheme, id: 'qa.second' }
 describe('plugin store and tracking', () => {
   it('ships valid unique manifests and switches themes without deleting them', () => {
     expect(new Set(storePlugins.map((p) => p.id)).size).toBe(storePlugins.length)
     storePlugins.forEach((p) => expect(pluginSchema.safeParse(p).success).toBe(true))
-    const installed = installPlugin([storePlugins[0]], storePlugins[1])
+    expect(storePlugins.some(p => p.category === 'theme')).toBe(false)
+    const installed = installPlugin([firstTheme], secondTheme)
     expect(installed[0].enabled).toBe(false)
     expect(installed[1].enabled).toBe(true)
   })
@@ -16,9 +20,8 @@ describe('plugin store and tracking', () => {
     expect(rankSources([{ title: 'CAM' }], [{ ...p, enabled: false }])).toHaveLength(1)
   })
   it('enabling or saving an installed theme keeps the row in place and disables other themes', () => {
-    const oled=storePlugins.find(p=>p.id==='primio.oled')!, graphite=storePlugins.find(p=>p.id==='primio.graphite')!
-    const source=storePlugins.find(p=>p.sources)!, list=[{...oled,enabled:false},graphite,source]
-    const enabled=enableInstalledPlugin(list,oled)
+    const source=storePlugins.find(p=>p.sources)!, list=[{...firstTheme,enabled:false},secondTheme,source]
+    const enabled=enableInstalledPlugin(list,firstTheme)
     expect(enabled.map(p=>p.id)).toEqual(list.map(p=>p.id))
     expect(enabled[0].enabled).toBe(true)
     expect(enabled[1].enabled).toBe(false)

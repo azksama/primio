@@ -186,10 +186,6 @@ export function RandomPick({ onOpen, onConfigure, accountId }: { onOpen: (m: Met
   }
   return <section className="random-pick" aria-label={t('Je ne sais pas quoi regarder')}>
     <div className="random-heading">
-      <div className="random-copy"><span className="eyebrow">{t('À votre tour de découvrir')}</span>
-        <h2>{t('Je ne sais pas quoi regarder')}</h2>
-        <p>{t('Un film, une série ou un anime pour ce soir.')}</p>
-      </div>
       <button className="random-draw" disabled={busy || invalidYears} onClick={() => void draw()}>
         {busy ? <LoaderCircle className="spin" size={21} /> : <Shuffle size={21} />}
         <span>{t(busy ? 'Recherche…' : result ? 'Une autre idée' : 'Surprenez-moi')}</span>

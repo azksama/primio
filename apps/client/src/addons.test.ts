@@ -140,3 +140,20 @@ it('applies anime catalogue choice and sends a supported genre to the provider',
   expect(extra).toEqual({ genre: 'Action' })
   expect(catalogTargets([addon], 'anime', 'all', '', true, 'Comedy')).toHaveLength(0)
 })
+
+it('previews the first responsive provider, then honors priority and deduplicates results', async () => {
+  let resume!: () => void
+  const pause = new Promise<void>(resolve => { resume = resolve })
+  const pager = createCatalogPager(['preferred', 'fast'].map(id => ({
+    addon: a, catalog: { id, type: 'series' },
+  })), '', async (_addon, _type, id) => {
+    if (id === 'preferred') await pause
+    return [{ id: 'same', type: 'series', name: id }, { id: 'same', type: 'series', name: 'duplicate' }]
+  })
+  let preview: string[] = []
+  const pending = pager.load(items => { preview = items.map(m => m.name) })
+  await Promise.resolve()
+  expect(preview).toEqual(['fast'])
+  resume()
+  expect((await pending).items.map(m => m.name)).toEqual(['preferred'])
+})

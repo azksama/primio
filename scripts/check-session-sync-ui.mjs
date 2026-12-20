@@ -49,14 +49,18 @@ async function request({ path, method, body }) {
   if (path === '/account/integrations') return { connections: [], providers: [] }
   return { items: [], version: '1.0.1', platforms: {} }
 }
-async function pageFor(width, connected = true) {
+async function pageFor(width, connected = true, expired = false) {
   const page = await browser.newPage({ viewport: { width, height: 900 }, ...(width < 600 ? { userAgent: 'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/145.0 Mobile Safari/537.36' } : {}) })
   page.on('pageerror', error => errors.push(error.message))
   await page.exposeFunction('fixtureApi', request)
-  await page.addInitScript(({ state, connected }) => {
+  await page.addInitScript(({ state, connected, expired }) => {
+    if (expired) {
+      state.library = state.profiles[0].library = [{ id: 'local-' + innerWidth, type: 'movie', name:'Hors ligne' }]
+      state.progress = state.profiles[0].progress = []
+    }
     const store = window.fixtureStore = {
       state: JSON.stringify(state),
-      session: JSON.stringify(connected ? { token: 'fixture-token', email: 'qa@example.invalid', version: 0 } : {}),
+      session: JSON.stringify(connected ? { token: expired ? 'invalid-fixture' : 'fixture-token', email: 'qa@example.invalid', version: 0 } : {}),
       onboarding: connected ? 'done' : '',
       startupProfile: JSON.stringify({ account: 'qa@example.invalid', profileId: 'main' }),
     }
@@ -70,6 +74,7 @@ async function pageFor(width, connected = true) {
         if (command === 'secure_read') return store[args.key] ?? null
         if (command === 'secure_write') { store[args.key] = args.value; return }
         if (command === 'api_request') {
+          if (args.token === 'invalid-fixture') throw { status: 401 }
           const result = await window.fixtureApi(args)
           if (result?.fixtureError) throw Object.assign(Error(result.fixtureError), { status: result.status })
           return result
@@ -84,7 +89,7 @@ async function pageFor(width, connected = true) {
         return null
       },
     }
-  }, { state: clone(remote), connected })
+  }, { state: clone(remote), connected, expired })
   await page.route('https://**', route => route.fulfill({ json: {} }))
   await page.goto(origin)
   return page
@@ -123,6 +128,21 @@ try {
   await expect.poll(async () => (await saved(b)).profiles[0].progress.find(p => p.videoId === 'qa:1')?.watched, { timeout: 5000 }).toBe(true)
   await a.close(); await b.close()
   for (const width of [390, 1440]) {
+    const stale = await pageFor(width, true, true)
+    const notice = stale.locator('.reconnect-notice:visible').first()
+    await expect(notice).toBeVisible()
+    await notice.getByRole('button', { name: 'Se reconnecter' }).click()
+    if (width >= 600) {
+      await expect(stale.locator('input[name=email]')).toHaveValue('qa@example.invalid')
+      await stale.locator('input[name=password]').fill('Fixture-password-only')
+      await stale.locator('form .primary').click()
+    }
+    await expect(notice).toBeHidden()
+    const ids = ['qa-show', 'local-' + width]
+    await expect.poll(async () => (await saved(stale)).profiles[0].library.map(m => m.id)).toEqual(expect.arrayContaining(ids))
+    await expect.poll(() => remote.profiles[0].library.map(m => m.id)).toEqual(expect.arrayContaining(ids))
+    await expect.poll(async () => (await saved(stale)).profiles[0].progress.some(p => p.videoId === 'qa:1' && p.watched)).toBe(true)
+    await stale.close()
     const page = await pageFor(width, false)
     await page.getByRole('button', { name: 'Se connecter', exact:true }).click()
     if (width >= 600) {
@@ -154,6 +174,6 @@ try {
   }
   expect(errors).toEqual([])
   await writeFile(output + '/results.json', JSON.stringify({ uploadMs, receptionMs, queuedEdits: true,
-    episodeWatched: true, sessionCreation: true, offlineLogout: true, widths: [390, 1440], requests: events.length }, null, 2))
+    reconnection: true, episodeWatched: true, sessionCreation: true, offlineLogout: true, widths: [390, 1440], requests: events.length }, null, 2))
   console.log('PASS immediate addon/progress uploads, second device reception, in-flight edits, existing sessions, new session and offline logout')
 } finally { await browser.close() }

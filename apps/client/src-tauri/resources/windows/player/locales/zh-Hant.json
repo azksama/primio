@@ -762,5 +762,11 @@
   "Reprendre en {quality}": "以 {quality} 繼續",
   "Lire en {quality}": "以 {quality} 播放",
   "{n} saison": "{n} 季",
-  "{n} saisons": "{n} 季"
+  "{n} saisons": "{n} 季",
+  "Session expirée": "工作階段已過期",
+  "Se reconnecter": "重新登入",
+  "Reconnectez-vous au même compte pour conserver vos modifications.": "請重新登入同一帳號以保留變更。",
+  "Reconnectez-vous pour synchroniser votre liste et votre historique.": "請重新登入以同步片單和觀看紀錄。",
+  "Synchronisé à {time}": "已於 {time} 同步",
+  "Ce plugin n’est plus disponible.": "此外掛已無法使用。"
 }

@@ -53,14 +53,28 @@ export function createCatalogPager(
   const queue = targets.map((target) => ({ ...target, offset: 0, seen: new Set<string>() }))
   const items = new Map<string, Meta>()
   let pending: Promise<{ items: Meta[]; hasMore: boolean; failed: boolean }> | undefined
-  async function batch() {
+  async function batch(preview?: (items: Meta[]) => void) {
     const selected = queue.splice(0, 3)
+    // Show the first usable page without making it the ordering authority.
+    // The final merge below still follows manifest priority and raw offsets.
+    let firstPaint = !items.size
     const responses = await Promise.allSettled(
       selected.map((target) =>
         fetchPage(target.addon, target.catalog.type, target.catalog.id, {
           ...(query ? { search: query } : {}),
           ...(genre ? { genre } : {}),
           ...(target.offset ? { skip: String(target.offset) } : {}),
+        }).then(page => {
+          if (preview && firstPaint && page.length) {
+            firstPaint = false
+            const initial = new Map<string, Meta>()
+            for (const meta of page) {
+              const id = meta.type + ':' + meta.id
+              if (!initial.has(id)) initial.set(id, target.anime ? { ...meta, category: 'anime' } : meta)
+            }
+            preview([...initial.values()])
+          }
+          return page
         }),
       ),
     )
@@ -92,8 +106,8 @@ export function createCatalogPager(
     return { items: [...items.values()], hasMore: queue.length > 0, failed }
   }
   return {
-    load() {
-      pending ??= batch().finally(() => {
+    load(preview?: (items: Meta[]) => void) {
+      pending ??= batch(preview).finally(() => {
         pending = undefined
       })
       return pending

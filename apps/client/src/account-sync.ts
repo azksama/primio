@@ -248,9 +248,12 @@ export function useAccountSync(
   const current = useRef(state)
   current.current = state
   const run = useRef<() => Promise<void>>(async () => {})
+  const [reauthenticate, setReauthenticate] = useState(false)
   const [status, setStatus] = useState({ syncing: false, error: '', lastSync: 0 })
   const trigger = useCallback(() => run.current(), [])
   useEffect(() => {
+    setReauthenticate(false)
+    setStatus({ syncing: false, error: '', lastSync: 0 })
     modern.current = false
     acknowledged.current = undefined
     if (!ready || !token || !account) return
@@ -260,6 +263,16 @@ export function useAccountSync(
       persisted: UserState | undefined,
       version = -1
     const owner = account.trim().toLowerCase()
+    let refused = false
+    const unauthorized = (error: unknown) => {
+      if (!active || (error as { status?: number } | null)?.status !== 401) return false
+      // An expired session cannot recover by polling. Keep the local state and
+      // the last common snapshot intact until this account signs in again.
+      refused = true
+      setReauthenticate(true)
+      setStatus(s => ({ ...s, syncing: false, error: '' }))
+      return true
+    }
     const loaded = readSecure('accountSync').then((raw) => {
       let saved: { account: string; state: UserState } | null = null
       try {
@@ -268,7 +281,7 @@ export function useAccountSync(
       if (saved?.account === owner) baseline = saved.state
     })
     const queue = createSyncQueue(async () => {
-      if (!active || !navigator.onLine) return
+      if (!active || refused || !navigator.onLine) return
       await loaded
       if (!active) return
       setStatus((s) => ({ ...s, syncing: true, error: '' }))
@@ -316,6 +329,7 @@ export function useAccountSync(
         setVersion(result.version)
         setStatus({ syncing: false, error: '', lastSync: Date.now() })
       } catch (error) {
+        if (unauthorized(error)) return
         lastFull = 0
         if (active)
           setStatus((s) => ({
@@ -342,7 +356,7 @@ export function useAccountSync(
     // another device changes addons, profiles, settings or playback.
     let checking = false
     const changesTimer = window.setInterval(async () => {
-      if (!active || checking || !navigator.onLine || document.visibilityState === 'hidden') return
+      if (!active || refused || checking || !navigator.onLine || document.visibilityState === 'hidden') return
       checking = true
       try {
         const from = version
@@ -354,7 +368,8 @@ export function useAccountSync(
           if (watch && result.playbackOnly && result.version === from + 1) playbackFrom = from
           await sync()
         }
-      } catch {
+      } catch (error) {
+        if (unauthorized(error)) return
         if (active && modern.current) {
           modern.current = false
           disabledUntil = Date.now() + 60_000
@@ -394,5 +409,5 @@ export function useAccountSync(
   useEffect(() => {
     void trigger()
   }, [changes, trigger, ready, token, account, setState, setVersion])
-  return { ...status, sync: trigger, modern, acknowledged }
+  return { ...status, reauthenticate, sync: trigger, modern, acknowledged }
 }

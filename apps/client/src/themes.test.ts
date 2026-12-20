@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { pluginSchema } from '@primio/sdk'
 import { resolveTheme, readableAccent } from './themes'
-import { installPlugin, storePlugins } from './plugin-store'
+import { installPlugin } from './plugin-store'
 import manifest from '../../../packages/sdk/examples/neo-graphite.primio.json'
 
-const neo = storePlugins.find(p => p.id === 'primio.neo-graphite')!
-const glass = storePlugins.find(p => p.id === 'primio.graphite')!
+const neo = pluginSchema.parse({ ...manifest, id: 'qa.soft' })
+const glass = pluginSchema.parse({ ...neo, id: 'qa.glass', theme: { material: 'glass', accent: '#FFFFFF' } })
 describe('theme material', () => {
   it('restores the complete original material when disabled or replaced', () => {
     const installed = installPlugin([glass], neo)
@@ -18,8 +18,8 @@ describe('theme material', () => {
     expect(pluginSchema.safeParse({...neo,theme:{...neo.theme,shadowLight:'url(https://example.org)'}}).success).toBe(false)
     expect(pluginSchema.safeParse({...neo,theme:{...neo.theme,material:'custom-css'}}).success).toBe(false)
   })
-  it('ships an importable manifest matching the built-in theme', () => {
-    expect(pluginSchema.parse(manifest)).toEqual(neo)
+  it('accepts external themes using the SDK example', () => {
+    expect(neo.theme).toMatchObject(manifest.theme)
   })
   it('keeps text, secondary labels and accent controls readable on the sculpted surface', () => {
     const luminance = (hex:string) => {
@@ -33,7 +33,7 @@ describe('theme material', () => {
     }
   })
   it('applies a saved OLED accent to native theme borders without leaking to other themes', () => {
-    const oled = storePlugins.find(p => p.id === 'primio.oled')!
+    const oled = pluginSchema.parse({ ...neo, id: 'primio.oled', theme: { background: '#000000' } })
     expect(resolveTheme([oled], '#22CCAA')).toMatchObject({ accent:'#22CCAA', border:'#22CCAA', background:'#000000' })
     expect(resolveTheme([glass], '#22CCAA')).toEqual(resolveTheme([glass]))
     expect(resolveTheme([oled], 'invalid')).toEqual(resolveTheme([oled]))

@@ -914,5 +914,11 @@
   "Reprendre en {quality}": "Resume in {quality}",
   "Lire en {quality}": "Play in {quality}",
   "{n} saison": "{n} season",
-  "{n} saisons": "{n} seasons"
+  "{n} saisons": "{n} seasons",
+  "Session expirée": "Session expired",
+  "Se reconnecter": "Sign in again",
+  "Reconnectez-vous au même compte pour conserver vos modifications.": "Sign in to the same account to keep your changes.",
+  "Reconnectez-vous pour synchroniser votre liste et votre historique.": "Sign in again to sync your list and watch history.",
+  "Synchronisé à {time}": "Synced at {time}",
+  "Ce plugin n’est plus disponible.": "This plugin is no longer available."
 }

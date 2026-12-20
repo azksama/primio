@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { pluginSchema, type PrimioPlugin } from '@primio/sdk'
-import { officialPlugins } from '@primio/sdk/catalog'
+import { officialPlugins, retiredThemeIds } from '@primio/sdk/catalog'
 import { api } from './platform'
 
 export type MarketplaceEntry = { manifest: PrimioPlugin; official: boolean; verified: boolean; featured: boolean }
@@ -12,7 +12,7 @@ export function comparePluginVersions(left: string, right: string) {
 export function parseMarketplaceEntry(value: unknown): MarketplaceEntry | null {
   if (!value || typeof value !== 'object') return null
   const row = value as Record<string, unknown>, manifest = pluginSchema.safeParse(row.manifest)
-  if (!manifest.success || row.status !== 'published') return null
+  if (!manifest.success || retiredThemeIds.includes(manifest.data.id) || row.status !== 'published') return null
   return { manifest: manifest.data, official: row.official === true, verified: row.verified === true, featured: row.featured === true }
 }
 const bundled = officialPlugins.map(manifest => ({ manifest, official: true, verified: true, featured: false }))

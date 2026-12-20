@@ -159,7 +159,9 @@ export function CatalogFeed({
       busy = true
       setState((s) => ({ ...s, loading: true, failed: false }))
       pager
-        .load()
+        .load(items => {
+          if (active) setState(current => ({ ...current, items }))
+        })
         .then((result) => {
           if (active) setState({ ...result, loading: false })
         })

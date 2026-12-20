@@ -27,6 +27,9 @@ try {
   await page.goto(process.argv[2] ?? 'http://127.0.0.1:1420')
   const nav = page.getByRole('navigation')
   await expect(nav).toBeVisible()
+  await goTo(page, 'Explore')
+  const filters = page.locator('.search-filter-toggle')
+  await filters.click()
   await page.getByRole('button', { name: 'Configure TMDB', exact:true }).click()
   await page.getByLabel('API Read Access Token').fill('invalid-token')
   await page.getByRole('button', { name:'Verify and save',exact:true }).click()
@@ -38,6 +41,9 @@ try {
   expect(await page.evaluate(()=>window.__TAURI_INTERNALS__.invoke('secure_read',{key:'state'}))).not.toContain('private-ui-token')
   await page.screenshot({path:output+'/metadata-settings.png'})
   await goTo(page, 'Home')
+  await expect(page.locator('main:visible .random-pick')).toHaveCount(0)
+  await goTo(page, 'Explore')
+  if (await filters.getAttribute('aria-expanded') !== 'true') await filters.click()
   await page.locator('.random-pick').getByRole('button', { name: 'Refine my picks' }).click()
   await page.locator('.random-pick').getByLabel('Type',{exact:true}).selectOption('movie')
   await page
@@ -55,6 +61,7 @@ try {
   await page.locator('.detail-toolbar').getByRole('button',{name:'Back',exact:true}).click()
   await page.locator('.random-pick').scrollIntoViewIfNeeded()
   await page.screenshot({ path: output + '/mobile-random.png' })
+  await page.locator('.search-filter-toggle').click()
   await goTo(page, 'Explore')
   const search = page.getByRole('textbox', { name: 'Search for a title', exact: true })
   await search.fill('QA')
@@ -180,21 +187,22 @@ try {
     .first()
     .click()
   await page.getByRole('button', { name: 'Open plugin store', exact: true }).click()
+  await expect(page.locator('.store-entry').filter({ hasText: 'Midnight' })).toHaveCount(0)
   await page
     .locator('.store-entry')
-    .filter({ hasText: 'Midnight' })
+    .filter({ hasText: 'Readability' })
     .getByRole('button', { name: 'Install', exact: true })
     .click()
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'Authorize and install', exact: true })
     .click()
-  await expect(page.locator('.installed-plugin').filter({ hasText: 'Midnight' })).toBeVisible()
+  await expect(page.locator('.installed-plugin').filter({ hasText: 'Readability' })).toBeVisible()
   await page.getByRole('button', { name: 'Open plugin store', exact: true }).click()
   await expect(
     page
       .locator('.store-entry')
-      .filter({ hasText: 'Midnight' })
+      .filter({ hasText: 'Readability' })
       .getByRole('button', { name: 'Enabled' }),
   ).toBeVisible()
   await page.screenshot({ path: output + '/mobile-plugin-store.png' })

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { X } from './icons'
+import { X, Play } from './icons'
+import { MediaImage } from './media-image'
 import { Choice } from './components'
 import { t, locale } from './i18n'
 import { durationLabel, isAnime } from './preferences'
@@ -55,7 +56,7 @@ export function ViewingHistory({
     <section className="viewing-history">
       <div className="history-filters">
         <Choice
-          separateLabel
+          floating
           label={t('Regrouper par')}
           value={mode}
           options={[
@@ -69,7 +70,7 @@ export function ViewingHistory({
           }}
         />
         <Choice
-          separateLabel
+          floating
           label={t('Période')}
           value={period}
           options={[['all', t('Tout l’historique')], ...periods]}
@@ -90,18 +91,24 @@ export function ViewingHistory({
         ))}
       </div>
       {[...new Set(visible.map((p) => periodKey(p.updatedAt, mode)))].map((key) => (
-        <section key={key}>
+        <section className="history-group" key={key}>
           <h2>{periods.find((p) => p[0] === key)?.[1]}</h2>
           {visible
             .filter((p) => periodKey(p.updatedAt, mode) === key)
             .map((p) => (
               <div className="row" key={p.type + ':' + p.videoId}>
                 <button className="grow align-left" onClick={() => onPlay(p)}>
-                  <strong>{p.name}</strong>
+                  <span className="history-art">
+                    {(p.episodeThumbnail || p.poster) && <MediaImage src={p.episodeThumbnail || p.poster} fallback={p.poster} />}
+                    <Play size={16} fill="currentColor" />
+                    {p.duration > 0 && <progress max={p.duration} value={Math.max(0,Math.min(p.position,p.duration))} aria-label={t('Progression du visionnage')} />}
+                  </span>
+                  <span className="history-title"><strong>{p.name}</strong>
                   <small>
-                    {p.videoId !== p.id ? p.videoId.split(':').slice(-2).join(' · ') + ' · ' : ''}
+                    {p.episode != null ? [p.season != null && t('Saison {n}', {n:p.season}), t('Épisode {n}', {n:p.episode})].filter(Boolean).join(' · ') + ' · ' : ''}
                     {durationLabel(p.position)}
-                  </small>
+                  </small></span>
+                  <time dateTime={Number.isFinite(new Date(p.updatedAt).getTime()) ? new Date(p.updatedAt).toISOString() : undefined}>{new Date(p.updatedAt).toLocaleTimeString(locale(), {hour:"2-digit",minute:"2-digit"})}</time>
                 </button>
                 <button
                   className="icon"

@@ -179,11 +179,13 @@ export async function discoveryPool(
   type?: string,
   choice = 'all',
   requireSuccess = false,
+  preview?: (items: Meta[]) => void,
 ): Promise<Meta[]> {
   const types = type && type !== 'all' ? [type] : ['movie', 'series', 'anime']
   const targets = types.flatMap((kind) =>
     catalogTargets(addons, kind, choice, query, kind === 'anime', '').slice(0, 2),
   )
+  let first = true
   const results = await Promise.allSettled(
     targets.map(async (target) =>
       (
@@ -196,6 +198,14 @@ export async function discoveryPool(
       )
         .slice(0, 100)
         .map((m) => (target.anime ? { ...m, category: 'anime' as const } : m)),
+    ).map(async request => {
+      const items = await request
+      if (preview && first && items.length) {
+        first = false
+        preview(items)
+      }
+      return items
+    }
     ),
   )
   const map = new Map(seeds.map((m) => [`${m.type}:${m.id}`, m]))
@@ -209,9 +219,9 @@ export async function discoveryPool(
   })
   return [...map.values()]
 }
-export async function enrichDiscovery(addons: Addon[], pool: Meta[], limit = 36) {
+export async function enrichDiscovery(addons: Addon[], pool: Meta[], limit = 36, active = () => true) {
   const enriched: Meta[] = []
-  for (let i = 0; i < Math.min(pool.length, limit); i += 4) {
+  for (let i = 0; active() && i < Math.min(pool.length, limit); i += 4) {
     const batch = await Promise.allSettled(pool.slice(i, i + 4).map((m) => metadata(addons, m)))
     batch.forEach((r, j) =>
       enriched.push(r.status === 'fulfilled' ? { ...pool[i + j], ...r.value } : pool[i + j]),

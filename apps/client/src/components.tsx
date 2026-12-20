@@ -46,7 +46,7 @@ export function AddonIcon({ logo }: { logo?: string }) {
 export function Choice({
   label,
   separateLabel = false,
-  floating = false,
+  floating = true,
   flags = false,
   value,
   options,
@@ -61,18 +61,49 @@ export function Choice({
   onChange: (value: string) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [above, setAbove] = useState(false)
   const container = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (!open) return
     const root = container.current
     const menu = root?.querySelector<HTMLElement>('.choice-options')
-    if (root && menu && (floating || separateLabel)) {
-      const rect = root.getBoundingClientRect()
-      menu.style.minWidth = `${rect.width}px`
-      menu.style.left = `${Math.max(16, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 16)) - rect.left}px`
-      menu.style.right = 'auto'
+    const button = root?.querySelector<HTMLButtonElement>(':scope > button')
+    if (!root || !menu || !button) return
+    // The top layer escapes scrolling panels and native <dialog> clipping while
+    // retaining DOM order, focus handling and the modal's inert boundary.
+    const topLayer = typeof menu.showPopover === 'function'
+    if (topLayer) {
+      menu.setAttribute('popover', 'manual')
+      menu.showPopover()
     }
+    const position = () => {
+      const rect = button.getBoundingClientRect()
+      const host = root.getBoundingClientRect()
+      const margin = 12
+      const gap = 6
+      const below = window.innerHeight - rect.bottom - margin - gap
+      const above = rect.top - margin - gap
+      const up = below < Math.min(290, menu.scrollHeight + 4) && above > below
+      const width = Math.min(window.innerWidth - 2*margin, Math.max(rect.width, 190))
+      menu.style.minWidth = width + 'px'
+      menu.style.maxWidth = Math.min(window.innerWidth - 2*margin, Math.max(width, 360)) + 'px'
+      menu.style.maxHeight = Math.max(50, Math.min(384, up ? above : below)) + 'px'
+      const x = Math.max(margin, Math.min(rect.left, window.innerWidth - menu.offsetWidth - margin))
+      const y = up ? rect.top - gap - menu.offsetHeight : rect.bottom + gap
+      menu.style.inset = (y - (topLayer ? 0 : host.top)) + 'px auto auto ' + (x - (topLayer ? 0 : host.left)) + 'px'
+    }
+    position()
+    const selected = menu.querySelector<HTMLButtonElement>('[aria-pressed=true]')
+    if (selected && selected.offsetTop + selected.offsetHeight > menu.clientHeight)
+      menu.scrollTop = Math.max(0, selected.offsetTop - 6)
+    const scroll = (event: Event) => {
+      if (menu.contains(event.target as Node)) return
+      const rect = button.getBoundingClientRect()
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight) setOpen(false)
+      else position()
+    }
+    const resize = () => position()
+    window.addEventListener('resize',resize)
+    document.addEventListener('scroll',scroll,true)
     const dismiss = (event: PointerEvent) => {
       if (!container.current?.contains(event.target as Node)) setOpen(false)
     }
@@ -92,24 +123,33 @@ export function Choice({
     document.addEventListener('pointerdown', dismiss)
     document.addEventListener('keydown', escape, true)
     return () => {
+      window.removeEventListener('resize',resize)
+      document.removeEventListener('scroll',scroll,true)
       document.removeEventListener('pointerdown', dismiss)
       document.removeEventListener('keydown', escape, true)
       window.removeEventListener('primio:back', back, true)
     }
   }, [open, floating, separateLabel])
   return (
-    <div className={'choice' + (separateLabel ? ' separate-label' : '') + (separateLabel || floating ? ' floating' : '') + (open ? ' is-open' : '') + (above ? ' opens-up' : '')} ref={container}>
+    <div onBlur={e => {
+      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+    }} onKeyDown={e => {
+      const options = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.choice-options button'))
+      if (!options.length || !['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return
+      e.preventDefault()
+      const index = options.indexOf(document.activeElement as HTMLButtonElement)
+      const next = e.key === 'Home' ? 0 : e.key === 'End' || (e.key === 'ArrowUp' && index < 0)
+        ? options.length - 1 : (index + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
+      options[next]?.focus({ preventScroll:true })
+      options[next]?.scrollIntoView({block:'nearest'})
+    }} className={'choice' + (separateLabel ? ' separate-label' : '') + (separateLabel || floating ? ' floating' : '') + (open ? ' is-open' : '')} ref={container}>
       {separateLabel && <span className="filter-label">{label}</span>}
       <button
         type="button"
         className="row"
         aria-label={label}
         aria-expanded={open}
-        onClick={() => {
-          const rect = container.current?.getBoundingClientRect()
-          if (rect) setAbove(window.innerHeight - rect.bottom < Math.min(280, options.length * 52 + 20) && rect.top > 280)
-          setOpen(!open)
-        }}
+        onClick={() => setOpen(!open)}
       >
         {!separateLabel && <span>{label}</span>}
         <span className="choice-value">
@@ -133,6 +173,7 @@ export function Choice({
               onClick={() => {
                 onChange(id)
                 setOpen(false)
+                container.current?.querySelector<HTMLButtonElement>(':scope > button')?.focus({preventScroll:true})
               }}
             >
               <span title={name}>

@@ -84,7 +84,7 @@ try {
     expect(await page.locator('.search-suggestions button small').allTextContents()).not.toContain('Film')
     await page.screenshot({ path: `${output}/${width}-anime-search.png` })
     await goTo(page, 'My list')
-    await page.locator('.poster').filter({ hasText: 'QA Series 1' }).click()
+    await page.locator('main:visible').getByRole('button', {name:'QA Series 1', exact:true}).first().click()
     await expect(page.locator('.episode-card .media-image img').first()).toBeVisible()
     await expect.poll(() => page.locator('.episode-card .media-image img').first().evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
     const bar = page.locator('.episode-list .episode-progress[role=progressbar]').first()
@@ -110,8 +110,11 @@ try {
   for (const [language, label] of Object.entries(labels)) {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
     await setup(page, language); await page.goto(process.env.PRIMIO_UI_URL ?? 'http://127.0.0.1:9477')
-    await expect(page.locator('.random-draw')).toHaveText(label)
     await expect(page.locator('.hero-copy .eyebrow')).not.toContainText(language === 'en' ? 'Aventure' : 'Adventure')
+    await expect(page.locator('.random-draw')).toHaveCount(0)
+    await page.locator('.bottom-nav button').nth(1).click()
+    await page.locator('.search-filter-toggle').click()
+    await expect(page.locator('.random-draw')).toHaveText(label)
     results.push({ language, surpriseTranslated: true, genresLocalized: true })
     await page.close()
   }

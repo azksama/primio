@@ -1,4 +1,5 @@
 import { pluginSchema } from '@primio/sdk'
+import { retiredThemeIds } from '@primio/sdk/catalog'
 import { readSecure } from './platform'
 import { normalizeState } from './preferences'
 
@@ -16,7 +17,7 @@ export async function restoreLocalState(read = readSecure) {
     throw Error('Invalid local session')
   const plugins = installed ? JSON.parse(installed) : []
   if (!Array.isArray(plugins)) throw Error('Invalid local plugins')
-  const parsed = plugins.map(plugin => pluginSchema.parse(plugin))
+  const parsed = plugins.map(plugin => pluginSchema.parse(plugin)).filter(p => !retiredThemeIds.includes(p.id))
   const upgrade = parsed.some(p => p.id === 'primio.star-wars' && p.author === 'Primio' && p.version === '1.0.0')
     ? (await import('./plugin-store')).upgradeStorePlugin : undefined
   return {

@@ -1,0 +1,191 @@
+/* Shared controls remain usable in the Android WebView and Windows WebView2. */
+:root { -webkit-user-select:none; user-select:none }
+body, body :is(button, label, [role=button], a, p, span, h1, h2, h3, small, strong) {
+  -webkit-user-select:none; user-select:none;
+}
+body :is(input,textarea,[contenteditable=true],[contenteditable=true] *) { -webkit-user-select:text; user-select:text }
+.cinema .search-box input:focus-visible {outline:none}
+.cinema .search-box:focus-within {box-shadow:0 0 0 1px color-mix(in srgb,var(--text) 45%,transparent);background:var(--control)}
+.cinema .back-button.icon,.cinema .detail-toolbar .back-button.icon {
+  margin:0;width:44px;height:44px;min-width:44px;padding:0;border-radius:12px;
+  background:var(--control);display:grid;place-items:center;flex:none;border:none
+}
+.cinema .detail-toolbar .back-button.icon {background:#0b0e12b8;color:white}
+.cinema .back-button.icon:hover {background:var(--raised)}
+.cinema .detail-toolbar .back-button.icon:hover {background:#101820e6}
+.cinema .profile-picker .onboarding-top {padding-inline:var(--gutter);gap:10px}
+.profile-picker .onboarding-top > span:empty {flex:1}
+dialog.profile-menu {padding:14px;max-height:calc(100dvh - var(--nav) - var(--bar) - var(--bottom));overflow:auto}
+dialog.profile-menu .dialog-head {margin:0 6px 6px;padding:4px 0 13px 8px;border-bottom:1px solid var(--line)}
+dialog.profile-menu .row {border:0;border-radius:12px;margin:2px 0;padding:13px 16px;min-height:50px}
+.profile-menu button.row:hover,.profile-menu button.row:focus-visible {color:var(--accent-ui);background:var(--raised)}
+.profile-menu button.row svg {flex:none}
+
+.cinema .choice.floating {position:relative;min-width:0}
+.cinema .choice.floating .choice-options.glass {
+  width:max-content;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;
+  margin:0;padding:6px;border-radius:14px;border:1px solid var(--line);
+  background:var(--control);color:var(--text);box-shadow:0 16px 46px #0007;
+  scrollbar-width:thin;-webkit-backdrop-filter:none;backdrop-filter:none
+}
+.cinema .choice.floating .choice-options[popover] {position:fixed;transform:none}
+.choice .choice-options.glass button {
+  display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:44px;
+  width:100%;margin:1px 0;padding:10px 12px;border:0;border-radius:9px;
+  text-align:left;color:var(--text);background:none;line-height:1.35
+}
+.choice .choice-options button > span {white-space:normal;overflow-wrap:anywhere;min-width:0}
+.choice .choice-options button svg {flex:none}
+.choice .choice-options.glass button:hover {background:var(--raised)}
+.choice .choice-options.glass button.selected {background:rgb(var(--accent-rgb)/.12);color:var(--accent-ui)}
+.choice .choice-options.glass button:focus-visible {outline-offset:-2px}
+.cinema :is(.browse-tools,.history-filters) .choice>.row {
+  display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:14px;
+  width:100%;min-height:46px;padding:10px 14px;line-height:1.3;
+  color:var(--text);border:0;border-radius:12px;background:var(--surface)
+}
+.cinema :is(.browse-tools,.history-filters) .choice>.row>span:first-child {white-space:nowrap;flex:none;font-weight:600;font-size:inherit;color:inherit}
+.cinema :is(.browse-tools,.history-filters) .choice-value {
+  display:flex;align-items:center;gap:10px;font-size:inherit;line-height:inherit;width:auto;max-width:none;min-width:0;justify-content:flex-end;color:var(--caption)
+}
+.cinema :is(.browse-tools,.history-filters) .choice-value > span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cinema .browse-tools .choice-value>svg,.cinema .history-filters .choice-value>svg {margin:0;width:16px;flex:none;position:static}
+.cinema .browse-tools .explorer-filters .choice {max-width:320px}
+.cinema .browse-tools .explorer-filters {min-width:0;max-width:100%}
+
+.reconnect-float {position:fixed;z-index:39;bottom:calc(22px + var(--bottom));inset-inline:var(--gutter);margin:auto;width:min(670px,calc(100% - 2*var(--gutter)))}
+.reconnect-notice {display:flex;align-items:center;gap:14px;padding:18px 20px;background:var(--surface);border:1px solid var(--line);border-radius:16px;margin:0 0 22px}
+.reconnect-notice>div {flex:1;min-width:0}
+.reconnect-notice p {margin:4px 0 0;font-size:.95rem;color:var(--caption)}
+.reconnect-notice .primary {min-height:42px;font-size:.96rem;padding:10px 16px}
+.reconnect-float .reconnect-notice {box-shadow:0 12px 40px #0008;margin:0}
+@media(max-width:799px){.reconnect-float {bottom:calc(82px + var(--bottom))}}
+@media(max-width:580px){
+ .reconnect-notice {display:grid;grid-template-columns:1fr auto;gap:12px;padding:14px}
+ .reconnect-notice .primary {grid-column:1/-1}
+ .reconnect-notice .icon {grid-row:1;grid-column:2;align-self:start}
+ .cinema .browse-tools .explorer-filters {flex-wrap:wrap;width:100%}
+ .cinema .browse-tools .explorer-filters .choice {flex:1 1 152px;max-width:none}
+ .cinema .browse-tools .explorer-filters .choice>.row {gap:6px;padding-inline:10px;font-size:.88rem}
+ .cinema .browse-tools .explorer-filters .choice-value {gap:6px}
+}
+
+/* Keep long preference lists readable at wide window sizes. */
+.preferences-page,.page-slide[data-page=notifications] > main {--panel-gap:clamp(14px,1.5vw,24px)}
+.preferences-page .settings-content {padding-bottom:54px}
+.cinema .preferences-page .settings-content :is(.row,.settings-link) {
+  padding:13px 16px;min-height:56px;gap:14px;border:0;border-radius:12px;margin:3px 0;text-align:left;line-height:1.35
+}
+.cinema .preferences-page .settings-content .choice {margin:3px 0}
+.cinema .preferences-page .settings-content .choice>.row {margin:0;width:100%;display:flex;justify-content:space-between;align-items:center}
+.cinema .preferences-page .settings-content .choice-value {display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;max-width:52%;margin:0}
+.preferences-page .choice-value > span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preferences-page .choice-value svg {flex:none}
+.preferences-page :is(.choice-value,.row)>svg {color:var(--muted)}
+.preferences-page :is(.choice>.row[aria-expanded=true],.settings-link[aria-current=page]) {background:rgb(var(--accent-rgb)/.1);color:var(--accent-ui)}
+.cinema .preferences-page .settings-content .settings-link {font-weight:550;min-height:50px}
+.preferences-page .settings-content > h2,.preferences-page .storage-options h2 {
+  margin:32px 0 12px;padding:0 16px;font-size:1.27rem;letter-spacing:-.02em;line-height:1.35
+}
+.preferences-page .settings-content > h2:first-of-type,.preferences-page .storage-options h2 {margin-top:8px}
+.preferences-page .settings-content > :is(.muted,.range-field),.storage-options .muted {margin:6px 16px 12px}
+.preferences-page .settings-content > .range-field {padding:10px 0}
+.preferences-page .settings-content :is(.account-card,.integration-card,.interface-font-preview,.download-card,.profile-card,.glass:not(button,.choice-options)) {
+  background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:none
+}
+.preferences-page .settings-content .interface-font-preview {padding:18px 20px;margin-top:8px}
+.preferences-page .settings-content .interface-font-settings > :is(p,small) {padding-inline:16px}
+.preferences-page .settings-content .account-card {
+  display:flex;align-items:center;justify-content:flex-start;gap:18px;padding:22px;margin:0 0 22px;text-align:left;max-width:none;width:100%
+}
+.preferences-page .account-card>div {min-width:0;flex:1;overflow-wrap:anywhere}
+.preferences-page .account-card>svg {width:26px;height:26px;flex:none;color:var(--accent-ui)}
+.preferences-page .account-card h2 {font-size:1.24rem;margin:0 0 4px}
+.preferences-page .account-card p {margin:4px 0;color:var(--caption);font-size:.94rem}
+.preferences-page .account-card .last-synced {font-size:.83rem;color:var(--muted)}
+.preferences-page .account-card button.secondary {width:auto;flex:none;margin:0;background:var(--raised)}
+.preferences-page .settings-content > .secondary {margin-block:12px}
+.preferences-page .settings-content .about {margin-top:28px;padding-block:22px;border-top:1px solid var(--line)}
+.cinema .preferences-page .settings-directory .settings-intro {padding:12px 14px;margin-bottom:12px;gap:14px;border:0;border-radius:12px}
+.preferences-page .settings-directory .settings-intro:hover {background:var(--surface)}
+.preferences-page .settings-intro span {min-width:0}
+.preferences-page .settings-directory .settings-link strong {overflow-wrap:anywhere}
+.preferences-page .settings-content.settings-hub {max-width:800px}
+.preferences-page .settings-hub .settings-link small {display:block;color:var(--muted);margin-top:3px;font-size:.9rem}
+.cinema .preferences-page .settings-hub .settings-link {padding-block:15px}
+.preferences-page .storage-options {min-width:0;padding:14px;background:var(--surface)}
+.cinema .preferences-page .storage-options .row {padding-inline:12px}
+.preferences-page .storage-options .muted {font-size:.9rem;color:var(--caption)}
+.preferences-page .downloads>p.muted {padding:26px 20px;text-align:center;border-radius:14px;background:var(--surface)}
+@media(min-width:1000px){
+  .cinema .preferences-page:has(.settings-content:not(.settings-hub) .settings-directory) {--side:clamp(240px,23vw,314px);--space:clamp(30px,5vw,86px);max-width:1460px;margin:auto}
+  .cinema .preferences-page .settings-content:not(.settings-hub):has(.settings-directory) {padding-left:calc(var(--gutter) + var(--side) + var(--space));min-height:840px}
+  .cinema .preferences-page .settings-content:not(.settings-hub) .settings-directory {top:0;width:var(--side);gap:0}
+  .cinema .preferences-page:has(.settings-content:not(.settings-hub) .settings-directory) .page-head h1 {margin-left:calc(var(--side) + var(--space) - 58px);font-size:2rem}
+  .cinema .preferences-page .settings-directory .settings-link {min-height:45px;padding-block:11px;margin:1px 0}
+}
+@media(max-width:799px){
+ .cinema .preferences-page .settings-content :is(.row,.settings-link) {padding-inline:12px;gap:10px}
+ .preferences-page .settings-content > h2 {padding-inline:12px}
+ .preferences-page .settings-content .account-card {padding:16px;gap:12px;flex-wrap:wrap}
+ .preferences-page .account-card button.secondary {width:100%;min-height:44px}
+ .preferences-page .account-card>svg {display:none}
+ .preferences-page .settings-content > .range-field {margin-inline:12px}
+ .cinema .preferences-page .settings-content .choice-value {max-width:48%}
+}
+
+.cinema .panel-history,.cinema .page-slide[data-page=notifications] > main,.cinema .panel-downloads {max-width:1420px;margin:auto}
+.cinema .viewing-history .history-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:2px 0 26px}
+.cinema .viewing-history .history-filters .choice {margin:0}
+.cinema .viewing-history .history-stats {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:0 0 32px
+}
+.cinema .preferences-page .settings-content .history-stats>.glass {
+  display:flex;flex-direction:column;justify-content:center;align-items:start;gap:6px;padding:20px 24px;
+  min-height:104px;min-width:0;background:var(--surface);border:0;border-radius:16px
+}
+.viewing-history .history-stats strong {font-variant-numeric:tabular-nums;font-weight:700;font-size:1.75rem;line-height:1.1}
+.viewing-history .history-stats .glass:last-child strong {color:var(--accent-ui)}
+.viewing-history .history-stats span {font-size:.92rem;color:var(--caption);overflow-wrap:anywhere}
+.history-group {padding-bottom:18px}
+.history-group h2 {margin:8px 0 14px;padding-left:12px;font-size:1.32rem;font-weight:650;letter-spacing:-.02em}
+.cinema .panel-history .settings-content .history-group .row {display:flex;align-items:center;padding:6px 12px;gap:16px}
+.history-group .row:focus-within,.history-group .row:hover {background:var(--surface)}
+.history-group .row button.grow {display:flex;gap:16px;align-items:center;text-align:left;min-width:0;flex:1}
+.history-art {width:108px;aspect-ratio:16/9;flex:none;border-radius:9px;overflow:hidden;position:relative;display:grid;place-items:center;background:var(--raised)}
+.history-art .media-image {position:absolute;inset:0;width:100%;height:100%;border-radius:0}
+.history-art .media-image img {width:100%;height:100%;object-fit:cover}
+.history-art svg {color:white;position:relative;filter:drop-shadow(0 1px 5px #000b)}
+.history-art progress {position:absolute;bottom:0;left:0;width:100%;height:3px;accent-color:var(--accent)}
+.history-title {display:grid;gap:6px;min-width:0}
+.history-title strong {font-size:1.04rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.history-title small,.history-group time {font-size:.88rem;color:var(--caption)}
+.history-group time {margin-left:auto;font-variant-numeric:tabular-nums}
+.history-group .icon {flex:none;color:var(--muted)}
+.cinema .notification-center>.row {gap:16px;min-height:60px;border:0;border-radius:12px;padding:14px 18px;margin-block:4px}
+.notification-center>.release-list {padding-top:24px;margin-top:22px;border-top:1px solid var(--line);display:grid;gap:10px}
+.notification-center .release-list .release-item {padding:12px 16px;border-radius:14px;border:0}
+.notification-center .release-item:hover {background:var(--surface)}
+@media(max-width:799px){
+ .cinema .viewing-history .history-filters {grid-template-columns:1fr;gap:8px;margin-bottom:16px}
+ .cinema .viewing-history .history-stats {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:24px}
+ .cinema .preferences-page .settings-content .history-stats>.glass {padding:14px;min-height:86px}
+ .viewing-history .history-stats strong {font-size:1.35rem}
+ .viewing-history .history-stats span {font-size:.82rem}
+ .cinema .panel-history .settings-content .history-group .row {gap:6px;padding:6px 0 6px 3px}
+ .history-group h2 {padding-left:2px}
+ .history-group .row button.grow {gap:10px}
+ .history-art {width:clamp(64px,21vw,98px);aspect-ratio:1.5}
+ .history-group time {display:none}
+ .history-title strong {font-size:1rem}
+ .history-title small {font-size:.78rem}
+ .cinema .notification-center>.row,.notification-center .release-list .release-item {padding-inline:10px}
+}
+
+.cinema .random-pick {
+  display:flex;flex-flow:row wrap;align-items:center;gap:12px;
+  margin:0 0 24px;padding:0;background:none;box-shadow:none;border:0
+}
+.cinema .random-pick .random-heading {display:block;margin:0}
+.cinema .random-pick :is(.random-criteria,.random-draw) {margin:0;min-height:44px;padding:10px 16px}
+.cinema .random-pick :is(fieldset,.random-provider,.random-result,.discovery-message) {flex-basis:100%}

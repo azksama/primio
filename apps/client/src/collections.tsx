@@ -155,7 +155,7 @@ export function Collections({
     <section className="collections">
       <div className="collection-toolbar explorer-filters">
         <h2>{t('Collections')}</h2>
-        <Choice
+        {collections.length > 6 && <Choice
           separateLabel
           label={t('Collection')}
           value={collections.some((c) => c.id === selected) ? selected : ''}
@@ -173,7 +173,7 @@ export function Collections({
             ),
           ]}
           onChange={onSelect}
-        />
+        />}
         <button
           className="icon glass"
           disabled={collections.length >= 50}
@@ -194,13 +194,17 @@ export function Collections({
           </button>
         )}
       </div>
-      {!!collections.length && <div className="collection-covers">
+      {!!collections.length && <div className="collection-covers" role="group" aria-label={t('Collections')}>
+        <button className="all-titles" aria-pressed={!selected} onClick={() => onSelect('')}>
+          <strong>{t('Tous')}</strong>
+          <small>{t(state.library.length === 1 ? '{n} titre' : '{n} titres', { n: state.library.length })}</small>
+        </button>
         {collections.map(c => {
           const members = collectionMembers(c, state.library, metas, state.progress, state.settings)
           const art = members.find(m => m.background)?.background ?? members.find(m => m.poster)?.poster
           return <button key={c.id} aria-pressed={selected === c.id} onClick={() => onSelect(selected === c.id ? '' : c.id)}>
             {art && <img alt="" loading="lazy" referrerPolicy="no-referrer" src={art} />}
-            <strong>{c.name}</strong>
+            <strong title={c.name}>{c.name}</strong>
             <small>{t(members.length === 1 ? '{n} titre' : '{n} titres', { n: members.length })}</small>
           </button>
         })}

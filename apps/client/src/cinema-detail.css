@@ -26,7 +26,20 @@
 .detail-more {grid-area:5/4;background:#ffffff20;width:52px;height:52px}
 .detail-body {padding:40px var(--gutter);display:grid;grid-template-columns:minmax(0,2.25fr) minmax(230px,1fr);gap:7%}
 .detail-body:not(:has(.episodes)) {display:block}
-.detail-body:not(:has(.episodes)) .detail-about {max-width:700px}
+.film-facts:empty {display:none}
+.film-related,.film-facts {min-width:0}
+@media(min-width:800px){
+ .detail-body:not(:has(.episodes)) .detail-about {display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.42fr);gap:clamp(36px,6vw,104px);max-width:1600px;margin:auto}
+ .detail-body:not(:has(.episodes)) .film-related h3 {margin-top:0}
+ .detail-body:not(:has(.episodes)) .film-facts:empty + .film-related {grid-column:1/-1}
+ .detail-body:not(:has(.episodes)) .film-facts:only-child {grid-column:1/-1;max-width:1000px;width:100%;margin:auto}
+ .detail-body:not(:has(.episodes)) .related-titles {max-width:none;display:flex;overflow-x:auto;gap:16px;padding:4px;scrollbar-width:thin}
+ .detail-body:not(:has(.episodes)) .related-titles .poster {flex:0 0 clamp(140px,30%,226px);width:auto}
+}
+@media(max-width:799px){
+ .detail-body:not(:has(.episodes)) .related-titles {display:flex;overflow-x:auto;max-width:none}
+ .detail-body:not(:has(.episodes)) .related-titles .poster {flex:0 0 42%}
+}
 .detail-about {min-width:0}
 .detail-about h3 {font-size:1.4rem;margin:32px 0 24px}
 .content-credits {display:grid;gap:18px;border:0;border-bottom:1px solid var(--line);margin:26px 0;padding:0 0 30px}

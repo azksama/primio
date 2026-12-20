@@ -2,6 +2,7 @@
 @import './style.css' layer(base);
 @import './cinema-detail.css';
 @import './cinema-library.css';
+@import './cinema-settings.css';
 /* Base includes the platform behaviour, plugin controls and auxiliary screens. */
 :root {
   --background:#0b0e12; --surface:#14191f; --text:#f7f9fa; --accent:#ffce58; --muted:#a6afbb;

@@ -268,7 +268,6 @@ export function Preferences({
           />
           <p className="muted">{t('À partir de 95 % de lecture.')}</p>
           <Choice
-            separateLabel
             label={t('Supprimer (sans visionnage) :')}
             value={String(settings.unwatchedDownloadDays)}
             options={[

@@ -11,95 +11,14 @@ const plugin = (id: string, name: string, description: string, features: Partial
     permissions: [],
     ...features,
   })
-const theme = (
-  id: string,
-  name: string,
-  description: string,
-  background: string,
-  surface: string,
-  accent: string,
-  text: string,
-  muted: string,
-  radius = 16,
-) =>
-  plugin(id, name, description, {
-    category: 'theme',
-    permissions: ['theme'],
-    theme: { background, surface, accent, text, muted, radius },
-  })
+
+/** Reserved identifiers removed from the official catalogue and local installations. */
+export const retiredThemeIds: readonly string[] = [
+  'primio.neo-graphite', 'primio.graphite', 'primio.midnight', 'primio.sakura',
+  'primio.forest', 'primio.amber', 'primio.oled', 'primio.subtle-cinema',
+]
+
 export const officialPlugins: PrimioPlugin[] = [
-  plugin('neo-graphite', 'Neo Graphite', 'Un graphite doux, des commandes sculptées et des creux délicats. Un thème néomorphique complet.', {
-    category: 'theme', permissions: ['theme'],
-    theme: {
-      material: 'neumorphic', colorScheme: 'dark',
-      background: '#282B30', surface: '#282B30', accent: '#E6D3AC',
-      text: '#F3F0E8', muted: '#BCC0C8', border: '#646A73',
-      shadowLight: '#383D45', shadowDark: '#191C20',
-      radius: 18, glassOpacity: 1,
-    },
-  }),
-  theme(
-    'graphite',
-    'Graphite',
-    'Le verre fumé et les reflets ivoire de Primio.',
-    '#101110',
-    '#1D1E1C',
-    '#DAD4C5',
-    '#F3F1EB',
-    '#B7B8B1',
-  ),
-  theme(
-    'midnight',
-    'Midnight',
-    'Bleu nuit profond et accents argentés.',
-    '#0B1220',
-    '#172236',
-    '#B7D6FF',
-    '#EEF4FF',
-    '#AABBD2',
-  ),
-  theme(
-    'sakura',
-    'Sakura',
-    'Prune sombre et touches de rose poudré.',
-    '#19121A',
-    '#2B202D',
-    '#F2BCD8',
-    '#FFF0F8',
-    '#CAB5C6',
-    20,
-  ),
-  theme(
-    'forest',
-    'Forest',
-    'Vert forêt, sauge et surfaces douces.',
-    '#0E1713',
-    '#1D2B23',
-    '#B7D8AB',
-    '#EFF6EC',
-    '#AEBDAD',
-  ),
-  theme(
-    'amber',
-    'Amber',
-    'Brun profond et accents ambrés.',
-    '#19130E',
-    '#2B2119',
-    '#F1CA8C',
-    '#FFF4E5',
-    '#C7B6A0',
-  ),
-  theme(
-    'oled',
-    'OLED',
-    'Noir pur et contraste renforcé.',
-    '#000000',
-    '#121212',
-    '#FFFFFF',
-    '#FFFFFF',
-    '#C4C4C4',
-    12,
-  ),
   plugin(
     'anime-sources',
     'Anime VOSTFR',
@@ -240,10 +159,6 @@ export const officialPlugins: PrimioPlugin[] = [
     ],
   }),
 
-  plugin('subtle-cinema', 'Salle obscure', 'Un thème charbon aux accents cuivre, pensé pour les soirées cinéma.', {
-    category: 'theme', permissions: ['theme'],
-    theme: { background: '#0E1012', surface: '#1C2024', accent: '#E6B58C', text: '#F6EFE8', muted: '#C4BCB4', radius: 12 },
-  }),
   plugin('readable', 'Lisibilité', 'Texte agrandi, contraste clair et affiches espacées pour parcourir votre bibliothèque confortablement.', {
     category: 'accessibility', permissions: ['accessibility', 'layout'],
     accessibility: { fontScale: 1.25, reduceMotion: true }, layout: { columns: 3, density: 'comfortable', labels: true },

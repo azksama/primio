@@ -762,5 +762,11 @@
   "Reprendre en {quality}": "{quality} で再開",
   "Lire en {quality}": "{quality} で再生",
   "{n} saison": "全{n}シーズン",
-  "{n} saisons": "全{n}シーズン"
+  "{n} saisons": "全{n}シーズン",
+  "Session expirée": "セッションの有効期限が切れました",
+  "Se reconnecter": "再ログイン",
+  "Reconnectez-vous au même compte pour conserver vos modifications.": "変更を保持するには同じアカウントで再ログインしてください。",
+  "Reconnectez-vous pour synchroniser votre liste et votre historique.": "リストと視聴履歴を同期するには再ログインしてください。",
+  "Synchronisé à {time}": "{time} に同期済み",
+  "Ce plugin n’est plus disponible.": "このプラグインは利用できなくなりました。"
 }

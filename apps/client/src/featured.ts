@@ -113,6 +113,7 @@ export function useFeatured(
   library: Meta[],
   active: boolean,
   dismissed: string[] = [],
+  resume?: Meta,
 ) {
   const [others, setOthers] = useState<Meta[]>([])
   useEffect(() => {
@@ -133,7 +134,7 @@ export function useFeatured(
       cancelled = true
     }
   }, [addons])
-  const items = useMemo(
+  const recommendations = useMemo(
     () =>
       featuredSelection(
         [...movies, ...others].filter((m) => !dismissed.includes(m.type + ':' + m.id)),
@@ -141,6 +142,9 @@ export function useFeatured(
       ),
     [movies, others, library, JSON.stringify(dismissed)],
   )
+  const items = resume && !dismissed.includes(resume.type + ':' + resume.id)
+    ? [{ category: 'continue', meta: resume }, ...recommendations.filter(item => collectionKey(item.meta) !== collectionKey(resume))]
+    : recommendations
   const clock = useFeaturedClock(items.length, active)
   const current = items[clock.index % Math.max(1, items.length)]
   return { current, items, ...clock }

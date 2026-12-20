@@ -60,11 +60,11 @@ try {
         },
       })
     })
-    await page.goto('http://127.0.0.1:1420')
+    await page.goto(process.env.PRIMIO_UI_URL ?? 'http://127.0.0.1:1420')
     await expect(page.locator('.onboarding')).toBeVisible()
-    await expect(page.locator('.onboarding-body')).toContainText('Your Primio account')
+    await expect(page.locator('.onboarding-body')).toContainText('Welcome to Primio')
     await page.screenshot({ path: `${output}/account-first-${width}.png` })
-    await page.getByRole('button', { name: 'Create an account or log in' }).click()
+    await page.getByRole('button', { name: 'Create an account' }).click()
     await page.locator('input[name=username]').fill('viewer')
     await page.locator('input[name=email]').fill('viewer@example.org')
     await page.locator('input[name=password]').fill('Strong-Password-2026')
@@ -81,7 +81,7 @@ try {
     await page.locator('.verification-code').fill('123456')
     await page.getByRole('button', { name: 'Confirm my email' }).click()
     await expect(page.locator('.verification-code')).toHaveCount(0)
-    await expect(page.locator('.onboarding-body')).toContainText('You are signed in')
+    await expect(page.locator('.onboarding-body')).toContainText('Your library is ready to follow you.')
     expect(errors).toEqual([])
     await page.close()
   }

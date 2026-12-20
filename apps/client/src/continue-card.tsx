@@ -1,3 +1,5 @@
+import { Ellipsis, Play } from 'lucide-react'
+import { episodeCode } from './cinema'
 import { useEffect, useState } from 'react'
 import { metadata } from './addons'
 import { MediaImage } from './media-image'
@@ -9,12 +11,13 @@ import type { ContinueItem } from './continue-watching'
 export function ContinueCard({
   item,
   addons,
-  onPlay,
+  onPlay, onDetails,
   hideSpoilers = false,
 }: {
   item: ContinueItem
   addons: Addon[]
   onPlay: () => void
+  onDetails: () => void
   hideSpoilers?: boolean
 }) {
   const [enrichment, setEnrichment] = useState<Partial<ReturnType<typeof episodeProgress>>>({})
@@ -46,21 +49,22 @@ export function ContinueCard({
     }
   }, [item.id, item.videoId, item.episodeThumbnail, item.seasonCount, addons])
   return (
+    <article className="continue-entry">
     <button className="continue-card" onClick={onPlay}>
-      <MediaImage src={hideSpoilers ? item.poster : episode.episodeThumbnail} fallback={item.poster} />
-      <strong title={item.name}>{item.name}</strong>
-      {episode.episode != null && (
-        <small className="continue-episode">
-          {t('Épisode {n}', { n: episode.episode })}
-          {(episode.seasonCount ?? 0) > 1 && ' • ' + t('Saison {n}', { n: episode.season ?? 1 })}
-        </small>
-      )}
+      <span className="continue-cover">
+      <MediaImage src={hideSpoilers ? item.poster : episode.episodeThumbnail ?? (item.type === 'movie' ? item.meta?.background : undefined)} fallback={item.poster} />
+      <span className="play-disc"><Play /></span>
       <progress max={item.duration || 1} value={item.position} />
+      </span>
+      <strong title={item.name}>{item.name}</strong>
       <small>
+        <span className="continue-episode">{item.type === 'movie' ? t('Film') : episodeCode(episode) || t('Série')}</span> · {' '}
         {item.duration > item.position
           ? t('{time} restantes', { time: durationLabel(item.duration - item.position) })
           : t(item.nextEpisode ? 'Épisode suivant' : 'Reprendre')}
       </small>
     </button>
+    <button className="icon continue-more" aria-label={t('Détails') + ' · ' + item.name} onClick={onDetails}><Ellipsis /></button>
+    </article>
   )
 }

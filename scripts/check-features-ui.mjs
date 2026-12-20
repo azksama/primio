@@ -1,3 +1,4 @@
+import { goTo } from './fixtures/navigation.mjs'
 import { prepareDiscoveryFixtures } from './fixtures/discovery.mjs'
 import { createRequire } from 'node:module'
 import { mkdir } from 'node:fs/promises'
@@ -24,12 +25,16 @@ try {
   await page.goto(process.argv[2] ?? 'http://127.0.0.1:1420')
   const nav = page.getByRole('navigation')
   await expect(nav).toBeVisible()
-  await expect(page.locator('.hero-pagination button')).toHaveCount(4)
+  await expect(page.locator('.hero-pagination button[aria-pressed]')).toHaveCount(4)
+  await expect(page.locator('.hero')).toHaveAttribute('data-category', 'continue')
+  await page.clock.fastForward(15000)
   await expect(page.locator('.hero')).toHaveAttribute('data-category', 'movie')
   await page.clock.fastForward(15000)
   await expect(page.locator('.hero')).toHaveAttribute('data-category', 'series')
   await page.clock.fastForward(15000)
   await expect(page.locator('.hero')).toHaveAttribute('data-category', 'anime')
+  await page.clock.fastForward(15000)
+  await expect(page.locator('.hero')).toHaveAttribute('data-category', 'continue')
   await page.clock.fastForward(15000)
   await expect(page.locator('.hero')).toHaveAttribute('data-category', 'movie')
   await page.getByRole('button', { name: 'Pause slideshow' }).click()
@@ -37,7 +42,7 @@ try {
   await expect(page.locator('.hero')).toHaveAttribute('data-category', 'movie')
   await page.clock.resume()
 
-  await nav.getByRole('button', { name: 'My list', exact: true }).click()
+  await goTo(page, 'My list')
   await page.getByRole('button', { name: 'Create collection', exact: true }).click()
   await page.getByRole('dialog').getByRole('textbox').fill('Weekend')
   await expect(page.getByRole('dialog').getByRole('checkbox')).toHaveCount(0)
@@ -71,10 +76,10 @@ try {
   await page.getByRole('button', { name: 'Collection', exact: true }).click()
   await expect(page.getByRole('button', { name: /Weekend/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page.getByRole('button', { name: /Connected services/ }).click()
   await expect(page.getByText('Sign in to sync your services.')).toBeVisible()
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page.getByRole('button', { name: /Diagnostic/ }).click()
   await expect(page.getByRole('button', { name: 'Send report', exact: true })).toBeDisabled()
   await page.screenshot({ path: output + '/diagnostics.png' })
@@ -156,7 +161,7 @@ try {
     }
   })
   await page.reload()
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page.getByRole('button', { name: /Connected services/ }).click()
   await page.getByRole('button', { name: 'Connect', exact: true }).first().click()
   await expect(page.getByRole('alert')).toContainText('Connection test error')
@@ -167,7 +172,7 @@ try {
     )
     .toBe(true)
   expect(await page.evaluate(() => window.oauthCalls.slice(0, 2))).toEqual(['sync', 'trakt'])
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page.getByRole('button', { name: /Import a library/ }).click()
   const imports = page.getByRole('dialog')
   await imports.locator('input[name="user"]').fill('stremio@example.org')
@@ -194,7 +199,7 @@ try {
     'temporary-stremio-token',
   )
   await page.reload()
-  await nav.getByRole('button', { name: 'My list', exact: true }).click()
+  await goTo(page, 'My list')
   await expect(page.getByText('Import saved. Waiting to sync.')).toBeVisible()
   await page.evaluate(() => {
     window.importOffline = false
@@ -226,8 +231,8 @@ try {
   )
 
   // Imported fonts persist locally, render in the preview, and can be removed.
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: /^Player Playback/ }).click()
+  await goTo(page, 'Settings')
+  await page.getByRole('button', { name: /^Subtitles / }).click()
   const fontFile = 'apps/client/src-tauri/resources/windows/player/fonts/inter.ttf'
   await page.getByLabel('Import a font', { exact: true }).setInputFiles(fontFile)
   await expect(page.getByRole('button', { name: 'Font', exact: true })).toContainText('Inter')
@@ -237,8 +242,8 @@ try {
     )
     .toContain('primio-')
   await page.reload()
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: /^Player Playback/ }).click()
+  await goTo(page, 'Settings')
+  await page.getByRole('button', { name: /^Subtitles / }).click()
   await expect(page.getByRole('button', { name: 'Font', exact: true })).toContainText('Inter')
   await page.screenshot({ path: output + '/phone-imported-font.png' })
   await page.getByRole('button', { name: 'Delete imported font' }).click()
@@ -258,7 +263,7 @@ try {
       desktop,
     )
     for (const target of ['Addons', 'Plugins']) {
-      await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+      await goTo(page, 'Settings')
       await page.getByRole('button', { name: new RegExp('^' + target + ' ') }).click()
       const title = await page.locator('.management-heading h1').boundingBox()
       const action = await page.locator('.management-action').boundingBox()
@@ -273,9 +278,10 @@ try {
       })
     }
     if (desktop) {
+      await goTo(page, 'Home')
       const active = await nav.locator('button.active').boundingBox()
       expect(active.width).toBeLessThan(135)
-      expect(active.height).toBeLessThanOrEqual(58)
+      expect(active.height).toBeLessThanOrEqual(88)
     }
   }
   expect(errors).toEqual([])

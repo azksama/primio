@@ -48,6 +48,6 @@ describe('Application languages and profile images', () => {
     expect(result.profiles.some((p) => p.avatar === freeAvatar(result.profiles))).toBe(false)
     expect(avatarUrl('../outside')).toBe('/avatars/01.jpg')
     for (const id of avatars)
-      expect(readFileSync('public/avatars/' + id + '.jpg').length).toBeGreaterThan(1000)
+      expect(readFileSync('public' + avatarUrl(id)).length).toBeGreaterThan(1000)
   })
 })

@@ -109,7 +109,7 @@ for (const [name, width, height, touch] of [
       )
       await page.screenshot({ path: `${output}/phone-onboarding-import-complete.png` })
     }
-    if (step < 7) await page.locator('.onboarding-footer .primary').click()
+    if (step < 7) await page.locator('.onboarding-footer button').click()
   }
   expect(errors).toEqual([])
   await page.close()

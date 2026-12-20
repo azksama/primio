@@ -71,16 +71,18 @@ export const defaults: Settings = {
   skipRecaps: true,
   autoSkipRecap: false,
 }
-export const avatars = Array.from({ length: 10 }, (_, i) => String(i + 1).padStart(2, '0'))
+export const avatars = Array.from({ length: 13 }, (_, i) => String(i + 1).padStart(2, '0'))
 export const avatarUrl = (avatar?: string) =>
-  '/avatars/' + (avatars.includes(avatar ?? '') ? avatar : '01') + '.jpg'
+  avatar && ['11', '12', '13'].includes(avatar)
+    ? '/brand/' + ['cat', 'ghost', 'fox'][Number(avatar) - 11] + '.webp'
+    : '/avatars/' + (avatars.includes(avatar ?? '') ? avatar : '01') + '.jpg'
 export const freeAvatar = (profiles: Profile[], except?: string) =>
   avatars.find((a) => !profiles.some((p) => p.id !== except && p.avatar === a)) ?? '01'
 export const profileColors = ['#DAD4C5', '#BFBADE', '#C2D4BE', '#D9B5A2', '#AFC9D0', '#D8C183']
 export function createState(): UserState {
   const profile: Profile = {
     id: 'main',
-    avatar: '01',
+    avatar: '11',
     name: t('Mon profil'),
     color: profileColors[0],
     library: [],

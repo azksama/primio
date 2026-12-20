@@ -3,9 +3,9 @@ import type { PrimioPlugin, PrimioTheme } from '@primio/sdk'
 export type ResolvedTheme = Required<PrimioTheme>
 
 const graphite: ResolvedTheme = {
-  background: '#101110', surface: '#1D1E1C', accent: '#DAD4C5',
-  text: '#F3F1EB', muted: '#B7B8B1', border: '#454641',
-  radius: 16, glassOpacity: 0.78, font: 'Inter',
+  background: '#0B0E12', surface: '#14191F', accent: '#FFCE58',
+  text: '#F7F9FA', muted: '#A6AFBB', border: '#272F39',
+  radius: 12, glassOpacity: 0.78, font: 'Inter',
   material: 'glass', colorScheme: 'dark', shadowLight: '#383B40', shadowDark: '#17191D',
 }
 
@@ -51,16 +51,16 @@ export function applyTheme(plugins: readonly PrimioPlugin[], oledAccent?: string
   const linear = rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
   const luminance = linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722
   root.style.setProperty('--accent-ink', luminance > .179 ? '#101110' : '#FFFFFF')
-  root.style.setProperty('--line', selectedPlugin(plugins)?.id === 'primio.oled' ? `rgb(${rgb.join(' ')} / .32)` : selectedPlugin(plugins)?.theme?.border ?? '#ffffff24')
+  root.style.setProperty('--line', selectedPlugin(plugins)?.id === 'primio.oled' ? `rgb(${rgb.join(' ')} / .32)` : selectedPlugin(plugins)?.theme?.border ?? '#ffffff1F')
   root.style.setProperty('--plugin-radius', theme.radius + 'px')
   root.style.setProperty('--plugin-glass', String(theme.glassOpacity))
-  root.style.setProperty('--plugin-font', theme.font === 'serif' ? 'Georgia, serif' : theme.font === 'monospace' ? 'monospace' : 'Inter, Arial, sans-serif')
+  root.style.setProperty('--plugin-font', !selectedPlugin(plugins)?.theme?.font ? '"DM Sans Variable", Inter, sans-serif' : theme.font === 'serif' ? 'Georgia, serif' : theme.font === 'monospace' ? 'monospace' : 'Inter, Arial, sans-serif')
   root.style.setProperty('--shadow-light', theme.shadowLight)
   root.style.setProperty('--shadow-dark', theme.shadowDark)
   root.style.colorScheme = theme.colorScheme
   root.dataset.material = theme.material
   root.dataset.colorScheme = theme.colorScheme
-  root.dataset.theme = selectedPlugin(plugins)?.id ?? 'primio.graphite'
+  root.dataset.theme = selectedPlugin(plugins)?.id ?? 'primio.cinema'
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.background)
   return theme
 }

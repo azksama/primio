@@ -1,3 +1,4 @@
+import { SlidersHorizontal } from 'lucide-react'
 import { LanguageFlag } from './language-flag'
 import { languageName } from './i18n'
 import { useState } from 'react'
@@ -101,9 +102,10 @@ export function sourceLanguages(stream: Stream) {
 }
 function SourceLanguages({ stream }: { stream: Stream }) {
   const languages = sourceLanguages(stream)
+  if (!languages.audio.length && !languages.subtitles.length) return null
   return (
     <span className="source-languages">
-      {(['audio', 'subtitles'] as const).map((kind) => (
+      {(['audio', 'subtitles'] as const).filter(k => languages[k].length).map((kind) => (
         <span key={kind}>
           <b>{t(kind === 'audio' ? 'Audio' : 'Sous-titres')}</b>
           {languages[kind].length ? (
@@ -122,7 +124,7 @@ function SourceLanguages({ stream }: { stream: Stream }) {
   )
 }
 export function Sources({
-  items,
+  items, resume, onCancel,
   groups,
   loading = false,
   busy,
@@ -132,6 +134,8 @@ export function Sources({
   onDownload,
   onCast,
 }: {
+  resume?: boolean
+  onCancel?: () => void
   items: Stream[]
   groups?: import('./addons').StreamResults['groups']
   loading?: boolean
@@ -142,6 +146,8 @@ export function Sources({
   onDownload: (s: Stream) => void
   onCast?: (s: Stream) => void
 }) {
+  const [picked, setPicked] = useState<Stream>()
+  const [filtering, setFiltering] = useState(false)
   const providers = groups?.map(g => [g.key, g.name] as [string,string]) ?? [
     ...new Map(
       items.map((s) => [s.addonKey ?? s.addonName ?? 'unknown', s.addonName ?? t('Source')]),
@@ -192,8 +198,14 @@ export function Sources({
           ? -1
           : (a.bytes - b.bytes) * (size === 'asc' ? 1 : -1),
     )
+  const selected = visible.find(({ stream }) => stream === picked || (picked?.sourceKey && stream.sourceKey === picked.sourceKey)) ?? visible[0]
+  const hasFilters = [quality, size, format, provider].some(value => value !== 'all')
   return (
     <div className="sources">
+      <button className="source-adjust" onClick={() => setFiltering(!filtering)} aria-expanded={filtering}>
+        <SlidersHorizontal />{t('Filtres')}{hasFilters && ' ●'} <span>{visible.length}</span>
+      </button>
+      <div hidden={!filtering}>
       <div className="chips source-addons" aria-label={t('Addons')}>
         {[['all', t('Tous')], ...providers].map(([id, name]) => (
           <button
@@ -251,30 +263,18 @@ export function Sources({
           onChange={(format) => update({ format })}
         />
       </div>
+      </div>
       <div className="source-results" aria-live="polite">
         {visible.map(({ stream: s, quality, format, bytes }, i) => (
-          <article key={s.sourceKey ?? [s.addonKey, s.url, s.infoHash, s.title, i].join('|')} className="compact-source glass">
-            <button className="source-play" disabled={busy} onClick={() => onPlay(s)}>
+          <article key={s.sourceKey ?? [s.addonKey, s.url, s.infoHash, s.title, i].join('|')} className="compact-source glass" data-selected={selected?.stream === s}>
+            <button className="source-play" aria-pressed={selected?.stream === s} disabled={busy} onClick={() => setPicked(s)}><span className="source-radio" />
               <span className="source-copy">
-                <strong>{s.name || t('Source')}</strong>
+                <strong>{quality === '2160p' ? '4K UHD' : quality || s.name || t('Source')}{bytes !== null && <small>{(bytes / 1e9).toLocaleString(undefined, { maximumFractionDigits: 2 })} GB</small>}</strong>
                 <span className="source-description">
-                  {s.title || s.description || t('Lecture directe')}
+                  {[s.addonName, quality && s.name, s.title || s.description, format].filter(Boolean).join(' · ') || t('Lecture directe')}
                 </span>
                 <SourceLanguages stream={s} />
-                <small>
-                  {[
-                    quality,
-                    format,
-                    bytes !== null
-                      ? (bytes / 1e9).toLocaleString(undefined, { maximumFractionDigits: 2 }) +
-                        ' GB'
-                      : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </small>
               </span>
-              <Play aria-hidden="true" />
             </button>
             {s.url && onCast && <button disabled={busy} className="icon source-cast" aria-label={t('Diffuser sur un téléviseur')} onClick={() => onCast(s)}><Cast /></button>}
             {s.url && (
@@ -303,6 +303,12 @@ export function Sources({
           </div>
         )}
       </div>
+      {selected && <div className="source-confirm">
+        {onCancel && <button className="secondary" onClick={onCancel}>{t('Annuler')}</button>}
+        <button className="primary" disabled={busy} onClick={() => onPlay(selected.stream)}><Play />
+          {selected.quality ? t(resume ? 'Reprendre en {quality}' : 'Lire en {quality}', {quality: selected.quality === '2160p' ? '4K' : selected.quality}) : t(resume ? 'Reprendre' : 'Regarder')}
+        </button>
+      </div>}
     </div>
   )
 }

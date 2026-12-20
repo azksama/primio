@@ -1,0 +1,82 @@
+import { useState } from 'react'
+import { Bell, Bookmark, CalendarDays, ChevronDown, ChevronRight, Compass,
+  Download, History, House, Puzzle, Search, Settings, Users, X } from 'lucide-react'
+import { t } from './i18n'
+import { avatarUrl, durationLabel } from './preferences'
+import { DialogShell } from './dialog-shell'
+import type { Meta, Progress } from './types'
+import { isWatched } from './progress'
+
+export function Brand() {
+  return <span className="cinema-brand" aria-label="Primio"><img src="/brand/mark.svg" alt="" />primio</span>
+}
+
+type Destination = 'home' | 'explore' | 'library' | 'calendar' | 'settings' | 'notifications' |
+  'downloads' | 'history' | 'plugins' | 'addons'
+interface NavigationProps {
+  page: string
+  tab: string
+  profile: {name: string; avatar?: string}
+  navigate: (next: Destination) => void
+  profiles: () => void
+}
+export function Navigation({ page, tab, profile, navigate, profiles }: NavigationProps) {
+  const [open, setOpen] = useState(false)
+  const search = () => {
+    navigate('explore')
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.search-box input')?.focus())
+  }
+  const main = ['home', 'explore', 'library', 'calendar', 'anime'].includes(page)
+  const avatar = <img className="nav-avatar" src={avatarUrl(profile.avatar)} alt="" />
+  return (
+    <>
+      <header className={'cinema-nav' + (main ? ' nav-main' : '')} data-page={page}>
+        <button className="brand-link" aria-label="Primio" onClick={() => navigate('home')}><Brand /></button>
+        <nav className="bottom-nav" aria-label={t('Navigation principale')}>
+          {([
+            [House, 'home', t('Accueil')], [Compass, 'explore', t('Explorer')],
+            [Bookmark, 'library', t('Ma liste')], [CalendarDays, 'calendar', t('Sorties')],
+          ] as const).map(([Icon, id, label]) =>
+            <button key={id} className={tab === id ? 'active' : ''}
+              aria-current={tab === id ? 'page' : undefined} onClick={() => navigate(id)}>
+              <Icon /><span>{label}</span>
+            </button>)}
+        </nav>
+        <div className="nav-tools">
+          {page === 'library' && <button className="icon mobile-history" aria-label={t('Historique')} onClick={() => navigate('history')}><History /></button>}
+          <button className="icon nav-search" aria-label={t('Rechercher')} onClick={search}><Search /></button>
+          <button className="icon nav-download" aria-label={t('Téléchargements')} aria-current={page === 'downloads' ? 'page' : undefined} onClick={() => navigate('downloads')}><Download /></button>
+          <button className="nav-profile" aria-label={profile.name + ' · ' + t('Paramètres')} aria-haspopup="dialog"
+            onClick={() => setOpen(true)}>{avatar}<ChevronDown /></button>
+        </div>
+      </header>
+      {open && <DialogShell title={profile.name} className="profile-menu" onClose={() => setOpen(false)}>
+        <div className="dialog-head">{avatar}<strong>{profile.name}</strong><button className="icon" aria-label={t('Fermer')} onClick={() => setOpen(false)}><X /></button></div>
+        <button className="row" onClick={() => { setOpen(false); profiles() }}><Users />{t('Changer de profil')}<ChevronRight /></button>
+        {([
+          [Settings, 'settings', t('Réglages')], [Bell, 'notifications', t('Notifications')],
+          [History, 'history', t('Historique')], [Puzzle, 'plugins', t('Plugins')],
+          [Compass, 'addons', t('Addons')], [Download, 'downloads', t('Téléchargements')],
+        ] as const).map(([Icon, id, label]) =>
+          <button className="row" data-destination={id} key={id} onClick={() => { setOpen(false); navigate(id) }}><Icon />{label}<ChevronRight /></button>)}
+      </DialogShell>}
+    </>
+  )
+}
+
+export function Remaining({ item }: {item?: Progress}) {
+  if (!item || isWatched(item) || !item.position || !(item.duration > item.position)) return null
+  return <span className="remaining">
+    <progress max={item.duration} value={item.position} aria-label={t('Progression du visionnage')} />
+    {t('{time} restantes', { time: durationLabel(item.duration - item.position) })}
+  </span>
+}
+
+export function seasonLabel(meta?: Meta) {
+  const n = meta?.seasonCount ?? new Set(meta?.videos?.map(v => v.season ?? 1).filter(s => s > 0)).size
+  return !n || meta?.type === 'movie' ? '' : t(n === 1 ? '{n} saison' : '{n} saisons', { n })
+}
+
+export function episodeCode(episode?: {season?: number; episode?: number}) {
+  return episode?.episode === undefined ? '' : 'S' + (episode.season ?? 1) + ' E' + episode.episode
+}

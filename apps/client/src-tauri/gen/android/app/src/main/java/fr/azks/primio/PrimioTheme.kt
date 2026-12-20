@@ -10,9 +10,9 @@ interface PrimioThemeOwner { val primioTheme: JSONObject? }
 
 data class PrimioPalette(
  val neumorphic:Boolean=false, val light:Boolean=false,
- val background:Int=0xff101110.toInt(), val surface:Int=0xff282b30.toInt(),
- val text:Int=0xfff3f1eb.toInt(), val muted:Int=0xffb7b8b1.toInt(),
- val accent:Int=0xffdad4c5.toInt(), val highlight:Int=0xff383d45.toInt(), val shadow:Int=0xff191c20.toInt()
+ val background:Int=0xff0b0e12.toInt(), val surface:Int=0xff14191f.toInt(),
+ val text:Int=0xfff7f9fa.toInt(), val muted:Int=0xffa6afbb.toInt(),
+ val accent:Int=0xffffce58.toInt(), val highlight:Int=0xff383d45.toInt(), val shadow:Int=0xff191c20.toInt()
 ) {
  companion object {
   fun from(context:Context):PrimioPalette {
@@ -20,8 +20,8 @@ data class PrimioPalette(
     ?: return if(context is ContextWrapper && context.baseContext !== context)from(context.baseContext) else PrimioPalette()
    fun color(key:String,fallback:Int)=data.optString(key).takeIf{it.matches(Regex("#[0-9a-fA-F]{6}"))}?.let{Color.parseColor(it)}?:fallback
    return PrimioPalette(data.optString("material")=="neumorphic",data.optString("colorScheme")=="light",
-    color("background",0xff101110.toInt()),color("surface",0xff282b30.toInt()),color("text",0xfff3f1eb.toInt()),
-    color("muted",0xffb7b8b1.toInt()),color("accent",0xffdad4c5.toInt()),color("shadowLight",0xff383d45.toInt()),color("shadowDark",0xff191c20.toInt()))
+    color("background",0xff0b0e12.toInt()),color("surface",0xff14191f.toInt()),color("text",0xfff7f9fa.toInt()),
+    color("muted",0xffa6afbb.toInt()),color("accent",0xffffce58.toInt()),color("shadowLight",0xff383d45.toInt()),color("shadowDark",0xff191c20.toInt()))
   }
  }
 }

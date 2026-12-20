@@ -1,3 +1,4 @@
+import { Brand } from './cinema'
 import { t } from './i18n'
 import { appLanguages, languageName } from './i18n'
 import { useState, type Dispatch, type SetStateAction } from 'react'
@@ -19,7 +20,7 @@ export function Onboarding({
   setState: Dispatch<SetStateAction<UserState>>
   connected: boolean
   account: string
-  onAccount: () => void
+  onAccount: (create: boolean) => void
   onAddon: () => void
   onFinish: () => Promise<void>
 }) {
@@ -45,7 +46,7 @@ export function Onboarding({
   const updateSettings = (data: Partial<UserState['settings']>) =>
     setState((s) => ({ ...s, settings: { ...s.settings, ...data } }))
   return (
-    <main className="onboarding">
+    <main className={step === 0 ? "onboarding welcome" : "onboarding"}>
       <header className="onboarding-top">
         {step > 0 ? (
           <button
@@ -57,7 +58,7 @@ export function Onboarding({
             <ArrowLeft />
           </button>
         ) : (
-          <span className="wordmark">PRIMIO</span>
+          <Brand />
         )}
         <span>
           {step + 1} / {steps.length}
@@ -120,37 +121,18 @@ export function Onboarding({
         )}
         {step === 0 && (
           <>
-            <Choice
-              label={t('Langue de l’application')}
-              value={state.settings.uiLanguage}
-              options={appLanguages}
-              flags
-              onChange={(v) => updateSettings({ uiLanguage: v })}
-            />
-            <span className="onboarding-symbol">
-              <UserRound />
-            </span>
-            <span className="eyebrow">{t('PARTOUT AVEC VOUS')}</span>
-            <h1>{t('Retrouvez votre cinéma.')}</h1>
-            <p>
-              {t(
-                'Un compte synchronise vos profils, votre liste et votre progression entre vos appareils.',
-              )}
-            </p>
-            <div className="onboarding-card glass">
-              <h2>{connected ? t('Vous êtes connecté') : t('Votre compte Primio')}</h2>
-              <p>
-                {connected
-                  ? t('Votre bibliothèque est prête à vous suivre.')
-                  : t('Vous pouvez aussi utiliser Primio sans compte.')}
-              </p>
-              {!connected && (
-                <button className="primary" onClick={onAccount}>
-                  {t('Créer un compte ou se connecter')}
-                  <ArrowRight />
-                </button>
-              )}
+            <div className="welcome-posters" aria-hidden="true">
+              {['orbite', 'sillage', 'jardin'].map(name => <img key={name} src={'/brand/' + name + '.webp'} alt="" />)}
             </div>
+            <h1>{t('Bienvenue sur Primio')}</h1>
+            <p>{connected ? t('Votre bibliothèque est prête à vous suivre.') :
+              t('Un compte synchronise vos profils, votre liste et votre progression entre vos appareils.')}</p>
+            {!connected && <>
+              <button className="primary" onClick={() => onAccount(false)}>{t('Se connecter')}</button>
+              <button className="secondary" onClick={() => onAccount(true)}>{t('Créer un compte')}</button>
+            </>}
+            <Choice label={t('Langue de l’application')} value={state.settings.uiLanguage}
+              options={appLanguages} flags onChange={(v) => updateSettings({ uiLanguage: v })} />
           </>
         )}
         {step === 3 && (
@@ -276,7 +258,7 @@ export function Onboarding({
           ))}
         </div>
         <button
-          className="primary"
+          className={step === 0 && !connected ? "text-button" : "primary"}
           disabled={saving || importBusy || (step === 2 && !profile.name.trim())}
           onClick={async () => {
             if (step === steps.length - 1) {

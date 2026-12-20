@@ -184,7 +184,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   headerActions.addView(PrimioIconButton(this,"back",tr("Retour")){leavePlayer()},LinearLayout.LayoutParams(dp(48),dp(48)))
   headerActions.addView(PrimioIconButton(this,"close",tr("Fermer")){finish()},LinearLayout.LayoutParams(dp(48),dp(48)).apply{leftMargin=dp(10)})
   top.addView(headerActions,FrameLayout.LayoutParams(-2,dp(48),Gravity.START or Gravity.CENTER_VERTICAL))
-  top.addView(text(options.optString("title","Primio"),22f).apply{typeface=android.graphics.Typeface.createFromAsset(assets,"fonts/cormorant-garamond.ttf");gravity=Gravity.CENTER;includeFontPadding=false;setShadowLayer(dp(2).toFloat(),0f,dp(1).toFloat(),0xcc000000.toInt());maxLines=3;setAutoSizeTextTypeUniformWithConfiguration(12,22,1,android.util.TypedValue.COMPLEX_UNIT_SP)},FrameLayout.LayoutParams(-1,dp(48),Gravity.CENTER).apply{leftMargin=dp(140);rightMargin=dp(140)})
+  top.addView(text(options.optString("title","Primio"),22f).apply{typeface=android.graphics.Typeface.DEFAULT_BOLD;gravity=Gravity.START or Gravity.CENTER_VERTICAL;includeFontPadding=false;setShadowLayer(dp(2).toFloat(),0f,dp(1).toFloat(),0xcc000000.toInt());maxLines=3;setAutoSizeTextTypeUniformWithConfiguration(12,22,1,android.util.TypedValue.COMPLEX_UNIT_SP)},FrameLayout.LayoutParams(-1,dp(48),Gravity.CENTER).apply{leftMargin=dp(140);rightMargin=dp(140)})
   if((options.optJSONArray("episodes")?.length()?:0)>0)top.addView(button(tr("Épisodes"),tr("Choisir un épisode")){episodes()},FrameLayout.LayoutParams(dp(128),dp(48),Gravity.END or Gravity.CENTER_VERTICAL))
   overlay.addView(top,FrameLayout.LayoutParams(-1,dp(76),Gravity.TOP))
   center=LinearLayout(this).apply{gravity=Gravity.CENTER}
@@ -634,7 +634,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  }
  private fun tracks(){
   handler.removeCallbacks(hide);sheet?.dismiss()
-  val dialog=PrimioSheet(this,tr("Audio et sous-titres"))
+  val dialog=PrimioSheet(this,tr("Audio et sous-titres"),resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)
   val all=last.optJSONArray("tracks")?:JSONArray();val entries=(0 until all.length()).map{all.getJSONObject(it)}
   val columns=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
   fun option(column:LinearLayout,label:String,selected:Boolean=false,action:()->Unit){column.addView(PrimioStyle.button(this,(if(selected)"✓  " else "")+label,label){action()}.apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;textSize=13f;isSelected=selected;if(selected)setTextColor(PrimioStyle.palette(this@PlayerActivity).accent)},LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)})}

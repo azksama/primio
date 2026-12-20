@@ -254,7 +254,7 @@ type Releases = ReturnType<typeof useReleases>
 function Entry({ entry, onSelect }: { entry: ReleaseEntry; onSelect: (meta: Meta) => void }) {
   return (
     <button className="release-item glass" onClick={() => onSelect(entry.meta)}>
-      {entry.meta.poster && <img src={entry.meta.poster} alt="" loading="lazy" />}
+      {(entry.meta.background || entry.meta.poster) && <img referrerPolicy="no-referrer" src={entry.meta.background || entry.meta.poster} alt="" loading="lazy" />}
       <span>
         <strong>{entry.meta.name}</strong>
         <span>{entry.title}</span>
@@ -285,13 +285,19 @@ export function ReleaseCalendar({
     days = new Date(year, m + 1, 0).getDate(),
     offset = (month.getDay() + 6) % 7
   const byDay = useMemo(() => releasesByDay(releases.entries, year, m), [releases.entries, year, m])
-  const visible = byDay[day]
+  const [agenda, setAgenda] = useState(true)
+  const [expanded, setExpanded] = useState(false)
+  const weekStart = Math.max(1, Math.min(day - 2, days - 6))
+  const visible = agenda ? Array.from({length: days - day + 1}, (_, i) => byDay[day + i]).flat().slice(0, 60) : byDay[day]
+  const select = (d: number) => { setDay(d); setAgenda(false) }
   const change = (delta: number) => {
     setMonth(new Date(year, m + delta, 1))
     setDay(1)
+    setAgenda(true)
   }
   return (
-    <>
+    <div className="release-layout">
+      <section className="month-card">
       <div className="release-month">
         <button className="icon" aria-label={t('Mois précédent')} onClick={() => change(-1)}>
           <ChevronLeft />
@@ -301,7 +307,14 @@ export function ReleaseCalendar({
           <ChevronRight />
         </button>
       </div>
-      <div className="calendar-grid">
+      <div className="calendar-grid week-grid" data-expanded={expanded}>
+        {Array.from({ length: 7 }, (_, i) => weekStart + i).map(d =>
+          <button key={d} aria-pressed={day === d} className={(day === d ? 'selected ' : '') + (byDay[d].length ? 'has-release' : '')} onClick={() => select(d)}>
+            <small>{new Date(year,m,d).toLocaleDateString(locale(), { weekday: 'short' })}</small>
+            <span>{d}</span>
+          </button>)}
+      </div>
+      <div className="calendar-grid month-grid" data-expanded={expanded}>
         {Array.from({ length: 7 }, (_, i) => (
           <span key={'weekday' + i}>
             {new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: 'short' })}
@@ -315,7 +328,7 @@ export function ReleaseCalendar({
             key={d}
             aria-pressed={day === d}
             className={(day === d ? 'selected ' : '') + (byDay[d].length ? 'has-release' : '')}
-            onClick={() => setDay(d)}
+            onClick={() => select(d)}
           >
             <span>{d}</span>
             {byDay[d].length > 0 && (
@@ -331,9 +344,23 @@ export function ReleaseCalendar({
           </button>
         ))}
       </div>
+      <div className="calendar-actions">
+        <button className="text-button expand-calendar" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{t(expanded ? 'Semaine' : 'Mois')}</button>
+        <button className="text-button" onClick={() => {
+          const now = new Date()
+          setMonth(new Date(now.getFullYear(), now.getMonth(), 1))
+          setDay(now.getDate())
+          setAgenda(true)
+        }}>{t('Aujourd’hui')}</button>
+      </div>
+      </section>
       <div className="release-list">
-        {visible.map((e) => (
-          <Entry key={e.id} entry={e} onSelect={onSelect} />
+        {visible.map((e, i) => (
+          <div key={e.id}>
+            {(!i || new Date(visible[i - 1].at).getDate() !== new Date(e.at).getDate()) &&
+              <h3>{new Date(e.at).toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric' })}</h3>}
+            <Entry entry={e} onSelect={onSelect} />
+          </div>
         ))}
         {releases.loading && <p role="status">{t('Chargement…')}</p>}
         {!visible.length && !releases.loading && (
@@ -345,7 +372,7 @@ export function ReleaseCalendar({
           {t('Actualiser')}
         </button>
       </div>
-    </>
+    </div>
   )
 }
 export function NotificationCenter({

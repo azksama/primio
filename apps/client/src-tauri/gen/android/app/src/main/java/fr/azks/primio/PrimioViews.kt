@@ -13,10 +13,14 @@ import android.widget.*
 import kotlin.math.*
 
 object PrimioStyle {
- val ivory=Color.rgb(243,241,235)
+ val ivory=Color.rgb(247,249,250)
  fun dp(c:Context,n:Int)=(n*c.resources.displayMetrics.density).toInt()
  fun palette(c:Context)=PrimioPalette.from(c)
- private fun originalGlass(c:Context,radius:Int)=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xa86c7066.toInt(),0x78333730.toInt(),0x9c1c1e1b.toInt())).apply{cornerRadius=dp(c,radius).toFloat();setStroke(dp(c,1),0x88e8e4d5.toInt())}
+ private fun originalGlass(c:Context,radius:Int)=GradientDrawable().apply{
+  setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(palette(c).surface,if(radius>=48)128 else 248))
+  cornerRadius=dp(c,if(radius>=48)radius else min(radius,16)).toFloat()
+  setStroke(dp(c,1),0x22ffffff)
+ }
  fun glass(c:Context,radius:Int=26):android.graphics.drawable.Drawable=if(palette(c).neumorphic)PrimioRelief(palette(c),c.resources.displayMetrics.density,dp(c,radius).toFloat()) else originalGlass(c,radius)
  fun field(c:Context,radius:Int=16):android.graphics.drawable.Drawable=if(palette(c).neumorphic)PrimioRelief(palette(c),c.resources.displayMetrics.density,dp(c,radius).toFloat(),true) else originalGlass(c,radius)
  fun focusGlass(c:Context,radius:Int=26):android.graphics.drawable.Drawable=if(palette(c).neumorphic)glass(c,radius) else android.graphics.drawable.StateListDrawable().apply{addState(intArrayOf(android.R.attr.state_focused),originalGlass(c,radius).apply{setStroke(dp(c,3),ivory)});addState(intArrayOf(android.R.attr.state_pressed),originalGlass(c,radius).apply{setStroke(dp(c,2),ivory)});addState(intArrayOf(),originalGlass(c,radius))}
@@ -47,7 +51,7 @@ class PrimioSheet(context:Context,title:String,private val lateral:Boolean=false
   },1,LinearLayout.LayoutParams(132.dp,48.dp).apply{leftMargin=8.dp})
  }
  fun section(title:String){content.addView(PrimioStyle.text(context,title,12f).apply{setTextColor(PrimioStyle.palette(context).muted);setPadding(0,12.dp,0,10.dp)})}
- fun option(label:String,selected:Boolean=false,trailingIcon:String?=null,action:()->Unit){content.addView(PrimioStyle.button(context,(if(selected)"✓  " else "")+label,label){action()}.apply{gravity=Gravity.CENTER_VERTICAL or Gravity.START;isSelected=selected;if(selected)setTextColor(PrimioStyle.palette(context).accent);if(trailingIcon!=null){setCompoundDrawablesWithIntrinsicBounds(null,null,PrimioIconDrawable(context,trailingIcon),null);compoundDrawablePadding=12.dp}},LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=10.dp})}
+ fun option(label:String,selected:Boolean=false,trailingIcon:String?=null,action:()->Unit){content.addView(PrimioStyle.button(context,(if(selected)"✓  " else "")+label,label){action()}.apply{gravity=Gravity.CENTER_VERTICAL or Gravity.START;isSelected=selected;if(selected){val palette=PrimioStyle.palette(context);setTextColor(palette.accent);if(!palette.neumorphic)backgroundTintList=android.content.res.ColorStateList.valueOf(androidx.core.graphics.ColorUtils.blendARGB(palette.surface,palette.accent,.09f))};if(trailingIcon!=null){setCompoundDrawablesWithIntrinsicBounds(null,null,PrimioIconDrawable(context,trailingIcon),null);compoundDrawablePadding=12.dp}},LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=10.dp})}
  override fun onStart(){
   super.onStart()
   val manager=context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -123,38 +127,19 @@ class PrimioTimeline(context:Context):View(context) {
  override fun onDraw(canvas:Canvas){
   if(PrimioStyle.palette(context).neumorphic){drawRelief(canvas);return}
   val left=14*density;val right=width-left;val y=height/2f
-  val half=4*density;val radius=half;val x=left+(right-left)*fraction
+  val half=2*density;val radius=half;val x=left+(right-left)*fraction
   val accent=PrimioStyle.palette(context).accent
-  fun glow(alpha:Int)=(accent and 0x00ffffff) or (alpha shl 24)
-  val track=RectF(left,y-half,right,y+half)
   paint.style=Paint.Style.FILL
-  // Broad, quiet halo under the played range, with a brighter pool at the playhead.
-  if(fraction>0f){
-   paint.shader=LinearGradient(0f,y-13*density,0f,y+13*density,intArrayOf(Color.TRANSPARENT,glow(80),Color.TRANSPARENT),floatArrayOf(0f,.5f,1f),Shader.TileMode.CLAMP)
-   canvas.drawRoundRect(RectF(left-4*density,y-13*density,x+4*density,y+13*density),13*density,13*density,paint)
-   paint.shader=RadialGradient(x,y,22*density,intArrayOf(glow(102),glow(34),Color.TRANSPARENT),floatArrayOf(0f,.35f,1f),Shader.TileMode.CLAMP)
-   canvas.drawCircle(x,y,22*density,paint)
-  }
-  paint.shader=LinearGradient(0f,y-half,0f,y+half,intArrayOf(0xaa343630.toInt(),0xb0181a17.toInt()),null,Shader.TileMode.CLAMP)
-  canvas.drawRoundRect(track,radius,radius,paint)
-  val save=canvas.save();val clip=Path().apply{addRoundRect(track,radius,radius,Path.Direction.CW)};canvas.clipPath(clip)
-  paint.shader=null;paint.color=0x559d9f91
-  canvas.drawRect(left,y-half,left+(right-left)*buffered,y+half,paint)
-  paint.shader=LinearGradient(0f,y-half,0f,y+half,intArrayOf(androidx.core.graphics.ColorUtils.blendARGB(accent,Color.WHITE,.25f),accent,androidx.core.graphics.ColorUtils.blendARGB(accent,Color.WHITE,.1f)),floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP)
-  canvas.drawRect(left,y-half,x,y+half,paint)
-  paint.shader=null;paint.color=0xccbba978.toInt()
+  paint.color=0x44ffffff
+  canvas.drawRoundRect(left,y-half,right,y+half,radius,radius,paint)
+  paint.color=0x55ffffff
+  canvas.drawRoundRect(left,y-half,left+(right-left)*buffered,y+half,radius,radius,paint)
+  paint.color=accent
+  canvas.drawRoundRect(left,y-half,x,y+half,radius,radius,paint)
+  paint.color=0xaaffffff.toInt()
   segments.forEach{(start,end)->canvas.drawRect(left+(right-left)*start,y-half,left+(right-left)*end,y+half,paint)}
-  paint.color=0x66ffffff;canvas.drawRect(left,y-half,x,y-half+1*density,paint)
-  canvas.restoreToCount(save)
-  paint.style=Paint.Style.STROKE;paint.strokeWidth=density
-  paint.shader=LinearGradient(0f,y-half,0f,y+half,intArrayOf(0x66ffffff,0x15ffffff),null,Shader.TileMode.CLAMP)
-  canvas.drawRoundRect(track,radius,radius,paint)
-  paint.shader=null;paint.style=Paint.Style.FILL
-  val thumb=(if(dragging)9 else 7)*density
-  paint.color=glow(85);canvas.drawCircle(x,y,thumb+5*density,paint)
-  paint.color=Color.WHITE;paint.shader=LinearGradient(x,y-thumb,x,y+thumb,intArrayOf(Color.WHITE,0xffd7cfb5.toInt()),null,Shader.TileMode.CLAMP)
-  canvas.drawCircle(x,y,thumb,paint);paint.shader=null
-  paint.style=Paint.Style.STROKE;paint.strokeWidth=density;paint.color=0x99303030.toInt();canvas.drawCircle(x,y,thumb,paint);paint.style=Paint.Style.FILL
+  paint.color=accent
+  canvas.drawCircle(x,y,(if(dragging || isFocused)9 else 6)*density,paint)
  }
  private fun drawRelief(canvas:Canvas){
   val palette=PrimioStyle.palette(context);val left=14*density;val right=width-left;val y=height/2f;val half=4*density;val x=left+(right-left)*fraction
@@ -189,7 +174,25 @@ class PrimioIconButton(context:Context,symbol:String,description:String,action:(
  var symbol=symbol;set(value){if(field!=value){field=value;invalidate()}}
  private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=PrimioStyle.palette(context).text;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND;strokeWidth=1.8f}
  init{contentDescription=description;isClickable=true;isFocusable=true;background=PrimioStyle.focusGlass(context,99);minimumHeight=PrimioStyle.dp(context,48);minimumWidth=PrimioStyle.dp(context,48);setOnClickListener{action()}}
- override fun onDraw(canvas:Canvas){super.onDraw(canvas);val size=PrimioStyle.dp(context,if(symbol=="play"||symbol=="pause")40 else 28).toFloat();val saved=canvas.save();canvas.translate((width-size)/2,(height-size)/2);canvas.scale(size/24,size/24);paint.style=Paint.Style.STROKE
+ override fun onDraw(canvas:Canvas){
+  super.onDraw(canvas)
+  val theme=PrimioStyle.palette(context)
+  if(!theme.neumorphic && (symbol=="play" || symbol=="pause")){
+   val r=min(width,height)/2f
+   paint.style=Paint.Style.FILL
+   paint.color=theme.accent
+   canvas.drawCircle(width/2f,height/2f,r-PrimioStyle.dp(context,if(isFocused)4 else 0),paint)
+   paint.color=if(androidx.core.graphics.ColorUtils.calculateLuminance(theme.accent)>.179)0xff131310.toInt() else Color.WHITE
+   canvas.save()
+   canvas.translate(width/2f,height/2f)
+   canvas.scale(r/32f,r/32f)
+   if(symbol=="play")canvas.drawPath(Path().apply{moveTo(-7f,-12f);lineTo(12f,0f);lineTo(-7f,12f);close()},paint)
+   else {canvas.drawRoundRect(-9f,-10f,-3f,10f,1f,1f,paint);canvas.drawRoundRect(3f,-10f,9f,10f,1f,1f,paint)}
+   canvas.restore()
+   return
+  }
+  paint.color=theme.text
+  val size=PrimioStyle.dp(context,if(symbol=="play"||symbol=="pause")36 else 24).toFloat();val saved=canvas.save();canvas.translate((width-size)/2,(height-size)/2);canvas.scale(size/24,size/24);paint.style=Paint.Style.STROKE
   (PrimioIcons.paths[symbol]?:PrimioIcons.paths.getValue("pause")).forEach{canvas.drawPath(it,paint)};canvas.restoreToCount(saved)
  }
  override fun onInitializeAccessibilityNodeInfo(info:AccessibilityNodeInfo){super.onInitializeAccessibilityNodeInfo(info);info.className="android.widget.Button"}

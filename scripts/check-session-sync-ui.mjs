@@ -1,3 +1,4 @@
+import { goTo } from './fixtures/navigation.mjs'
 // Real React UI with an isolated, shared account fixture; not a native-device test.
 import { chromium, expect } from '../apps/client/node_modules/@playwright/test/index.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -89,7 +90,7 @@ async function pageFor(width, connected = true) {
   return page
 }
 const saved = page => page.evaluate(() => JSON.parse(window.fixtureStore.state))
-const nav = (page, text) => page.locator('.bottom-nav').getByRole('button', { name: text, exact: true }).click()
+const nav = goTo
 async function addons(page) {
   await nav(page, 'Paramètres')
   await page.getByRole('button', { name: /Addons.*Catalogues/ }).click()
@@ -116,15 +117,15 @@ try {
   await a.screenshot({ path: output + '/addons-synchronized.png' })
   await nav(a, 'Ma liste')
   await a.getByRole('button', { name: 'Série de validation', exact: true }).first().click()
+  await a.locator('.episode-options').first().click()
   await a.getByRole('button', { name: /Marquer comme vu :/ }).first().click()
   await expect.poll(() => remote.profiles[0].progress.find(p => p.videoId === 'qa:1')?.watched, { timeout: 1000 }).toBe(true)
   await expect.poll(async () => (await saved(b)).profiles[0].progress.find(p => p.videoId === 'qa:1')?.watched, { timeout: 5000 }).toBe(true)
   await a.close(); await b.close()
   for (const width of [390, 1440]) {
     const page = await pageFor(width, false)
-    await page.getByRole('button', { name: 'Créer un compte ou se connecter' }).click()
+    await page.getByRole('button', { name: 'Se connecter', exact:true }).click()
     if (width >= 600) {
-      await page.getByRole('button', { name: 'Déjà un compte ? Se connecter' }).click()
       await page.locator('input[name=email]').fill('qa@example.invalid')
       await page.locator('input[name=password]').fill('Fixture-password-only')
       await page.locator('form .primary').click()

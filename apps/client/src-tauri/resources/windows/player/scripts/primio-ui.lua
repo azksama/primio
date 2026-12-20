@@ -16,11 +16,11 @@ local function theme_color(key,fallback)
     if type(value)~='string' or not value:match('^#%x%x%x%x%x%x$') then return fallback end
     return value:sub(6,7)..value:sub(4,5)..value:sub(2,3)
 end
-local surface=theme_color('surface','302B28')
+local surface=theme_color('surface','1F1914')
 local highlight=theme_color('shadowLight','453D38')
 local shadow=theme_color('shadowDark','201C19')
-local foreground=neo and theme_color('text','E8F0F3') or 'F3F2E9'
-local accent=theme_color('accent','ACD3E6')
+local foreground=neo and theme_color('text','E8F0F3') or 'FAF9F7'
+local accent=theme_color('accent','58CEFF')
 local fr = (config.locale or ''):sub(1, 2) == 'fr'
 local translations = {}
 local language_file = io.open(mp.find_config_file('locales/' .. (config.locale or 'en') .. '.json') or '', 'r')
@@ -113,8 +113,7 @@ local function relief(a,x,y,w,h,r,active)
 end
 local function glass(a,x,y,w,h,active)
     if neo then relief(a,x,y,w,h,math.min(18,h/2),active);return end
-    rect(a,x,y,w,h,math.min(22,h/2),active and '727269' or '2D2E2B','80',1)
-    rect(a,x+2,y+2,w-4,h-4,math.min(20,h/2-2),'D7DBD1','F5',0.5)
+    rect(a,x,y,w,h,math.min(12,h/2),active and accent or surface, active and 'D5' or '30')
 end
 local function button(a,x,y,w,h,text,action,active,trailing)
     glass(a,x,y,w,h,active);label(a,trailing and x+18 or x+w/2,y+h/2,shorten(text,math.floor((w-(trailing and 52 or 0))/9)),18,trailing and 4 or 5,active and accent or nil)
@@ -123,17 +122,23 @@ local function button(a,x,y,w,h,text,action,active,trailing)
     end
     hits[#hits+1]={x=x,y=y,w=w,h=h,action=action}
 end
-local function icon(a,x,y,kind)
+local function icon(a,x,y,kind,ink)
     local half=(kind=='play' or kind=='pause') and 20 or 14
     for _,path in ipairs(icons[kind] or icons.play) do
-        a:new_event();a:append(string.format('{\\an7\\pos(%f,%f)\\1c&H%s&\\bord0\\shad0\\p1}%s{\\p0}',x-half,y-half,foreground,path))
+        a:new_event();a:append(string.format('{\\an7\\pos(%f,%f)\\1c&H%s&\\bord0\\shad0\\p1}%s{\\p0}',x-half,y-half,ink or foreground,path))
     end
 end
 local function icon_button(a,x,y,size,kind,action)
     if neo then relief(a,x,y,size,size,size/2,false)
-    else rect(a,x,y,size,size,size/2,'343832','80',1)
-    rect(a,x+2,y+2,size-4,size-4,(size-4)/2,'D7DBD1','F5',0.5) end
-    icon(a,x+size/2,y+size/2,kind)
+    elseif kind=='pause' or kind=='play' then
+        rect(a,x,y,size,size,size/2,accent,'00')
+    else rect(a,x,y,size,size,size/2,'120E0B','97') end
+    local primary=not neo and (kind=='play' or kind=='pause')
+    if primary and kind=='pause' then
+        for _,dx in ipairs({-10,3}) do rect(a,x+size/2+dx,y+size/2-12,7,24,2,'101313','00') end
+    elseif primary then
+        a:new_event();a:append(string.format('{\\an7\\pos(%f,%f)\\1c&H101313&\\bord0\\shad0\\p1}m 0 0 l 21 13 0 26 0 0{\\p0}',x+size/2-8,y+size/2-13))
+    else icon(a,x+size/2,y+size/2,kind) end
     hits[#hits+1]={x=x,y=y,w=size,h=size,action=action}
 end
 -- Keep text readable over bright footage without dimming the whole image.
@@ -156,7 +161,7 @@ local function title(a,x,y,text,available,maxsize,centered)
         local w=math.min(available,units*size)+20
         relief(a,x-(centered and w/2 or 10),y-lines*size*1.12/2-8,w,lines*size*1.12+16,10,true)
     end
-    for i=1,lines do label(a,x,y+(i-(lines+1)/2)*size*1.12,table.concat(chars,'',(i-1)*count+1,math.min(#chars,i*count)),size,centered and 5 or 4,nil,'Cormorant Garamond Light')end
+    for i=1,lines do label(a,x,y+(i-(lines+1)/2)*size*1.12,table.concat(chars,'',(i-1)*count+1,math.min(#chars,i*count)),size,centered and 5 or 4,nil,'Inter')end
 end
 local function render_level(a,kind,value)
     local x=kind=='brightness' and 28 or width-92
@@ -437,11 +442,12 @@ local function render()
             if not scrub then
                 icon_button(a,24,24,48,'back',leave_player)
                 icon_button(a,84,24,48,'close',function()mp.commandv('quit')end)
-                title(a,width/2,48,config.title or mp.get_property('media-title','Primio'),math.max(96,width-384),26,true)
+                title(a,154,48,config.title or mp.get_property('media-title','Primio'),math.max(96,width-360),26,false)
                 if #(config.episodes or {})>0 then button(a,width-168,24,144,48,tr('Episodes','Épisodes'),function()open('episodes')end)end
-                icon_button(a,width/2-148,height/2-30,60,'rewind',function()jump(false)end)
-                icon_button(a,width/2-36,height/2-36,72,mp.get_property_native('pause') and 'play' or 'pause',function()mp.commandv('cycle','pause')end)
-                icon_button(a,width/2+88,height/2-30,60,'forward',function()jump(true)end)
+                local cy=width>=820 and height-45 or height/2
+                icon_button(a,width/2-130,cy-27,54,'rewind',function()jump(false)end)
+                icon_button(a,width/2-34,cy-34,68,mp.get_property_native('pause') and 'play' or 'pause',function()mp.commandv('cycle','pause')end)
+                icon_button(a,width/2+76,cy-27,54,'forward',function()jump(true)end)
             end
             local pos,duration=mp.get_property_number('time-pos',0),mp.get_property_number('duration',0)
             if scrub then pos=scrub.target end
@@ -454,9 +460,9 @@ local function render()
                 relief(a,19+fill,y-5.5,18,18,9,false)
                 rect(a,22+fill,y-2.5,12,12,6,foreground,'00')
             else
-                rect(a,28,y,w,7,3,'9EA18F','A0');if fill>1 then rect(a,28,y-2,fill,11,5,accent,'C0',2);rect(a,28,y,fill,7,3,accent,'15')end
-                rect(a,15+fill,y-9.5,26,26,13,'EAE8D1','C0')
-                rect(a,19+fill,y-5.5,18,18,9,'FFFFFF','00',1)
+                rect(a,28,y,w,6,3,'FFFFFF','AA')
+                if fill>1 then rect(a,28,y,fill,6,3,accent,'00')end
+                rect(a,20+fill,y-5,16,16,8,accent,'00')
             end
             hits[#hits+1]={x=22,y=y-12,w=w+12,h=30,timeline=true,action=function(mx)if duration>0 then mp.commandv('seek',math.max(0,math.min(1,(mx-28)/w))*duration,'absolute+exact')end end}
             if preview_visible then
@@ -467,6 +473,16 @@ local function render()
             if not scrub then
                 icon_button(a,28,height-64,48,'source',function()mp.commandv('script-message-to','primio','episode',config.currentVideoId)end)
                 button(a,88,height-64,156,48,tr('Screen','Écran'),function()open('displays')end)
+                if width>=920 then
+                    icon_button(a,260,height-64,48,mp.get_property_native('mute') and 'mute' or 'volume',function()mp.commandv('cycle','mute')end)
+                    local vx,vw=320,math.min(100,width/2-465)
+                    if vw>32 then
+                        rect(a,vx,height-42,vw,4,2,'FFFFFF','AA')
+                        local amount=math.min(1,mp.get_property_number('volume',0)/100)*vw
+                        if amount>0 then rect(a,vx,height-42,amount,4,2,'FFFFFF','00')end
+                        hits[#hits+1]={x=vx,y=height-58,w=vw,h=36,action=function(mx)mp.set_property_number('volume',100*(mx-vx)/vw)end}
+                    end
+                end
                 icon_button(a,width-136,height-64,48,'speed',function()open('speed')end)
                 icon_button(a,width-76,height-64,48,'subtitles',function()open('tracks')end)
             end

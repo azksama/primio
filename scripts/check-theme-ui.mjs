@@ -1,3 +1,4 @@
+import { goTo } from './fixtures/navigation.mjs'
 import { createRequire } from 'node:module'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { prepareDiscoveryFixtures } from './fixtures/discovery.mjs'
@@ -27,8 +28,8 @@ try {
     await page.route('**/qa-logo.svg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="500" height="170"><text x="250" y="115" text-anchor="middle" fill="white" font-family="Georgia" font-size="76">After the rain</text></svg>'}))
     await page.goto(process.argv[2] ?? 'http://127.0.0.1:9477')
     const nav=page.getByRole('navigation')
-    const settings=()=>nav.getByRole('button',{name:'Settings',exact:true}).click()
-    const plugins=async()=>{await settings();await page.getByRole('button',{name:/Plugins/}).first().click()}
+    const settings=()=>goTo(page, 'Settings')
+    const plugins=async()=>{await settings();await page.getByRole('button',{name:/Plugins/}).first().click();await page.locator('.plugin-store-open').click()}
     const entry=()=>page.locator('.store-entry').filter({has:page.getByRole('heading',{name:'Neo Graphite',exact:true})})
     const capture=async(name)=>{
       await page.evaluate(()=>document.fonts.ready)
@@ -40,23 +41,25 @@ try {
     await entry().getByRole('button',{name:'Install',exact:true}).click()
     await page.getByRole('dialog').getByRole('button',{name:'Authorize and install',exact:true}).click()
     await expect(page.locator('html')).toHaveAttribute('data-material','neumorphic')
+    await page.locator('.plugin-store-open').click()
     await expect(entry().getByRole('button',{name:'Enabled',exact:true})).toBeVisible()
     await expect(page.locator('.toast')).toBeHidden({timeout:10000})
     await page.getByRole('button',{name:'Themes',exact:true}).click()
     if(viewport.width<1100)expect(await page.evaluate(()=>window.__qaTheme?.material)).toBe('neumorphic')
     await capture('themes')
-    await nav.getByRole('button',{name:'Home',exact:true}).click()
+    await goTo(page, 'Home')
     await expect(page.locator('.continue-card').first()).toBeVisible()
     await capture('home')
-    await nav.getByRole('button',{name:'Explore',exact:true}).click()
+    await goTo(page, 'Explore')
     await expect(page.locator('main:visible .poster').first()).toBeVisible()
     await capture('explore')
+    if (!await page.locator('.browse-tools .explorer-filters').isVisible()) await page.locator('.search-filter-toggle').click()
     await page.locator('.explorer-filters .choice > button').first().click()
     await expect(page.locator('.choice-options').first()).toBeVisible()
     await capture('filters')
     await page.locator('.explorer-filters .choice > button').first().click()
     await page.locator('main:visible .poster').first().click()
-    await page.getByRole('button',{name:'Continue watching',exact:true}).click()
+    await page.locator('.detail-play').click()
     await expect(page.locator('.sources .compact-source')).toHaveCount(6)
     const bounds=await page.getByRole('dialog').boundingBox()
     expect(bounds.x).toBeGreaterThanOrEqual(0)
@@ -68,7 +71,7 @@ try {
     await page.getByRole('button',{name:/Account and profiles/}).first().click()
     await capture('profiles')
     await settings()
-    await page.getByRole('button',{name:/Player/}).first().click()
+    await page.getByRole('button',{name:/^Subtitles /}).first().click()
     await capture('player-settings')
     const input=page.locator('input,button').filter({visible:true}).first()
     await input.focus()
@@ -76,7 +79,7 @@ try {
     expect(await page.evaluate(()=>getComputedStyle(document.activeElement).outlineStyle)).not.toBe('none')
     await page.reload()
     await expect(nav).toBeVisible()
-    await expect(page.locator('html')).toHaveAttribute('data-material','neumorphic')
+    await expect(page.locator('html')) .toHaveAttribute('data-material','neumorphic')
     await plugins()
     await entry().getByRole('button',{name:'Enabled',exact:true}).click()
     await expect(page.locator('html')).toHaveAttribute('data-material','glass')

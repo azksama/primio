@@ -1,3 +1,4 @@
+import { goTo, detailsMenu } from './fixtures/navigation.mjs'
 import { prepareDiscoveryFixtures } from './fixtures/discovery.mjs'
 import { createRequire } from 'node:module'
 import { mkdir } from 'node:fs/promises'
@@ -36,7 +37,7 @@ try {
   expect(await page.getByLabel('API Read Access Token').inputValue()).toBe('')
   expect(await page.evaluate(()=>window.__TAURI_INTERNALS__.invoke('secure_read',{key:'state'}))).not.toContain('private-ui-token')
   await page.screenshot({path:output+'/metadata-settings.png'})
-  await nav.getByRole('button',{name:'Home',exact:true}).click()
+  await goTo(page, 'Home')
   await page.locator('.random-pick').getByRole('button', { name: 'Refine my picks' }).click()
   await page.locator('.random-pick').getByLabel('Type',{exact:true}).selectOption('movie')
   await page
@@ -46,13 +47,15 @@ try {
   await expect(page.locator('.random-result')).toBeVisible()
   expect(await page.evaluate(()=>window.__randomCalls)).toBe(1)
   await page.locator('.random-result').click()
+  await detailsMenu(page)
   await expect(page.locator('.detail-logo')).toBeVisible()
+  await page.keyboard.press('Escape')
   await expect(page.locator('.copy-title')).toHaveText('QA Movie 0')
   await page.screenshot({path:output+'/detail-logo.png'})
   await page.locator('.detail-toolbar').getByRole('button',{name:'Back',exact:true}).click()
   await page.locator('.random-pick').scrollIntoViewIfNeeded()
   await page.screenshot({ path: output + '/mobile-random.png' })
-  await nav.getByRole('button', { name: 'Explore', exact: true }).click()
+  await goTo(page, 'Explore')
   const search = page.getByRole('textbox', { name: 'Search for a title', exact: true })
   await search.fill('QA')
   await expect(page.locator('.search-suggestions')).toBeVisible()
@@ -106,8 +109,8 @@ try {
       .evaluate((node) => node === window.__keptPoster))
   )
     throw Error('Explorer poster DOM remounted on return')
-  await nav.getByRole('button', { name: 'Home', exact: true }).click()
-  await nav.getByRole('button', { name: 'Explore', exact: true }).click()
+  await goTo(page, 'Home')
+  await goTo(page, 'Explore')
   await expect(search).toHaveValue('films de SF japonais des années 90')
   if ((await page.evaluate(() => window.__catalogCalls)) !== callsBefore)
     throw Error('Navigation refetched catalog results')
@@ -116,6 +119,7 @@ try {
   await page.evaluate(()=>window.__holdFirstStreams=true)
   await page.getByRole('button',{name:'Continue watching',exact:true}).click()
   const sources=page.locator('.sources')
+  await sources.locator('.source-adjust').click()
   await expect(sources.locator('.compact-source')).toHaveCount(3)
   await expect(sources.locator('.source-addons button').nth(1)).toContainText('QA Catalog')
   await expect(sources.locator('.source-addons button').nth(1).locator('.spin')).toBeVisible()
@@ -126,7 +130,7 @@ try {
   expect(await sources.locator('.compact-source').nth(3).evaluate(el=>el===window.__earlySource)).toBe(true)
   await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click()
   await page.getByRole('button',{name:'Back',exact:true}).first().click()
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page
     .getByRole('button', { name: /Account and profiles/ })
     .first()
@@ -161,7 +165,7 @@ try {
   await page.reload()
   await expect(page.locator('.profile-picker')).toBeVisible()
   await expect(
-    page.locator('.profile-picker').getByRole('button', { name: 'Close', exact: true }),
+    page.locator('.profile-picker .onboarding-top button.icon'),
   ).toBeDisabled()
   await page.locator('.profile-picker .profile-card').first().click()
   await page.locator('.pin-dialog input').fill('1111')
@@ -170,7 +174,7 @@ try {
   await page.locator('.pin-dialog input').fill('8520')
   await page.getByRole('button', { name: 'Unlock', exact: true }).click()
   await expect(page.locator('.profile-picker')).toHaveCount(0)
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page
     .getByRole('button', { name: /Plugins/ })
     .first()

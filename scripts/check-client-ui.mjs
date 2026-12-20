@@ -1,3 +1,4 @@
+import { goTo, detailsMenu } from './fixtures/navigation.mjs'
 import { prepareDiscoveryFixtures } from './fixtures/discovery.mjs'
 import { createRequire } from 'node:module'
 import { mkdir } from 'node:fs/promises'
@@ -21,7 +22,7 @@ try {
   await prepareDiscoveryFixtures(page, { variant: 'client' })
   await page.goto(process.argv[2] ?? 'http://127.0.0.1:1420')
   await expect(
-    page.locator('.continue-card').filter({ hasText: 'QA Series 1' }).locator('img'),
+    page.locator('.continue-card').filter({ hasText: /QA Series 1S1/ }).locator('img'),
   ).toHaveAttribute('src', '/avatars/02.jpg')
   await expect(
     page.locator('.continue-card').filter({ hasText: 'QA Anime 2' }).locator('img'),
@@ -29,14 +30,14 @@ try {
   const nav = page.getByRole('navigation')
   await expect(nav).toBeVisible()
   await expect(page.locator('.continue-card')).toHaveCount(10)
-  await expect(page.locator('.continue-card').nth(4).locator('img')).toHaveAttribute(
+  await expect(page.locator('.continue-card').filter({hasText:'QA Series 4'}).locator('img')).toHaveAttribute(
     'src',
     '/avatars/07.jpg',
   )
-  await expect(page.locator('.continue-card').nth(1)).toContainText('Episode 1')
+  await expect(page.locator('.continue-card').first()).toContainText('S1 E1')
   await expect(page.locator('.continue-card').nth(1)).not.toContainText('Season 1')
   const hero = await page.locator('.hero').boundingBox()
-  expect(hero.height).toBe(378)
+  expect(hero.height).toBeGreaterThanOrEqual(442)
   await page.screenshot({ path: output + '/home-mobile.png' })
   const heroTitle = await page.locator('.hero h1').textContent()
   await page.locator('.hero h1').evaluate((el) => {
@@ -59,7 +60,7 @@ try {
       .locator('.continue-card progress')
       .evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().top))
     expect(Math.max(...barTops) - Math.min(...barTops)).toBeLessThan(1)
-    const head = await page.locator('.hero-head').boundingBox()
+    const head = await page.locator('.cinema-nav').boundingBox()
     const copy = await page.locator('.hero-copy').boundingBox()
     expect(copy.y).toBeGreaterThanOrEqual(head.y + head.height)
     expect(copy.x + copy.width).toBeLessThanOrEqual(width)
@@ -95,30 +96,32 @@ try {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(beforeScroll + 50)
 
-  await nav.getByRole('button', { name: 'My list', exact: true }).click()
+  await goTo(page, 'My list')
   await expect(page.locator('main:visible .poster-grid .poster')).toHaveCount(10)
+  await page.locator('.library-subhead button').click()
   await page.getByRole('switch', { name: 'Hide watched titles' }).click()
   await expect(page.locator('main:visible .poster-grid .poster')).toHaveCount(9)
   await page.getByRole('button', { name: 'Releases', exact: true }).click()
+  await page.locator('.week-grid .selected').click()
   await expect(page.locator('.release-item')).toHaveCount(6)
   await expect(page.locator('.calendar-grid .selected .release-count')).toHaveText('6')
-  await expect(nav.getByRole('button', { name: 'My list', exact: true })).toHaveAttribute(
+  await expect(nav.getByRole('button', { name: 'Releases', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   )
   await page.screenshot({ path: output + '/browser-calendar-fixture.png' })
-  await nav.getByRole('button', { name: 'Explore', exact: true }).click()
+  await goTo(page, 'Explore')
   await page.getByRole('textbox').fill('QA')
   await expect(page.locator('.search-section')).toHaveCount(3)
   await expect(page.locator('.search-section').nth(0).locator('.poster')).toHaveCount(6)
   await expect(page.locator('.search-section').nth(1).locator('.poster')).toHaveCount(6)
   await expect(page.locator('.search-section').nth(2).locator('.poster')).toHaveCount(6)
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page.getByRole('button', { name: 'Options Appearance and navigation' }).click()
   await page.getByRole('button', { name: 'Content columns', exact: true }).click()
   await page.getByRole('button', { name: '5', exact: true }).click()
   await page.getByRole('switch', { name: 'Show titles and dates' }).click()
-  await nav.getByRole('button', { name: 'My list', exact: true }).click()
+  await goTo(page, 'My list')
   expect(
     await page
       .locator('main:visible .poster-grid')
@@ -134,8 +137,8 @@ try {
   ).toBeGreaterThan(301)
   for (const width of [320, 390, 600]) {
     await page.setViewportSize({ width, height: 844 })
-    await expect(nav).toBeVisible()
-    const box = await nav.boundingBox()
+    await expect(nav).toBeHidden()
+    const box = await page.locator('.detail-toolbar').boundingBox()
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(width + 1)
     expect(box.y + box.height).toBeLessThanOrEqual(844)
@@ -145,7 +148,8 @@ try {
   await expect(page.locator('.content-credits')).toContainText('QA Director')
   await expect(page.locator('.content-credits')).toContainText('QA Actor One')
   await page.screenshot({ path: output + '/browser-content-fixture.png' })
-  await page.getByRole('button', { name: 'Continue watching', exact: true }).click()
+  await page.locator('.detail-play').click()
+  await page.locator('.source-adjust').click()
   await expect(page.locator('.compact-source')).toHaveCount(6)
   await expect(page.locator('.source-addons button')).toHaveCount(3)
   await page.getByRole('button', { name: 'Quality', exact: true }).click()
@@ -161,14 +165,16 @@ try {
   await expect(page.locator('.source-download')).toHaveText('')
   await page.screenshot({ path: output + '/browser-sources-fixture.png' })
   await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await page.getByRole('button', { name: 'Continue watching', exact: true }).click()
+  await page.locator('.detail-play').click()
+  await page.locator('.source-adjust').click()
   await expect(page.locator('.compact-source')).toHaveCount(1)
   await expect(page.locator('.source-addons button').nth(1)).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Size', exact: true })).toContainText('< 1 GB')
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.locator('.detail-genres button').first().click()
+  if (!await page.locator('.browse-tools .explorer-filters').isVisible()) await page.locator('.search-filter-toggle').click()
   await expect(page.getByRole('button', { name: 'Genre', exact: true })).toContainText('Adventure')
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page.getByRole('button', { name: /Account and profiles/ }).click()
   await expect(page.locator('.profiles .profile-actions')).toHaveCount(2)
   const actions = await page
@@ -176,12 +182,13 @@ try {
     .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top))
   expect(Math.abs(actions[0] - actions[1])).toBeLessThan(1)
   await page.screenshot({ path: output + '/browser-profiles-fixture.png' })
-  await nav.getByRole('button', { name: 'My list', exact: true }).click()
+  await goTo(page, 'My list')
   await page.getByRole('button', { name: 'QA Series 1', exact: true }).click()
   await expect(page.locator('.description .synopsis')).toHaveCount(1)
   await expect(page.locator('.description .synopsis')).toHaveText(
     'Repeated provider synopsis with a sufficiently long unique paragraph.',
   )
+  await detailsMenu(page)
   await expect(page.getByRole('button', { name: 'Trailer', exact: true })).toBeVisible()
   await page.route('https://www.youtube-nocookie.com/embed/**', (route) =>
     route.fulfill({
@@ -198,8 +205,8 @@ try {
   await page.locator('.trailer-dialog').getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page.locator('.trailer-dialog iframe')).toHaveCount(0)
   await expect(page.locator('.episode-card').nth(1)).toBeEnabled()
-  await expect(page.locator('.episode-synopsis')).toBeVisible()
-  await expect(page.locator('.episode-synopsis')).toHaveCSS('-webkit-line-clamp', '1')
+  await expect(page.locator('.episode-synopsis')).toBeHidden()
+  await page.locator('.episode-options').nth(1).click()
   await page.getByRole('button', { name: 'Synopsis · Next episode', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('A future episode synopsis')
   await page.screenshot({ path: output + '/episode-synopsis-portrait.png' })
@@ -210,7 +217,9 @@ try {
   await page.setViewportSize({ width: 900, height: 500 })
   await expect(page.locator('.episode-synopsis')).toBeVisible()
   await expect(page.locator('.episode-synopsis')).toHaveCSS('-webkit-line-clamp', '2')
+  await page.locator('.episode-options').nth(1).click()
   await expect(page.locator('.episode-info')).toBeVisible()
+  await page.keyboard.press('Escape')
   await expect(page.locator('.detail-copy > .description')).toHaveCount(1)
   await expect(page.locator('.detail-copy > .description')).toHaveText(
     'Repeated provider synopsis with a sufficiently long unique paragraph.',
@@ -218,7 +227,7 @@ try {
   await page.locator('.episodes').scrollIntoViewIfNeeded()
   await page.screenshot({ path: output + '/episodes-landscape.png' })
   await page.setViewportSize({ width: 390, height: 844 })
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page.getByRole('button', { name: /Downloads Offline/ }).click()
   await page.getByRole('button', { name: 'Delete unwatched downloads:', exact: true }).click()
   await page.getByRole('button', { name: 'After 1 day', exact: true }).click()
@@ -226,7 +235,7 @@ try {
     page.getByRole('button', { name: 'Delete unwatched downloads:', exact: true }),
   ).toContainText('After 1 day')
   await page.screenshot({ path: output + '/downloads-settings.png' })
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page.getByRole('button', { name: /History/ }).click()
   await expect(page.locator('.history-stats > div')).toHaveCount(4)
   await page.getByRole('button', { name: 'Group by', exact: true }).click()
@@ -235,10 +244,10 @@ try {
   await page.locator('.choice-options button').last().click()
   await expect(page.locator('.viewing-history .row .grow')).toHaveCount(13)
   await page.screenshot({ path: output + '/history.png' })
-  await nav.getByRole('button', { name: 'Explore', exact: true }).click()
+  await goTo(page, 'Explore')
   await page.getByRole('textbox').fill('')
-  await page.getByRole('button', { name: 'Type', exact: true }).click()
-  await page.getByRole('button', { name: 'Anime', exact: true }).click()
+  if (!await page.locator('.browse-tools .explorer-filters').isVisible()) await page.locator('.search-filter-toggle').click()
+  await page.locator('.type-chips').getByRole('button', { name: 'Anime', exact: true }).click()
   await page.getByRole('button', { name: 'Catalog', exact: true }).click()
   await page.getByRole('button', { name: 'By season', exact: true }).click()
   await page.getByRole('button', { name: 'Genre', exact: true }).click()
@@ -249,7 +258,7 @@ try {
   await page.getByRole('button', { name: 'Name', exact: true }).click()
   await page.locator('.explorer-sort > button').click()
   await expect(page.locator('.explorer-sort > button')).toContainText('Ascending')
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page.getByRole('button', { name: /^Addons/ }).click()
   await expect(page.locator('.addon-actions')).toHaveCount(2)
   for (const width of [320, 390, 900]) {
@@ -261,7 +270,7 @@ try {
     }
   }
   await page.screenshot({ path: output + '/addons.png' })
-  await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await page.getByRole('button', { name: /^Plugins/ }).click()
   await page
     .getByRole('article')

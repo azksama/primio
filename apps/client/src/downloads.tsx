@@ -1,3 +1,4 @@
+import { MediaImage } from './media-image'
 import { customFontOptions } from './subtitle-fonts'
 import { t } from './i18n'
 import { useEffect, useState } from 'react'
@@ -78,7 +79,7 @@ export function Downloads({
     n >= 1e9 ? (n / 1e9).toFixed(1) + ' Go' : Math.round(n / 1e6) + ' Mo'
   return (
     <section className="downloads">
-      <h2>{t('Téléchargements')}</h2>
+
       {!isTauri() ? (
         <p className="muted">
           {t('Les téléchargements hors connexion sont disponibles dans l’application Android.')}
@@ -86,10 +87,13 @@ export function Downloads({
       ) : !visible.length ? (
         <p className="muted">{t('Aucun téléchargement.')}</p>
       ) : (
-        visible.map((item) => (
+        [false, true].map(complete => visible.some(item => (item.status === 'complete') === complete) && (
+          <section key={String(complete)}>
+          <h2>{t(complete ? 'Hors connexion' : 'En cours')}</h2>
+          {visible.filter(item => (item.status === 'complete') === complete).map((item) => (
           <article className="download-card glass" key={item.id}>
             <div className="row unlined">
-              <Download />
+              {item.meta?.meta ? <MediaImage src={item.meta.meta.background || item.meta.meta.poster} /> : <Download />}
               <div className="grow">
                 <strong>{item.title}</strong>
                 <small>
@@ -150,6 +154,8 @@ export function Downloads({
               </div>
             )}
           </article>
+          ))}
+          </section>
         ))
       )}
     </section>

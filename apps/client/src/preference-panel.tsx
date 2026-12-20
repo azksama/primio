@@ -13,7 +13,7 @@ export function Preferences({
   onChange,
   section = 'player',
 }: {
-  section?: 'player' | 'options' | 'storage' | 'skip'
+  section?: 'subtitles' | 'player' | 'options' | 'storage' | 'skip'
   settings: Settings
   onChange: (s: Settings) => void
 }) {
@@ -22,7 +22,7 @@ export function Preferences({
     onChange({ ...settings, [key]: value })
   return (
     <>
-      {section === 'player' && (
+      {section === 'subtitles' && (
         <>
           <div className="subtitle-preview" role="img" aria-label={t('Aperçu des sous-titres')}>
             <small>{t('Aperçu des sous-titres')}</small>
@@ -38,55 +38,9 @@ export function Preferences({
                 paintOrder: 'stroke fill',
               }}
             >
-              {t('Votre histoire commence.')}
+              {t('La lumière vient de se rallumer.')}
             </span>
           </div>
-          <h2>{t('Lecture')}</h2>
-          {!isDesktop() && (
-            <Choice
-              label={t('Lecteur par défaut')}
-              value={settings.player}
-              options={[
-                ['internal', t('Intégré')],
-                ['external', t('Lecteur externe')],
-              ]}
-              onChange={(v) => update('player', v as Settings['player'])}
-            />
-          )}
-          <Choice
-            label={t('Langue audio')}
-            value={settings.audioLanguage}
-            options={[
-              ['original', t('Langue d’origine')],
-              ['auto', t('Piste par défaut')],
-              ...languages,
-            ]}
-            flags
-            onChange={(v) => update('audioLanguage', v)}
-          />
-          {(['movie', 'series', 'anime'] as const).map((kind) => (
-            <Choice
-              key={kind}
-              flags
-              label={t(
-                kind === 'movie'
-                  ? 'Audio · Films'
-                  : kind === 'series'
-                    ? 'Audio · Séries'
-                    : 'Audio · Animes',
-              )}
-              value={settings.audioByType?.[kind] ?? 'inherit'}
-              options={[
-                ['inherit', t('Réglage général')],
-                ['original', t('Langue d’origine')],
-                ['auto', t('Piste par défaut')],
-                ...languages,
-              ]}
-              onChange={(value) =>
-                update('audioByType', { ...settings.audioByType, [kind]: value })
-              }
-            />
-          ))}
           <Toggle
             label={t('Afficher les sous-titres')}
             checked={settings.subtitles}
@@ -155,6 +109,57 @@ export function Preferences({
             checked={settings.subtitleBackground}
             onChange={(v) => update('subtitleBackground', v)}
           />
+
+        </>
+      )}
+      {section === 'player' && (
+        <>
+          <h2>{t('Lecture')}</h2>
+          {!isDesktop() && (
+            <Choice
+              label={t('Lecteur par défaut')}
+              value={settings.player}
+              options={[
+                ['internal', t('Intégré')],
+                ['external', t('Lecteur externe')],
+              ]}
+              onChange={(v) => update('player', v as Settings['player'])}
+            />
+          )}
+          <Choice
+            label={t('Langue audio')}
+            value={settings.audioLanguage}
+            options={[
+              ['original', t('Langue d’origine')],
+              ['auto', t('Piste par défaut')],
+              ...languages,
+            ]}
+            flags
+            onChange={(v) => update('audioLanguage', v)}
+          />
+          {(['movie', 'series', 'anime'] as const).map((kind) => (
+            <Choice
+              key={kind}
+              flags
+              label={t(
+                kind === 'movie'
+                  ? 'Audio · Films'
+                  : kind === 'series'
+                    ? 'Audio · Séries'
+                    : 'Audio · Animes',
+              )}
+              value={settings.audioByType?.[kind] ?? 'inherit'}
+              options={[
+                ['inherit', t('Réglage général')],
+                ['original', t('Langue d’origine')],
+                ['auto', t('Piste par défaut')],
+                ...languages,
+              ]}
+              onChange={(value) =>
+                update('audioByType', { ...settings.audioByType, [kind]: value })
+              }
+            />
+          ))}
           {(['seekBackward', 'seekForward'] as const).map((key) => (
             <label className="range-field" key={key}>
               <span>

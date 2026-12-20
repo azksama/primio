@@ -1,3 +1,5 @@
+import { EllipsisVertical, CircleCheck } from 'lucide-react'
+import { durationLabel } from './preferences'
 import { LanguageFlag } from './language-flag'
 import { cleanDescription } from './content'
 import { DialogShell } from './dialog-shell'
@@ -174,28 +176,33 @@ export function Toggle({
   )
 }
 export function Episodes({
-  meta,
+  meta, currentId,
   spoilers,
   progress,
   onToggleWatched,
   onPlay,
 }: {
   meta: Meta
+  currentId?: string
   spoilers: boolean
   progress: Progress[]
   onToggleWatched: (id: string) => void
   onPlay: (id: string) => void
 }) {
+  const [actions, setActions] = useState<string>()
   const [revealed, setRevealed] = useState<string[]>([])
   const [synopsis, setSynopsis] = useState<{ title: string; text: string } | null>(null)
   const available = seasons(meta),
-    [season, setSeason] = useState(available.find((s) => s > 0) ?? available[0])
+    [season, setSeason] = useState(meta.videos?.find(v => v.id === currentId)?.season ?? available.find((s) => s > 0) ?? available[0])
   const active = available.includes(season) ? season : available[0]
+  const entries = (meta.videos ?? []).filter(v => (v.season ?? 1) === active)
+    .sort((a, b) => (a.episode ?? 0) - (b.episode ?? 0))
   return (
     <section className="episodes">
+      <div className="episodes-heading">
       <h2>{t('Épisodes')}</h2>
-      {available.length > 1 && (
-        <Choice
+      {available.length > 0 && (
+        <Choice floating
           label={t('Saison')}
           value={String(active)}
           options={available.map((s) => [
@@ -205,13 +212,13 @@ export function Episodes({
           onChange={(value) => setSeason(Number(value))}
         />
       )}
+      <small>{t('{n} sur {total} terminés', { n: entries.filter(v => isWatched(findProgress(progress, meta.type, v.id))).length, total: entries.length })}</small>
+      </div>
       <ProgressiveList
         key={meta.id + ':' + active}
         className="episode-list"
         batchSize={12}
-        items={(meta.videos ?? [])
-          .filter((v) => (v.season ?? 1) === active)
-          .sort((a, b) => (a.episode ?? 0) - (b.episode ?? 0))}
+        items={entries}
         renderItem={(v) => {
           const date = v.released ? new Date(v.released) : null,
             validDate = date && !Number.isNaN(date.getTime()),
@@ -223,7 +230,7 @@ export function Episodes({
             ? v.title || v.name || t('Épisode')
             : t('Épisode {n}', { n: v.episode ?? 0 })
           return (
-            <div className="episode-entry" key={v.id}>
+            <div className="episode-entry" key={v.id} data-current={v.id === currentId && !watched} data-watched={watched}>
               <button className="episode-card" onClick={() => onPlay(v.id)}>
                 <div className="episode-image">
                   <MediaImage src={visible ? v.thumbnail : undefined} fallback={meta.background ?? meta.poster} />
@@ -244,6 +251,7 @@ export function Episodes({
                     </p>
                   )}
                   <small>
+                    {watched && <><CircleCheck />{t('Vu')} · </>}
                     {[
                       v.runtime ||
                         (v.duration
@@ -259,16 +267,19 @@ export function Episodes({
                       .filter(Boolean)
                       .join(' · ')}
                   </small>
-                  {history && (
+                  {history && !watched && (
                     <small className="episode-status">
-                      {watched
-                        ? t('Vu')
+                      {history.duration > history.position
+                        ? t('{time} restantes', { time: durationLabel(history.duration - history.position) })
                         : t('{n} min regardées', { n: Math.floor(history.position / 60) })}
                     </small>
                   )}
                 </div>
               </button>
-              <div className="episode-actions">
+              <button className="icon episode-options" aria-label={t('Options') + ' · ' + title} onClick={() => setActions(v.id)}><EllipsisVertical /></button>
+              {actions === v.id && <DialogShell title={title} onClose={() => setActions(undefined)}>
+              <div className="dialog-head"><h2>{title}</h2><button className="icon" aria-label={t('Fermer')} onClick={() => setActions(undefined)}><X /></button></div>
+              <div className="episode-actions" onClick={() => setActions(undefined)}>
                 {!spoilers && !watched && (
                   <button
                     className="icon glass"
@@ -279,7 +290,7 @@ export function Episodes({
                       )
                     }
                   >
-                    <Info size={18} />
+                    <Info size={18} />{t(visible ? 'Masquer les spoilers' : 'Dévoiler cet épisode')}
                   </button>
                 )}
                 <button
@@ -288,7 +299,7 @@ export function Episodes({
                   aria-pressed={watched}
                   onClick={() => onToggleWatched(v.id)}
                 >
-                  <Check size={18} />
+                  <Check size={18} />{t(watched ? 'Marquer non vu' : 'Marquer comme vu')}
                 </button>
                 {visible && (v.overview || v.description) && (
                   <button
@@ -301,10 +312,11 @@ export function Episodes({
                       })
                     }
                   >
-                    <Info size={18} />
+                    <Info size={18} />{t('Synopsis')}
                   </button>
                 )}
               </div>
+              </DialogShell>}
             </div>
           )
         }}

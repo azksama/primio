@@ -2616,37 +2616,6 @@ main {
 }
 /* Width in CSS pixels follows Android's density and split-screen window bounds. */
 @media (min-width: 600px) and (pointer: coarse) {
-  html:not(.desktop) .app {
-    max-width: none;
-    margin-left: 92px;
-    padding-bottom: 24px;
-  }
-  html:not(.desktop) .bottom-nav {
-    left: 12px;
-    right: auto;
-    top: 50%;
-    bottom: auto;
-    transform: translateY(-50%);
-    width: 72px;
-    height: auto;
-    flex-direction: column;
-    border-radius: 28px;
-    padding: 8px;
-    gap: 12px;
-  }
-  html:not(.desktop) .bottom-nav button {
-    width: 56px;
-    min-width: 0;
-    padding: 10px 0;
-    border-radius: 14px;
-  }
-  html:not(.desktop) .bottom-nav button:hover,
-  html:not(.desktop) .bottom-nav button:focus-visible {
-    background: #ffffff12;
-  }
-  html:not(.desktop) .bottom-nav span {
-    font-size: 9px;
-  }
   .page-content,
   .home-content {
     padding-inline: 28px;
@@ -3157,13 +3126,6 @@ dialog.trailer-dialog {
 .plugin-order-label { font-size:13px; color:var(--accent-ui,var(--accent)); }
 .plugins-empty { margin-top:24px; color:var(--muted); }
 .plugins-empty .secondary { width:auto; }
-:root[data-theme='primio.oled'] .primary { border-color:rgb(var(--accent-rgb) / .5); background:linear-gradient(180deg,rgb(var(--accent-rgb) / .18),rgb(var(--accent-rgb) / .05)); }
-:root[data-theme='primio.oled'] :is(.icon.glass,.choice > .row,.chips button,.collection-switch,.search-box) { border-color:rgb(var(--accent-rgb) / .32); }
-:root[data-theme='primio.oled'] :is(.primary,.secondary,.icon,.bottom-nav,.page-head,.search-box,.row) > svg { color:var(--accent-ui); }
-:root[data-theme='primio.oled'] .bottom-nav button.active { background:rgb(var(--accent-rgb) / .14); color:var(--accent-ui); }
-:root[data-theme='primio.oled'] .bottom-nav button.active svg { color:var(--accent-ui); }
-:root[data-theme='primio.oled'] .choice-options .selected { background:rgb(var(--accent-rgb) / .14); }
-:root[data-theme='primio.oled'] .range-field input { background:rgb(var(--accent-rgb) / .25); }
 @media (max-width:600px) {
   .installed-plugin > .store-actions { padding-left:0; gap:8px; }
   .plugin-config-dialog .dialog-head { padding:16px 18px 12px; }

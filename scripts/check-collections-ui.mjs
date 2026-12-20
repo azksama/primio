@@ -1,3 +1,4 @@
+import { goTo } from './fixtures/navigation.mjs'
 import { createRequire } from 'node:module'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { prepareDiscoveryFixtures } from './fixtures/discovery.mjs'
@@ -114,9 +115,10 @@ try {
     ).toBe(true)
     await page.locator('.continue-grid').scrollIntoViewIfNeeded()
     await capture('home')
-    await nav.getByRole('button', { name: 'Explore', exact: true }).click()
+    await goTo(page, 'Explore')
     await expect(page.locator('main:visible .poster-grid .poster').first()).toBeVisible()
     const poster = page.locator('main:visible .poster-grid .poster').first()
+    if (!await page.locator('.explorer-sort').isVisible()) await page.locator('.search-filter-toggle').click()
     const before = await poster.boundingBox()
     await page.getByRole('button', { name: 'Sort by', exact: true }).click()
     const after = await poster.boundingBox()
@@ -128,7 +130,7 @@ try {
     ).toBe('absolute')
     await capture('explorer-sort')
     await page.keyboard.press('Escape')
-    await nav.getByRole('button', { name: 'My list', exact: true }).click()
+    await goTo(page, 'My list')
     expect(await page.locator('.library-title').evaluate((n) => getComputedStyle(n).alignItems)).toBe('center')
     const count = await page.locator('.library-title-count').boundingBox()
     const heading = await page.locator('.library-title').boundingBox()
@@ -203,7 +205,7 @@ try {
       const previous = await page.locator('.recommendation-item .poster strong').allTextContents()
       await page.getByRole('button', { name:'Remove from my list', exact:true }).click()
       await page.evaluate(() => window.dispatchEvent(new Event('primio:back')))
-      await nav.getByRole('button', { name:'Home', exact:true }).click()
+      await goTo(page, 'Home')
       await expect(page.locator('.shelf .poster-rail[aria-busy=true]').first()).toBeAttached()
       expect(await page.locator('.recommendation-item .poster strong').allTextContents()).toEqual(previous)
       await page.locator('.recommendation-hint').first().scrollIntoViewIfNeeded()
@@ -211,7 +213,7 @@ try {
       await expect(page.locator('.shelf .poster-rail[aria-busy=true]')).toHaveCount(0, { timeout:10000 })
       await page.evaluate(() => window.__qaDelay(false))
     }
-    await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+    await goTo(page, 'Settings')
     await page.getByRole('button', { name: /^Options / }).click()
     const fontChoice = page.getByRole('button', { name: 'Interface font', exact: true })
     await fontChoice.click()
@@ -240,14 +242,14 @@ try {
     await expect
       .poll(() => page.evaluate(() => getComputedStyle(document.body).fontFamily))
       .toContain('primio-')
-    await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+    await goTo(page, 'Settings')
     await page.getByRole('button', { name: /^Options / }).click()
     await page.getByRole('button', { name: 'Delete imported font', exact: true }).click()
     await expect
       .poll(() => page.evaluate(() => getComputedStyle(document.body).fontFamily))
       .toContain('Manrope')
     await page.evaluate(() => window.dispatchEvent(new Event('primio:back')))
-    await page.getByRole('button', { name: /^Player / }).click()
+    await page.getByRole('button', { name: /^Subtitles / }).click()
     await page.getByRole('button', { name: 'Font', exact: true }).click()
     await expect(page.locator('.choice-options button')).toHaveCount(5)
     await page.getByRole('button', { name: 'JetBrains Mono', exact: true }).click()

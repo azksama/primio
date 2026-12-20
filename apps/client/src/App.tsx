@@ -1,6 +1,8 @@
 import { useProfilePin, PinSettings } from './profile-pin'
 import { applyTheme, resolveTheme } from './themes'
 import { useSwipeNavigation } from './swipe-navigation'
+import { Brand, Navigation, Remaining, episodeCode, seasonLabel } from './cinema'
+import { Captions, ChevronLeft as Previous, ChevronRight as Next, Info as DetailsIcon, Ellipsis } from 'lucide-react'
 import { useFeatured, useFeaturedSwipe } from './featured'
 import { genreLabel } from './genres'
 import {
@@ -173,6 +175,7 @@ type Tab =
   | 'anime'
   | 'account'
   | 'player'
+  | 'subtitles'
   | 'options'
   | 'history'
   | 'downloads'
@@ -247,6 +250,7 @@ export default function App() {
   const navigationHistory = useRef<Tab[]>([])
   const backAction = useRef<() => void>(() => {})
   const recoverSource = useRef<() => void>(() => {})
+  const [libraryTools, setLibraryTools] = useState(false)
   const [advancedSearchOpen, setAdvancedSearchOpen] = useState(false)
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -256,8 +260,12 @@ export default function App() {
   const animeFilter = tab === 'anime' || kind === 'anime'
   const addonHealth = useAddonHealth(state.addons, ready && tab === 'addons')
   const [detailLoading, setDetailLoading] = useState(false)
+  const [detailActions, setDetailActions] = useState(false)
   const [selected, setSelected] = useState<Meta | null>(null),
     [sourceTarget, setSourceTarget] = useState<{ meta: Meta; id: string } | null>(null)
+  const sourceEpisode = sourceTarget?.meta.videos?.find(v => v.id === sourceTarget.id)
+  const sourceProgress = sourceTarget && findProgress(state.progress, sourceTarget.meta.type, sourceTarget.id)
+  const resumeAt = sourceProgress && !isWatched(sourceProgress) && state.settings.rememberPosition ? Math.floor(sourceProgress.position) : 0
   const [sourceList, setSourceList] = useState<Stream[]>([]),
     [sourceLoading, setSourceLoading] = useState(false),
     [sourceGroups, setSourceGroups] = useState<StreamResults['groups']>([]),
@@ -683,10 +691,11 @@ export default function App() {
   function navigate(next: Tab, remember = true) {
     savePageScroll()
     if (remember && next !== tab) navigationHistory.current = [...navigationHistory.current, tab].slice(-50)
-    const order: Tab[] = ['home', 'explore', 'library', 'settings']
+    const order: Tab[] = ['home', 'explore', 'library', 'calendar']
     setSlideDirection(order.indexOf(next) >= order.indexOf(tab) ? 'left' : 'right')
     ++detailSequence.current
     setDetailLoading(false)
+    setDetailActions(false)
     setTab(next)
     if (next === 'plugins') setPluginView('installed')
     setSelected(null)
@@ -704,7 +713,7 @@ export default function App() {
     window.addEventListener('primio:back', back)
     return () => window.removeEventListener('primio:back', back)
   }, [])
-  const navigationTabs: Tab[] = ['home', 'explore', 'library', 'settings']
+  const navigationTabs: Tab[] = ['home', 'explore', 'library', 'calendar']
   const isSubpage = !!selected || !!pluginPage || !navigationTabs.includes(tab)
   useSwipeNavigation(
     pageRef,
@@ -1336,15 +1345,23 @@ export default function App() {
       fail(e)
     } finally { setLoggingOut(false) }
   }
+  const latest = state.settings.showContinue ? continuing[0] : undefined
+  const resumeMeta = latest && (latest.meta ?? [...catalogue, ...state.library].find(m => m.id === latest.id && m.type === latest.type) ?? latest)
   const featured = useFeatured(
     catalogAddons,
     catalogue,
     state.library,
     tab === 'home' && !selected && !playback,
     state.settings.dismissedRecommendations,
+    resumeMeta,
   )
+  const resume = featured.current?.category === 'continue' ? latest : undefined
   const hero = featured.current?.meta,
     saved = (m: Meta) => state.library.some((x) => x.id === m.id && x.type === m.type)
+  const heroEpisode = hero?.videos?.find(v => v.id === resume?.videoId)
+  const detailsId = useMemo(() => selected && watchVideoId(selected, state.progress), [selected, state.progress])
+  const detailsProgress = selected && detailsId ? findProgress(state.progress, selected.type, detailsId) : undefined
+  const currentEpisode = selected?.videos?.find(v => v.id === detailsId)
   const poster = (m: Meta) => (
     <button
       key={m.type + ':' + m.id}
@@ -1396,7 +1413,7 @@ export default function App() {
     state.library, libraryMetas, state.progress, state.settings, activeCollection?.items)
   const heading = (
     title: string,
-    back = !['home', 'explore', 'library', 'settings'].includes(tab),
+    back = !['home', 'explore', 'library', 'calendar'].includes(tab),
     library = false,
   ) => (
     <header className="page-head">
@@ -1425,16 +1442,9 @@ export default function App() {
       )}
     </header>
   )
-  const navigationTab =
-    tab === 'notifications' || tab === 'continue'
-      ? 'home'
-      : tab === 'calendar' || tab === 'history'
-        ? 'library'
-        : tab === 'anime'
-          ? 'explore'
-          : ['home', 'explore', 'library'].includes(tab)
-            ? tab
-            : 'settings'
+  const navigationTab = tab === 'history' ? 'library' : tab === 'anime' ? 'explore'
+    : ['notifications', 'continue'].includes(tab) ? 'home' : tab
+  const page = selected ? 'detail' : pluginPage ? 'plugin' : tab
   const visitedPages = useRef(new Set<string>())
   const pageScroll = useRef(new Map<string, number>())
   const screenKey =
@@ -1457,8 +1467,12 @@ export default function App() {
     restore()
     const frame = requestAnimationFrame(restore)
     const target = scroller ?? window
-    const remember = () =>
-      pageScroll.current.set(screenKey, scroller ? scroller.scrollTop : window.scrollY)
+    const remember = () => {
+      const y = scroller ? scroller.scrollTop : window.scrollY
+      document.documentElement.classList.toggle('scrolled', y > 32)
+      pageScroll.current.set(screenKey, y)
+    }
+    remember()
     target.addEventListener('scroll', remember, { passive: true })
     return () => {
       cancelAnimationFrame(frame)
@@ -1493,72 +1507,43 @@ export default function App() {
         data-category={featured.current?.category}
         {...featuredSwipe}
       >
-        <MediaImage src={hero?.background ?? hero?.poster ?? '/art/hero.png'} eager />
-        <header className="hero-head">
-          <span className="wordmark">PRIMIO</span>
-          <div>
-            <button
-              className="icon glass"
-              aria-label={t('Rechercher')}
-              onClick={() => navigate('explore')}
-            >
-              <Search />
-            </button>
-            <button
-              className="icon glass"
-              aria-label={t('Notifications')}
-              onClick={() => navigate('notifications')}
-            >
-              <Bell />
-            </button>
-          </div>
-        </header>
+        <MediaImage src={hero?.background ?? (hideSpoilers ? undefined : resume?.episodeThumbnail) ?? hero?.poster ?? '/brand/orbit.webp'} fallback={hero?.poster} eager />
         <div className="hero-copy">
-          <span className="eyebrow">
-            {t('À LA UNE')}
-            {featured.current &&
-              ' · ' +
-                t(
-                  featured.current.category === 'movie'
-                    ? 'Film'
-                    : featured.current.category === 'series'
-                      ? 'Série'
-                      : 'Anime',
-                )}
-          </span>
-          <h1 className="serif">{hero?.name ?? t('Votre cinéma, autrement.')}</h1>
-          <p>
-            {hero
-              ? [hero.releaseInfo, ...(hero.genres ?? []).slice(0, 1).map(genreLabel)].filter(Boolean).join(' · ')
-              : t('Tous vos univers, au même endroit.')}
-          </p>
+          {hero && <span className="eyebrow">
+            {[isAnime(hero) ? t('Anime') : hero.type === 'movie' ? t('Film') : t('Série'),
+              hero.genres?.[0] && genreLabel(hero.genres[0]), hero.releaseInfo, seasonLabel(hero)].filter(Boolean).join('   •   ')}
+          </span>}
+          <h1 className="serif" data-length={(hero?.name.length ?? 20) > 24 ? 'long' : (hero?.name.length ?? 20) > 11 ? 'medium' : 'short'}>
+            {hero?.name ?? t('Votre cinéma, autrement.')}
+          </h1>
+          {resume && episodeCode(resume) && <div className="headline-episode">
+            <span className="wide-episode">{t('Saison {n}', { n: resume.season ?? 1 })}, {t('Épisode {n}', { n: resume.episode! }).toLocaleLowerCase()}</span>
+            <span className="short-episode">{episodeCode(resume)}</span>
+            {!hideSpoilers && heroEpisode?.title && <><i />{heroEpisode.title}</>}
+          </div>}
+          <p>{(!hideSpoilers && heroEpisode?.overview) || hero?.description || (!hero && t('Tous vos univers, au même endroit.'))}</p>
           <div className="hero-actions">
-            <button
-              className="primary"
-              disabled={busy && !hero}
-              onClick={() => (hero ? details(hero) : navigate('addons'))}
-            >
-              <Play />
-              {hero ? t('Découvrir') : t('Explorer les addons')}
+            <button className="primary" disabled={busy && !hero}
+              onClick={() => hero ? chooseSources(hero, resume?.videoId) : navigate('addons')}>
+              <Play />{!hero ? t('Explorer les addons') : resume?.position ? t('Reprendre') : t('Regarder')}
             </button>
-            {hero && (
-              <button
-                className="icon glass large"
-                aria-label={saved(hero) ? t('Retirer de ma liste') : t('Ajouter à ma liste')}
-                onClick={() => bookmark(hero)}
-              >
+            {hero && <>
+              <button className="secondary hero-details" onClick={() => details(hero)}><DetailsIcon />{t('Détails')}</button>
+              <Remaining item={resume} />
+              <button className="icon hero-bookmark" aria-label={saved(hero) ? t('Retirer de ma liste') : t('Ajouter à ma liste')} onClick={() => bookmark(hero)}>
                 <Bookmark fill={saved(hero) ? 'currentColor' : 'none'} />
               </button>
-            )}
+            </>}
           </div>
         </div>
         {featured.items.length > 1 && (
           <div className="hero-pagination" aria-label={t('Recommandations')}>
+            <button className="hero-step" aria-label={t('Précédent')} onClick={() => featured.setIndex(featured.index - 1)}><Previous /></button>
             {featured.items.map((item, index) => (
               <button
-                key={item.category}
+                key={item.category} className="hero-dot"
                 aria-label={t(
-                  item.category === 'movie'
+                  item.category === 'continue' ? 'Reprendre' : item.category === 'movie'
                     ? 'Film'
                     : item.category === 'series'
                       ? 'Série'
@@ -1567,9 +1552,10 @@ export default function App() {
                 aria-pressed={item === featured.current}
                 onClick={() => featured.setIndex(index)}
               >
-                <span />
+                <span /><MediaImage src={item.meta.background ?? item.meta.poster} />
               </button>
             ))}
+            <button className="hero-step" aria-label={t('Suivant')} onClick={() => featured.setIndex(featured.index + 1)}><Next /></button>
             <button
               className="featured-pause"
               aria-label={t(
@@ -1590,16 +1576,17 @@ export default function App() {
         continuing.length > 0 && (
           <section className="shelf">
             <div className="section-head">
-              <h2>{t('Reprendre')}</h2>
+              <h2>{t('Continuer à regarder')}</h2>
               <button onClick={() => navigate('continue')}>{t('Tout voir')}</button>
             </div>
             <div className="continue-grid">
               {continuing
+                .filter(p => !latest || continuing.length === 1 || p !== latest)
                 .slice(0, 10)
                 .map((p) => (
                   <ContinueCard
                     key={p.type + p.videoId}
-                    item={p}
+                    item={p} onDetails={() => details(p.meta ?? p)}
                     addons={catalogAddons}
                     hideSpoilers={hideSpoilers}
                     onPlay={() => chooseSources(p.meta ?? p, p.videoId)}
@@ -1620,7 +1607,7 @@ export default function App() {
             ))}
           </div>
         ) : catalogue.length ? (
-          <div className="poster-rail">{catalogue.slice(1, 13).map(poster)}</div>
+          <div className="poster-rail">{catalogue.filter(m => !hero || collectionKey(m) !== collectionKey(hero)).slice(0, 12).map(poster)}</div>
         ) : (
           <Empty
             title={t('Votre cinéma commence ici')}
@@ -1728,24 +1715,13 @@ export default function App() {
         </button>
         </div>
         <AdvancedFilters open={advancedSearchOpen} value={discoveryFilters} onChange={setDiscoveryFilters} />
-        <div className="explorer-filters">
-          <Choice
-            separateLabel
-            label={t('Type')}
-            value={animeFilter ? 'anime' : kind}
-            options={[
-              ['all', t('Tous')],
-              ['movie', t('Films')],
-              ['anime', t('Animes')],
-              ['series', t('Séries')],
-            ]}
-            onChange={(v) => {
-              setKind(v)
-              setTab('explore')
-              setCatalogChoice('all')
-              setGenre('')
-            }}
-          />
+        <div className="browse-tools">
+          <div className="chips type-chips" role="group" aria-label={t('Type')}>
+            {[['all', t('Tous')], ['movie', t('Films')], ['series', t('Séries')], ['anime', t('Animes')]].map(([id, label]) =>
+              <button key={id} className={(animeFilter ? 'anime' : kind) === id ? 'selected' : ''} aria-pressed={(animeFilter ? 'anime' : kind) === id}
+                onClick={() => { setKind(id); setTab('explore'); setCatalogChoice('all'); setGenre('') }}>{label}</button>)}
+          </div>
+          <div className="explorer-filters">
           <Choice
             separateLabel
             label={t('Catalogue')}
@@ -1853,6 +1829,7 @@ export default function App() {
             <span>{t(sort.direction === 'asc' ? 'Croissant' : 'Décroissant')}</span>
           </button>
         </div>
+        </div>
         {catalogChoice === 'seasonal' && animeFilter ? (
           <SeasonalAnime
             key={genre + searchQuery}
@@ -1920,10 +1897,11 @@ export default function App() {
   return (
     <div
       className={
-        'app posters-' +
+        'app cinema posters-' +
         (pluginLayout.density ?? state.settings.posterSize) +
         ((pluginLayout.labels ?? state.settings.showPosterLabels) ? '' : ' hide-poster-labels')
       }
+      data-library-mode={pluginLayout.columns || state.settings.contentColumns !== 3 || !state.settings.showPosterLabels || state.settings.posterSize === 'compact' ? 'grid' : 'rows'}
       style={
         {
           '--content-columns': pluginLayout.columns ?? state.settings.contentColumns,
@@ -1932,8 +1910,7 @@ export default function App() {
     >
       {!ready && (
         <div className="boot-screen" role="status">
-          <img src="/brand/primio.png" alt="Primio" />
-          <span className="wordmark">PRIMIO</span>
+          <Brand />
           {restoreError ? <>
             <p role="alert">{t('Impossible de restaurer les données locales.')}</p>
             <button className="secondary" onClick={() => setRestoreAttempt(attempt => attempt + 1)}>{t('Réessayer')}</button>
@@ -1954,6 +1931,7 @@ export default function App() {
         </div>
       )}
       <div
+        data-page={page}
         ref={pageRef}
         onClickCapture={event => {
           posterOrigin.current = (event.target as Element).closest('.poster')?.getBoundingClientRect() ?? null
@@ -1967,49 +1945,23 @@ export default function App() {
           <main className="detail">
             <div className="detail-art">
               <MediaImage key={screenKey} src={selected.background ?? selected.poster} fallback={selected.poster} eager retain />
-              <ContentLogo src={selected.logo} title={selected.name} />
               <div className="detail-toolbar">
                 <button className="icon glass" aria-label={t('Retour')} onClick={goBack}>
-                  <ArrowLeft />
+                  <ArrowLeft /><span>{t('Retour')}</span>
                 </button>
-                <div className="detail-actions">
-                  {trailerUrl(selected) && (
-                    <button
-                      className="icon glass"
-                      aria-label={t('Bande-annonce')}
-                      onClick={() => setTrailer({ url: trailerUrl(selected), name: selected.name })}
-                    >
-                      <Clapperboard />
-                    </button>
-                  )}
-                  <button
-                    className="icon glass"
-                    aria-label={
-                      saved(selected) ? t('Retirer de ma liste') : t('Ajouter à ma liste')
-                    }
-                    aria-pressed={saved(selected)}
-                    onClick={() => bookmark(selected)}
-                  >
-                    <Bookmark fill={saved(selected) ? 'currentColor' : 'none'} />
-                  </button>
-                </div>
+                <button className="icon glass mobile-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
               </div>
             </div>
             <section className="detail-copy">
-              <span className="eyebrow">
-                {isAnime(selected) ? 'ANIME' : selected.type === 'series' ? t('SÉRIE') : 'FILM'}{' '}
-                {selected.imdbRating && (
-                  <span className="imdb-rating">IMDb · ★ {selected.imdbRating}/10</span>
-                )}
-              </span>
+              <MediaImage className="detail-poster" src={selected.poster ?? selected.background} eager poster />
               <CopyTitle
                 title={selected.name}
                 onCopied={() => notify(t('Titre copié'))}
                 onError={fail}
               />
-              <p className="muted">
-                {[selected.releaseInfo, selected.runtime].filter(Boolean).join(' · ')}
-              </p>
+
+              <div className="detail-line">
+                {[selected.releaseInfo, seasonLabel(selected), selected.runtime].filter(Boolean).join(' · ')}
               {!!selected.genres?.length && (
                 <div className="chips detail-genres">
                   {selected.genres.map((g) => (
@@ -2028,33 +1980,9 @@ export default function App() {
                   ))}
                 </div>
               )}
-              <button
-                className="primary"
-                onClick={() => chooseSources(selected)}
-              >
-                <Play />{' '}
-                {state.progress.some(
-                  (p) =>
-                    p.id === selected.id &&
-                    p.type === selected.type &&
-                    !isWatched(p) &&
-                    p.position > 0,
-                )
-                  ? t('Reprendre')
-                  : t('Regarder')}
-              </button>
-              {!selected.videos?.length && (
-                <button
-                  className="watched-toggle secondary"
-                  aria-pressed={isWatched(findProgress(state.progress, selected.type, selected.id))}
-                  onClick={() => toggleWatched(selected, selected.id)}
-                >
-                  <Check size={18} />
-                  {isWatched(findProgress(state.progress, selected.type, selected.id))
-                    ? t('Vu · Marquer non vu')
-                    : t('Marquer comme vu')}
-                </button>
-              )}
+
+                {selected.imdbRating && <span className="imdb-rating">IMDb · ★ {selected.imdbRating}/10</span>}
+              </div>
               {detailLoading ? (
                 <div
                   className="detail-skeleton"
@@ -2070,22 +1998,19 @@ export default function App() {
                   <Description key={'description:' + selected.id} text={selected.description} />
                 )
               )}
-              {selected.cast?.length || selected.director?.length ? (
-                <dl className="content-credits">
-                  {!!selected.director?.length && (
-                    <div>
-                      <dt>{t('Réalisation')}</dt>
-                      <dd>{selected.director.join(', ')}</dd>
-                    </div>
-                  )}
-                  {!!selected.cast?.length && (
-                    <div>
-                      <dt>{t('Distribution')}</dt>
-                      <dd>{selected.cast.join(', ')}</dd>
-                    </div>
-                  )}
-                </dl>
-              ) : null}
+
+              <Remaining item={detailsProgress} />
+              <button className="primary detail-play" onClick={() => chooseSources(selected)}>
+                <Play />{detailsProgress?.position && !isWatched(detailsProgress) ? t('Reprendre') : t('Regarder')}
+                {episodeCode(currentEpisode) && ' · ' + episodeCode(currentEpisode)}
+              </button>
+              <button className="secondary detail-save" aria-label={saved(selected) ? t('Retirer de ma liste') : t('Ajouter à ma liste')}
+                aria-pressed={saved(selected)} onClick={() => bookmark(selected)}>
+                {saved(selected) ? <Check /> : <Plus />}{t(saved(selected) ? 'Dans ma liste' : 'Ma liste')}
+              </button>
+              <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
+              <button className="icon detail-download" aria-label={t('Télécharger')} onClick={() => chooseSources(selected, undefined, undefined, true)}><Download /></button>
+            </section>
               {!detailLoading &&
                 selected.metadataStatus &&
                 selected.metadataStatus !== 'loaded' && (
@@ -2102,6 +2027,29 @@ export default function App() {
                     </button>
                   </div>
                 )}
+
+            {detailActions && <Dialog title={selected.name} onClose={() => setDetailActions(false)}>
+              <ContentLogo src={selected.logo} title={selected.name} />
+              {trailerUrl(selected) && <button className="row" onClick={() => {
+                setDetailActions(false)
+                setTrailer({ url: trailerUrl(selected), name: selected.name })
+              }}><Clapperboard />{t('Bande-annonce')}</button>}
+              <button className="row" onClick={() => {
+                setDetailActions(false)
+                void chooseSources(selected, undefined, undefined, true)
+              }}><Download />{t('Choisir une source')}</button>
+              {!selected.videos?.length && (
+                <button
+                  className="watched-toggle secondary"
+                  aria-pressed={isWatched(findProgress(state.progress, selected.type, selected.id))}
+                  onClick={() => toggleWatched(selected, selected.id)}
+                >
+                  <Check size={18} />
+                  {isWatched(findProgress(state.progress, selected.type, selected.id))
+                    ? t('Vu · Marquer non vu')
+                    : t('Marquer comme vu')}
+                </button>
+              )}
               <StatusChoice
                 meta={selected}
                 progress={state.progress}
@@ -2131,16 +2079,48 @@ export default function App() {
                   }))
                 }
               />
+
+            </Dialog>}
+            <section className="detail-body">
               {selected.videos?.length ? (
                 <Episodes
                   key={'episodes:' + selected.id}
                   meta={selected}
+                  currentId={detailsId ?? undefined}
                   spoilers={!hideSpoilers}
                   progress={state.progress}
                   onToggleWatched={(id) => toggleWatched(selected, id)}
                   onPlay={(id) => chooseSources(selected, id)}
                 />
               ) : null}
+              <aside className="detail-about">
+                {!!(selected.director?.length || selected.cast?.length || selected.country || selected.originalLanguage) && <h2>{t('À propos')}</h2>}
+              {selected.cast?.length || selected.director?.length || selected.country || selected.originalLanguage ? (
+                <dl className="content-credits">
+                  {!!selected.director?.length && (
+                    <div>
+                      <dt>{t('Réalisation')}</dt>
+                      <dd>{selected.director.join(', ')}</dd>
+                    </div>
+                  )}
+                  {selected.country && <div><dt>{t('Pays')}</dt><dd>{Array.isArray(selected.country) ? selected.country.join(', ') : selected.country}</dd></div>}
+                  {selected.originalLanguage && <div><dt>{t('Langue')}</dt><dd>{selected.originalLanguage}</dd></div>}
+                  {!!selected.cast?.length && (
+                    <div>
+                      <dt>{t('Distribution')}</dt>
+                      <dd>{selected.cast.join(', ')}</dd>
+                    </div>
+                  )}
+                </dl>
+              ) : null}
+
+                {catalogue.some(m => collectionKey(m) !== collectionKey(selected) && m.genres?.some(g => selected.genres?.includes(g))) &&
+                  <><h3>{t('Dans le même genre')}</h3>
+                    <div className="related-titles">
+                      {catalogue.filter(m => collectionKey(m) !== collectionKey(selected) && m.genres?.some(g => selected.genres?.includes(g))).slice(0, 2).map(poster)}
+                    </div>
+                  </>}
+              </aside>
             </section>
           </main>
         ) : pluginPage ? (
@@ -2173,7 +2153,7 @@ export default function App() {
               {continuing.length ? (
                 <div className="continue-grid continue-all">
                   {continuing.map(p => (
-                    <ContinueCard key={p.type + ':' + p.videoId} item={p} addons={catalogAddons}
+                    <ContinueCard key={p.type + ':' + p.videoId} item={p} onDetails={() => details(p.meta ?? p)} addons={catalogAddons}
                       hideSpoilers={hideSpoilers} onPlay={() => chooseSources(p.meta ?? p, p.videoId)} />
                   ))}
                 </div>
@@ -2292,6 +2272,10 @@ export default function App() {
                 }}
               />
               {activeCollection?.rules && collectionMetadata.loading && <p className="muted" role="status">{t('Analyse des métadonnées…')}</p>}
+              <div className="section-head library-subhead"><h2>{t('Mes titres')}</h2>
+                <button className="icon" aria-label={t('Filtres')} aria-expanded={libraryTools} onClick={() => setLibraryTools(open => !open)}><SlidersHorizontal /></button>
+              </div>
+              <div className="library-tools" data-expanded={libraryTools}>
               <div className="library-filters explorer-filters">
                 <Choice
                   separateLabel
@@ -2383,6 +2367,7 @@ export default function App() {
                   setState((s) => ({ ...s, settings: { ...s.settings, hideWatched } }))
                 }
               />
+              </div>
               {visibleLibrary.length ? (
                 <ProgressiveList
                   key={state.activeProfileId + libraryFilter + collectionId}
@@ -2408,6 +2393,7 @@ export default function App() {
                         )}
                       </span>
                       <strong>{m.name}</strong>
+                      <Remaining item={continuing.find(p => p.type === m.type && p.id === m.id)} />
                       <small>
                         {isAnime(m) ? t('Animes') : m.type === 'series' ? t('Série') : t('Film')}
                       </small>
@@ -2609,7 +2595,8 @@ export default function App() {
             {heading(
               (
                 {
-                  settings: t('Paramètres'),
+                  settings: t('Réglages'),
+                  subtitles: t('Sous-titres'),
                   diagnostics: t('Diagnostic'),
                   integrations: t('Services connectés'),
                   account: t('Compte et profils'),
@@ -2625,17 +2612,12 @@ export default function App() {
                 'page-content settings-content' + (tab === 'settings' ? ' settings-hub' : '')
               }
             >
-              {tab === 'settings' && (
-                <>
-                  <div className="settings-intro">
-                    <img src="/brand/primio.png" alt="" />
-                    <div>
-                      <h2>{t('À votre image')}</h2>
-                      <p className="muted">
-                        {state.profiles.find((p) => p.id === state.activeProfileId)?.name}
-                      </p>
-                    </div>
-                  </div>
+              {['settings', 'player', 'subtitles', 'options', 'account', 'diagnostics', 'integrations'].includes(tab) && (
+                <aside className="settings-directory">
+                  <button className="settings-intro" onClick={() => setProfileGate(true)}>
+                    <img src={avatarUrl(activeProfile.avatar)} alt="" />
+                    <span><strong>{activeProfile.name}</strong><small>{t('Changer de profil')}</small></span><ChevronRight />
+                  </button>
                   {(
                     [
                       [
@@ -2658,7 +2640,9 @@ export default function App() {
                         'Trakt · AniList · MyAnimeList',
                       ],
                       [Sparkles, 'plugins', t('Plugins'), t('Personnaliser Primio')],
-                      [Play, 'player', t('Lecteur'), t('Lecture et sous-titres')],
+                      [Play, 'player', t('Lecture'), t('Lecteur')],
+                      [Captions, 'subtitles', t('Sous-titres'), t('Langue des sous-titres')],
+                      [Bell, 'notifications', t('Notifications'), t('Sorties')],
                       [History, 'history', t('Historique'), t('Retrouver vos visionnages')],
                       [
                         Download,
@@ -2669,7 +2653,7 @@ export default function App() {
                       [SlidersHorizontal, 'options', t('Options'), t('Apparence et navigation')],
                     ] as const
                   ).map(([Icon, id, label, description]) => (
-                    <button key={id} className="settings-link glass" onClick={() => navigate(id)}>
+                    <button key={id} aria-label={label + " " + description} aria-current={tab === id ? "page" : undefined} className="settings-link glass" onClick={() => navigate(id)}>
                       <Icon />
                       <span>
                         <strong>{label}</strong>
@@ -2678,6 +2662,10 @@ export default function App() {
                       <ChevronRight />
                     </button>
                   ))}
+                </aside>
+              )}
+              {tab === 'settings' && (
+                <>
                   <button className="settings-link glass" onClick={() => setImportOpen(true)}>
                     <Download />
                     <span>
@@ -2695,7 +2683,7 @@ export default function App() {
                     <ChevronRight />
                   </button>
                   <div className="about">
-                    <span className="wordmark">PRIMIO</span>
+                    <Brand />
                     {isTauri() && (
                       <button
                         className="secondary"
@@ -2807,7 +2795,7 @@ export default function App() {
                 />
                 </>
               )}
-              {(tab === 'player' || tab === 'options') && (
+              {(tab === 'player' || tab === 'options' || tab === 'subtitles') && (
                 <Preferences
                   section={tab}
                   settings={state.settings}
@@ -2830,38 +2818,21 @@ export default function App() {
                     onPlay={playOffline}
                     onError={fail}
                   />
+                  <aside className="storage-options"><h2>{t('Sur cet appareil')}</h2>
                   <Preferences
                     section="storage"
                     settings={state.settings}
                     onChange={(settings) => setState((s) => ({ ...s, settings }))}
                   />
+                  </aside>
                 </>
               )}
             </section>
           </main>
         )}
       </div>
-      {!onboarding && !profileGate && (
-        <nav className="bottom-nav glass" aria-label={t('Navigation principale')}>
-          {(
-            [
-              [Home, 'home', t('Accueil')],
-              [Compass, 'explore', t('Explorer')],
-              [Bookmark, 'library', t('Ma liste')],
-              [SettingsIcon, 'settings', t('Paramètres')],
-            ] as const
-          ).map(([Icon, id, label]) => (
-            <button
-              key={id}
-              className={navigationTab === id && !selected ? 'active' : ''}
-              aria-current={navigationTab === id && !selected ? 'page' : undefined}
-              onClick={() => navigate(id)}
-            >
-              <Icon />
-              <span>{label}</span>
-            </button>
-          ))}
-        </nav>
+      {ready && !onboarding && !profileGate && !profileLocked && (
+        <Navigation page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
       {ready && profileGate && !onboarding && (
         <div className="profile-picker">
@@ -2914,8 +2885,8 @@ export default function App() {
           state={state}
           setState={setState}
           connected={!!token}
-          onAccount={() => {
-            setRegister(true)
+          onAccount={(create) => {
+            setRegister(create)
             setAuthOpen(true)
           }}
           onAddon={() => {
@@ -2979,7 +2950,13 @@ export default function App() {
             setSourceTarget(null)
           }}
         >
-          <p className="muted source-target-title">{playbackTitle(sourceTarget.meta, sourceTarget.id)}</p>
+          <div className="source-target-title">
+            <MediaImage src={(!hideSpoilers && sourceEpisode?.thumbnail) || sourceTarget.meta.background || sourceTarget.meta.poster} />
+            <div><strong>{playbackTitle(sourceTarget.meta, sourceTarget.id)}</strong>
+              {!hideSpoilers && sourceEpisode?.title && <span>{sourceEpisode.title}</span>}
+              {resumeAt > 0 && <small>{t('Reprise à {time}', { time: Math.floor(resumeAt / 60) + ':' + String(resumeAt % 60).padStart(2, '0') })}</small>}
+            </div>
+          </div>
           {launching && (
             <div className="loading source-loading" role="status">
               <LoaderCircle />
@@ -3002,6 +2979,8 @@ export default function App() {
                 <Sources
                   key={sourceTarget.id}
                   items={sourceList}
+                  resume={resumeAt > 0}
+                  onCancel={() => { ++sourceSequence.current; setSourceTarget(null) }}
                   groups={sourceGroups}
                   loading={sourceLoading}
                   filters={state.settings.sourceFilters}

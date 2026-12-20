@@ -1,9 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Minus, Square, Copy, X } from './icons'
+import { Minus, Square, Copy, X } from 'lucide-react'
 import { isDesktop } from './platform'
 import { t } from './i18n'
-import './desktop.css'
 
 export function DesktopShell({ children }: { children: ReactNode }) {
   const [maximized, setMaximized] = useState(false)

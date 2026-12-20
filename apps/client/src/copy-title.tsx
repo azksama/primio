@@ -22,7 +22,7 @@ export function CopyTitle({
     const fit = () => {
       if (!el.clientWidth) return
       width = el.clientWidth
-      let size = width >= 600 ? 64 : 48
+      let size = width >= 550 ? 60 : width >= 320 ? 44 : 34
       el.style.fontSize = `${size}px`
       // Prefer two lines; very long names wrap at the readable minimum.
       while (size > 24 && el.scrollHeight > size * 1.12 * 2 + 2) {

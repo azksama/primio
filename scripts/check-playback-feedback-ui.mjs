@@ -1,3 +1,4 @@
+import { goTo } from './fixtures/navigation.mjs'
 import { createRequire } from 'node:module'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -42,10 +43,11 @@ try {
     await page.goto(process.env.PRIMIO_UI_URL ?? 'http://127.0.0.1:9477', { waitUntil: 'domcontentloaded' })
     const resume = page.locator('.continue-card').filter({ hasText: 'QA Episode Feedback' })
     await expect(resume).toHaveCount(1)
-    await expect(resume).toContainText('Episode 12')
+    await expect(resume).toContainText('S1 E12')
     await page.screenshot({ path: `${output}/${width}-resume.png` })
     await resume.click()
     await page.locator('.source-play').first().click()
+    await page.locator('.source-confirm .primary').click()
     await expect.poll(() => page.evaluate(() => window.__qaPlayback?.title)).toContain('Episode 12')
     const playback = await page.evaluate(() => ({ extra: JSON.parse(window.__qaPlayback.playerExtra), context: JSON.parse(window.__qaPlayback.progressContext), position: window.__qaPlayback.position }))
     expect(playback.extra.episodes).toHaveLength(24)
@@ -54,7 +56,7 @@ try {
     expect(playback.extra.episodes[11].description).toContain('inside a fixed row')
     expect(playback.context.meta.videos).toHaveLength(24)
     expect(playback.position).toBe(60)
-    await page.getByRole('navigation').getByRole('button', { name: 'My list', exact: true }).click()
+    await goTo(page, 'My list')
     await page.locator('.poster').filter({ hasText: 'QA Episode Feedback' }).click()
     await expect(page.locator('.episode-copy strong').first()).toBeVisible()
     const titles = await page.locator('.episode-copy strong').evaluateAll(nodes => nodes.map(node => ({

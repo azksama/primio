@@ -154,6 +154,7 @@ export function Collections({
   return (
     <section className="collections">
       <div className="collection-toolbar explorer-filters">
+        <h2>{t('Collections')}</h2>
         <Choice
           separateLabel
           label={t('Collection')}
@@ -193,6 +194,17 @@ export function Collections({
           </button>
         )}
       </div>
+      {!!collections.length && <div className="collection-covers">
+        {collections.map(c => {
+          const members = collectionMembers(c, state.library, metas, state.progress, state.settings)
+          const art = members.find(m => m.background)?.background ?? members.find(m => m.poster)?.poster
+          return <button key={c.id} aria-pressed={selected === c.id} onClick={() => onSelect(selected === c.id ? '' : c.id)}>
+            {art && <img alt="" loading="lazy" referrerPolicy="no-referrer" src={art} />}
+            <strong>{c.name}</strong>
+            <small>{t(members.length === 1 ? '{n} titre' : '{n} titres', { n: members.length })}</small>
+          </button>
+        })}
+      </div>}
       {editing !== null && (
         <DialogShell title={t('Collection')} className="collection-dialog" onClose={() => setEditing(null)}>
           <div className="dialog-head">

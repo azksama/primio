@@ -1,3 +1,4 @@
+import { goTo } from './fixtures/navigation.mjs'
 import { createRequire } from 'node:module'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { prepareDiscoveryFixtures } from './fixtures/discovery.mjs'
@@ -41,7 +42,7 @@ try {
     await page.route('https://qa.example/plugin-icon.svg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52"><rect width="52" height="52" rx="12" fill="#26CBA8"/><path d="M20 15 38 26 20 37Z" fill="white"/></svg>'}))
     await page.goto(process.env.PRIMIO_UI_URL??'http://127.0.0.1:9477',{waitUntil:'domcontentloaded'})
     const openPlugins=async()=>{
-      await page.getByRole('navigation').getByRole('button',{name:'Settings',exact:true}).click()
+      await goTo(page, 'Settings')
       await page.getByRole('button',{name:/^Plugins\s/}).click()
       await expect(page.locator('.installed-plugins')).toBeVisible()
     }
@@ -103,7 +104,7 @@ try {
     await expect(guideDialog.getByRole('button',{name:'Watch order',exact:true})).toContainText('Chronological')
     await capture('guide')
     await guideDialog.getByRole('button',{name:'Save',exact:true}).click()
-    await page.getByRole('navigation').getByRole('button',{name:'My list',exact:true}).click()
+    await goTo(page, 'My list')
     await expect(page.locator('.library-title')).toContainText('My list')
     await expect.poll(()=>page.evaluate(()=>window.__qaState?.collections?.[0]?.items.length)).toBe(13)
     const expected=['tt0120915','tt0121765','tt1185834','tt0121766','tt3778644','tt3748528','tt0076759','tt0080684','tt0086190','tt30825738','tt2488496','tt2527336','tt2527338']
@@ -113,7 +114,7 @@ try {
     await page.evaluate(()=>scrollTo(0,0))
     await capture('watch-collection')
     await page.reload()
-    await page.getByRole('navigation').getByRole('button',{name:'My list',exact:true}).click()
+    await goTo(page, 'My list')
     await page.getByRole('button',{name:'Collection',exact:true}).click()
     await page.getByRole('button',{name:'Star Wars · 13',exact:true}).click()
     await expect(page.locator('.poster-grid .poster').first()).toContainText('The Phantom Menace')
@@ -139,7 +140,7 @@ try {
     await expect(page.locator('.installed-plugins')).toBeVisible()
     await expect(page.locator('.plugin-store')).toHaveCount(0)
     await page.getByRole('button',{name:'Uninstall Star Wars',exact:true}).click()
-    await page.getByRole('navigation').getByRole('button',{name:'My list',exact:true}).click()
+    await goTo(page, 'My list')
     expect(await page.evaluate(()=>window.__qaState.collections.length)).toBe(1)
     await page.getByRole('button',{name:'Edit collection',exact:true}).click()
     const dialog=page.getByRole('dialog',{name:'Collection',exact:true})

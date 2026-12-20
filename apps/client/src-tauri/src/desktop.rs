@@ -158,6 +158,7 @@ pub fn call(app: &tauri::AppHandle, command: &str, args: Value) -> Result<Value,
             Ok(json!({}))
         }
         "play" => crate::desktop_player::start(app, args),
+        "updateMedia" => crate::desktop_player::update_media(args),
         "downloadStart" => crate::desktop_downloads::start(app, args),
         "downloadList" => crate::desktop_downloads::list(app),
         "downloadRemove" => {

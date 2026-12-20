@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { LoaderCircle } from './icons'
 import { createCatalogPager, type CatalogTarget } from './catalog-pager'
 import type { Meta } from './types'
+import { PosterWindow } from './poster-window'
 import { CardSkeleton } from './media-image'
 
 export function Deferred({ children }: { children: ReactNode }) {
@@ -71,7 +72,8 @@ export function ProgressiveList<T>({
 }) {
   const [limit, setLimit] = useState(batchSize)
   const trigger = useRef<HTMLButtonElement>(null)
-  const localMore = limit < items.length
+  const windowed = className === 'poster-grid' && items.length >= 48 && typeof ResizeObserver !== 'undefined'
+  const localMore = !windowed && limit < items.length
   const more = localMore || hasMore
   useEffect(() => {
     const element = trigger.current
@@ -88,15 +90,19 @@ export function ProgressiveList<T>({
     observer.observe(element)
     return () => observer.disconnect()
   }, [more, localMore, limit, items.length, loading, error, batchSize, onLoadMore])
+  const skeletons = loading && Array.from({ length: items.length ? 3 : 6 }, (_, index) => (
+    <CardSkeleton key={'loading-' + index} episode={className === 'episode-list'} />
+  ))
   return (
     <>
-      <div className={className} aria-busy={loading}>
-        {items.slice(0, limit).map(renderItem)}
-        {loading &&
-          Array.from({ length: items.length ? 3 : 6 }, (_, index) => (
-            <CardSkeleton key={'loading-' + index} episode={className === 'episode-list'} />
-          ))}
-      </div>
+      {windowed ? (
+        <PosterWindow items={items} renderItem={renderItem} loading={loading}>{skeletons}</PosterWindow>
+      ) : (
+        <div className={className} aria-busy={loading}>
+          {items.slice(0, limit).map(renderItem)}
+          {skeletons}
+        </div>
+      )}
       {more && (
         <button
           ref={trigger}

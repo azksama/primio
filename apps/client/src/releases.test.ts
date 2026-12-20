@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newerVersion, releaseEntries, titleWatched } from './releases'
+import { newerVersion, releaseEntries, releasesByDay, titleWatched } from './releases'
 import { recordProgress } from './progress'
 import type { Meta } from './types'
 
@@ -13,6 +13,24 @@ const series: Meta = {
   ],
 }
 describe('Library releases', () => {
+  it('groups the selected local month only and keeps chronological order on leap day', () => {
+    const entries = releaseEntries([
+      {
+        ...series,
+        videos: [
+          '2023-02-28T15:00',
+          '2024-02-29T23:59',
+          '2024-02-29T00:01',
+          '2024-03-01T00:00',
+        ].map((released, i) => ({ id: String(i), title: 'Episode', released })),
+      },
+    ])
+    const days = releasesByDay(entries, 2024, 1)
+    expect(days).toHaveLength(30)
+    expect(days[28]).toEqual([])
+    expect(days[29].map((e) => e.videoId)).toEqual(['2', '1'])
+    expect(days.flat()).toHaveLength(2)
+  })
   it('deduplicates provider metadata and excludes unusable release dates', () => {
     const result = releaseEntries([
       series,

@@ -1,14 +1,15 @@
 import type { Meta, Settings } from './types'
 export type CatalogSort = NonNullable<Settings['explorerSort']>
 export const defaultSort: CatalogSort = { key: 'default', direction: 'desc' }
+export const compareTitles = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+}).compare
 export function sortCatalog(items: Meta[], sort = defaultSort): Meta[] {
   if (sort.key === 'default') return sort.direction === 'desc' ? items : [...items].reverse()
   return [...items].sort((a, b) => {
     const direction = sort.direction === 'asc' ? 1 : -1
-    if (sort.key === 'name')
-      return (
-        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) * direction
-      )
+    if (sort.key === 'name') return compareTitles(a.name, b.name) * direction
     const value = (m: Meta) =>
       sort.key === 'rating'
         ? Number.parseFloat(m.imdbRating?.replace(',', '.') ?? '')

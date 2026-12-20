@@ -44,8 +44,10 @@ class PrimioPreview(private val options: JSONObject, private val view: ImageView
     private var requested = -1
     private var seconds = 0
     private var preloadCursor = 0
+    private var preloadLimit = 0
     private var active = true
     private var suspended = true
+    private var warmingBuffer = false
     private var nextPreloadAt = 0L
     private var retryAt = 0L
     private var lastRequestedAt = 0L
@@ -63,11 +65,18 @@ class PrimioPreview(private val options: JSONObject, private val view: ImageView
         seconds = if (duration.isFinite() && duration > 0) ceil(duration).toInt() else 0
         // Local files may expose only one second of demuxer cache. A remote file
         // already buffered through its end also needs no extra reserve.
-        val warmingBuffer = remote && bufferedUntil > position &&
+        val remaining = (duration - position).coerceAtLeast(0.0)
+        val reserve = (bufferedUntil - position).coerceAtLeast(0.0)
+        val limited = remote && duration > 90 && reserve + 1 < remaining
+        preloadLimit = if (limited) minOf(seconds, (position + minOf(90.0, reserve)).toInt()) else seconds
+        if (limited && (preloadCursor < position - 30 || preloadCursor > preloadLimit)) {
+            preloadCursor = position.toInt().coerceIn(0, seconds)
+        }
+        warmingBuffer = remote &&
             bufferedUntil - position < minOf(12.0, (duration - position - 0.5).coerceAtLeast(0.0))
         val thermal = Build.VERSION.SDK_INT >= 29 &&
             power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
-        suspended = !loaded || buffering || warmingBuffer || thermal || power.isPowerSaveMode
+        suspended = !loaded || buffering || thermal || power.isPowerSaveMode
         pump()
     }
 
@@ -94,7 +103,8 @@ class PrimioPreview(private val options: JSONObject, private val view: ImageView
         val now = SystemClock.uptimeMillis()
         val demand = pending
         val cachedDemand = demand != null && ready[demand]
-        if (!cachedDemand && suspended) return
+        if (!cachedDemand && (suspended || (demand == null && warmingBuffer))) return
+        if (demand == null && preloadCursor >= preloadLimit && preloadLimit < seconds) return
         if (demand == null) {
             // Browsing the timeline has priority over sequential warming.
             if (now < nextPreloadAt || now - lastRequestedAt < 350) {
@@ -106,6 +116,7 @@ class PrimioPreview(private val options: JSONObject, private val view: ImageView
                 return
             }
             while (preloadCursor < seconds && (ready[preloadCursor] || failed[preloadCursor])) preloadCursor++
+            if (preloadCursor >= preloadLimit && preloadLimit < seconds) return
             if (preloadCursor >= seconds) {
                 if (failed.isEmpty || retryPasses >= 2) return
                 if (now < retryAt) { handler.postDelayed(pumpTask, retryAt - now); return }

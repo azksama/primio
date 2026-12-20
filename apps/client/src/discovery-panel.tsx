@@ -1,5 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Addon, Collection, Meta } from './types'
 import {
   affinity,
@@ -238,6 +238,12 @@ export function SearchSuggestions({
   const root = useRef<HTMLDivElement>(null)
   const criteria = { ...filters, ...(category ? { type: category } : {}) }
   const signature = JSON.stringify(criteria)
+  // Structured queries use the results panel alone. Do not send the raw
+  // sentence to every suggestion provider when the dropdown cannot appear.
+  const suggest = useMemo(
+    () => query.trim().length >= 2 && !Object.keys(parseDiscoveryQuery(query).filters).length,
+    [query],
+  )
   useEffect(() => {
     const close = (event: PointerEvent) => {
       if (!root.current?.parentElement?.contains(event.target as Node)) setOpen(false)
@@ -248,11 +254,11 @@ export function SearchSuggestions({
   useEffect(() => {
     let active = true
     setOpen(true)
+    if (!suggest) {
+      setItems(previous => previous.length ? [] : previous)
+      return
+    }
     const timer = setTimeout(() => {
-      if (query.trim().length < 2) {
-        setItems([])
-        return
-      }
       void discoveryPool(addons, query, library, category).then((items) => {
         if (active)
           setItems(
@@ -267,9 +273,8 @@ export function SearchSuggestions({
       active = false
       clearTimeout(timer)
     }
-  }, [query, addons, library, category, signature])
-  if (!open || query.trim().length < 2 || Object.keys(parseDiscoveryQuery(query).filters).length)
-    return null
+  }, [query, addons, library, category, signature, suggest])
+  if (!open || !suggest) return null
   const local = library.filter((m) => fuzzyScore(m.name, query) > 0 && matchesDiscovery(m, criteria)),
     titles = [...new Map([...local, ...items].filter(m => matchesDiscovery(m, criteria)).map((m) => [m.type + ':' + m.id, m])).values()].slice(0, 6)
   const people = [

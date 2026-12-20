@@ -146,6 +146,24 @@ pub async fn fetch_json(raw: &str) -> Result<Value, String> {
     }
     Err("Trop de redirections".into())
 }
+// Only the fixed Primio origin shares a pool. Addons retain their own DNS
+// validation and pinning, and credentials belong to individual requests.
+async fn api_client() -> Result<&'static Client, reqwest::Error> {
+    static CLIENT: tokio::sync::OnceCell<Client> = tokio::sync::OnceCell::const_new();
+    CLIENT
+        .get_or_try_init(|| async {
+            let builder = Client::builder()
+                .timeout(Duration::from_secs(20))
+                .redirect(reqwest::redirect::Policy::none())
+                .pool_max_idle_per_host(2)
+                .pool_idle_timeout(Duration::from_secs(30));
+            #[cfg(test)]
+            let builder = builder.no_proxy();
+            builder.build()
+        })
+        .await
+}
+
 pub async fn api_request(
     path: &str,
     method: &str,
@@ -189,6 +207,7 @@ pub async fn api_request(
         "/account/logout",
         "/account/sync",
         "/account/sync/version",
+        "/account/sync/changes",
         "/account/progress",
         "/account/diagnostics",
         "/account/integrations",
@@ -205,10 +224,8 @@ pub async fn api_request(
     }
     let method =
         reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| err("Méthode invalide", 400))?;
-    let client = Client::builder()
-        .timeout(Duration::from_secs(20))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+    let client = api_client()
+        .await
         .map_err(|_| err("Réseau indisponible", 0))?;
     let mut request = client.request(method, format!("https://primio-api.azks.fr/api/v1{path}"));
     if let Some(token) = token {
@@ -252,6 +269,71 @@ pub async fn api_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn api_connection_reuse() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use std::time::Instant;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/fixture", listener.local_addr().unwrap());
+        let connections = Arc::new(AtomicUsize::new(0));
+        let count = connections.clone();
+        let server = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                count.fetch_add(1, Ordering::Relaxed);
+                tokio::spawn(async move {
+                    let mut reader = BufReader::new(stream);
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        if !matches!(reader.read_line(&mut line).await, Ok(n) if n > 0) {
+                            break;
+                        }
+                        if line == "\r\n" {
+                            reader
+                                .get_mut()
+                                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                                .await
+                                .unwrap();
+                        }
+                    }
+                });
+            }
+        });
+        for reuse in [false, true] {
+            let before = connections.load(Ordering::Relaxed);
+            let mut times = Vec::new();
+            for _ in 0..100 {
+                let start = Instant::now();
+                let fresh;
+                let client = if reuse {
+                    api_client().await.unwrap()
+                } else {
+                    // Control: the builder previously used for every API call.
+                    fresh = Client::builder()
+                        .no_proxy()
+                        .timeout(Duration::from_secs(20))
+                        .redirect(reqwest::redirect::Policy::none())
+                        .build()
+                        .unwrap();
+                    &fresh
+                };
+                let reply = client.get(&url).send().await.unwrap();
+                assert_eq!(read_body(reply, 2, "short", "large").await.unwrap(), b"{}");
+                times.push(start.elapsed().as_micros());
+            }
+            times.sort_unstable();
+            let opened = connections.load(Ordering::Relaxed) - before;
+            println!(
+                "reuse={reuse} TCP={opened} n=100 (us) p50={} p95={} p99={}",
+                times[49], times[94], times[98]
+            );
+            assert_eq!(opened, if reuse { 1 } else { 100 });
+        }
+        server.abort();
+    }
     #[test]
     fn validates_header_syntax_for_playback_and_downloads() {
         use std::collections::HashMap;

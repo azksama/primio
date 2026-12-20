@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Bell, RefreshCw } from './icons'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { version } from '../package.json'
@@ -38,6 +38,15 @@ export function releaseEntries(metas: Meta[]): ReleaseEntry[] {
     }
   return [...unique.values()].sort((a, b) => a.at - b.at)
 }
+export function releasesByDay(entries: ReleaseEntry[], year: number, month: number) {
+  const days = new Date(year, month + 1, 0).getDate()
+  const groups = Array.from({ length: days + 1 }, (): ReleaseEntry[] => [])
+  for (const entry of entries) {
+    const date = new Date(entry.at)
+    if (date.getFullYear() === year && date.getMonth() === month) groups[date.getDate()].push(entry)
+  }
+  return groups
+}
 export function titleWatched(meta: Meta, progress: Progress[], metas: Meta[]) {
   if (isWatched(findProgress(progress, meta.type, meta.id))) return true
   if (meta.type === 'movie') return false
@@ -59,6 +68,9 @@ export function newerVersion(candidate: string, current: string) {
   }
   return false
 }
+// One full library across all profiles and addon combinations. Active views
+// keep their own results, so eviction only affects later lookups.
+const releaseCacheLimit = 2000
 const cache = new Map<string, { time: number; meta: Meta }>()
 interface InboxRecord {
   since: number
@@ -75,7 +87,10 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
   const [update, setUpdate] = useState<{ version: string; url: string } | null>(null),
     [failed, setFailed] = useState(false)
   const scope = account + ':' + state.activeProfileId
-  const signature = JSON.stringify([state.library, addons.map((a) => [a.url, a.enabled])])
+  const signature = useMemo(
+    () => JSON.stringify([state.library, addons.map((a) => [a.url, a.enabled])]),
+    [state.library, addons],
+  )
   const inboxReady = inboxScope === scope
   const catalogKey = scope + signature
   useEffect(() => {
@@ -131,6 +146,13 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
     setFailed(false)
     const queue = state.library.filter((m) => m.type !== 'movie')
     const found: Meta[] = []
+    // Keep the first result immediate. Publish bursts together, including the
+    // last partial batch even if the remaining providers are slow or fail.
+    let pending: ReturnType<typeof setTimeout> | undefined
+    const publish = () => {
+      pending = undefined
+      if (active) setMetas([...found])
+    }
     async function work() {
       while (active && queue.length) {
         const m = queue.shift()!
@@ -143,9 +165,12 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
               : await metadata(addons, m)
           if (!active) return
           if (full.videos) {
+            cache.delete(key)
             cache.set(key, { time: Date.now(), meta: full })
+            if (cache.size > releaseCacheLimit) cache.delete(cache.keys().next().value!)
             found.push(full)
-            setMetas([...found])
+            if (found.length === 1) publish()
+            else pending ??= setTimeout(publish, 100)
           } else setFailed(true)
         } catch {
           if (active) setFailed(true)
@@ -154,6 +179,10 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
     }
     void Promise.all(Array.from({ length: 3 }, work)).finally(() => {
       if (active) {
+        if (pending !== undefined) {
+          clearTimeout(pending)
+          publish()
+        }
         setLoading(false)
         setCatalogLoadedKey(catalogKey)
       }
@@ -170,9 +199,10 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
       .catch(() => {})
     return () => {
       active = false
+      clearTimeout(pending)
     }
   }, [signature, ready, scope, refresh])
-  const entries = releaseEntries(metas)
+  const entries = useMemo(() => releaseEntries(metas), [metas])
   useEffect(() => {
     if (!ready || !inboxReady || loading || catalogLoadedKey !== catalogKey || !isTauri()) return
     const future = entries
@@ -205,7 +235,7 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
     state.settings.episodeNotifications,
     state.settings.updateNotifications,
     state.settings.uiLanguage,
-    entries.map((e) => e.id + e.at).join('|'),
+    entries,
   ])
   return {
     metas,
@@ -254,11 +284,8 @@ export function ReleaseCalendar({
     m = month.getMonth(),
     days = new Date(year, m + 1, 0).getDate(),
     offset = (month.getDay() + 6) % 7
-  const sameDay = (e: ReleaseEntry, d: number) => {
-    const date = new Date(e.at)
-    return date.getFullYear() === year && date.getMonth() === m && date.getDate() === d
-  }
-  const visible = releases.entries.filter((e) => sameDay(e, day))
+  const byDay = useMemo(() => releasesByDay(releases.entries, year, m), [releases.entries, year, m])
+  const visible = byDay[day]
   const change = (delta: number) => {
     setMonth(new Date(year, m + delta, 1))
     setDay(1)
@@ -287,21 +314,18 @@ export function ReleaseCalendar({
           <button
             key={d}
             aria-pressed={day === d}
-            className={
-              (day === d ? 'selected ' : '') +
-              (releases.entries.some((e) => sameDay(e, d)) ? 'has-release' : '')
-            }
+            className={(day === d ? 'selected ' : '') + (byDay[d].length ? 'has-release' : '')}
             onClick={() => setDay(d)}
           >
             <span>{d}</span>
-            {releases.entries.some((e) => sameDay(e, d)) && (
+            {byDay[d].length > 0 && (
               <span
                 className="release-count"
                 aria-label={t('{n} sorties', {
-                  n: releases.entries.filter((e) => sameDay(e, d)).length,
+                  n: byDay[d].length,
                 })}
               >
-                {releases.entries.filter((e) => sameDay(e, d)).length}
+                {byDay[d].length}
               </span>
             )}
           </button>

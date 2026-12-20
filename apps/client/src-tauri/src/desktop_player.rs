@@ -19,11 +19,23 @@ use tokio::net::windows::named_pipe::ClientOptions;
 struct ActivePlayer {
     child: Arc<Mutex<Child>>,
     download_id: Option<String>,
+    session: Option<String>,
+    updates: tokio::sync::mpsc::Sender<Value>,
 }
 
 static PLAYER: Mutex<Option<ActivePlayer>> = Mutex::new(None);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static DISPLAY: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn update_media(args: Value) -> Result<Value, String> {
+    let patch = decoded(&args["value"])?;
+    if let Some(player) = PLAYER.lock().map_err(|e| e.to_string())?.as_ref() {
+        if player.session.is_some() && player.session.as_deref() == patch["session"].as_str() {
+            let _ = player.updates.try_send(patch);
+        }
+    }
+    Ok(Value::Null)
+}
 
 pub fn stop() {
     if let Ok(mut current) = PLAYER.lock() {
@@ -258,7 +270,10 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
             return Err(format!("Could not open the player: {e}"));
         }
     };
+    let (updates, receiver) = tokio::sync::mpsc::channel(2);
     *PLAYER.lock().map_err(|e| e.to_string())? = Some(ActivePlayer {
+        updates,
+        session: extra["mediaSession"].as_str().map(str::to_owned),
         child: child.clone(),
         download_id: args["downloadId"].as_str().map(str::to_owned),
     });
@@ -271,6 +286,7 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
             &app,
             PlayerConnection {
                 name: &pipe_name,
+                updates: receiver,
                 url: &url,
                 args: &args,
                 generation,
@@ -341,6 +357,7 @@ async fn send(
 }
 
 struct PlayerConnection<'a> {
+    updates: tokio::sync::mpsc::Receiver<Value>,
     name: &'a str,
     url: &'a str,
     args: &'a Value,
@@ -357,6 +374,7 @@ async fn run(
     duration: &mut f64,
 ) -> Result<(), String> {
     let PlayerConnection {
+        mut updates,
         name,
         url,
         args,
@@ -421,9 +439,30 @@ async fn run(
     let mut image_jobs = tokio::task::JoinSet::new();
     let image_limit = Arc::new(tokio::sync::Semaphore::new(2));
     let mut requested_images = HashSet::new();
+    let mut updates_open = true;
+    let mut known_subtitles: HashSet<String> = args["subtitles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["url"].as_str().map(str::to_owned))
+        .collect();
     loop {
         while image_jobs.try_join_next().is_some() {}
         tokio::select! {
+            update=updates.recv(), if loaded && updates_open =>{
+                let Some(patch) = update else { updates_open = false; continue };
+                for sub in patch["subtitles"].as_array().into_iter().flatten() {
+                    if let Some(url) = sub["url"].as_str() {
+                        if known_subtitles.insert(url.to_owned()) {
+                            let lang = sub["lang"].as_str().unwrap_or("");
+                            send(&mut writer, json!(["sub-add",url,"auto",lang,lang])).await?;
+                        }
+                    }
+                }
+                if let Some(segments) = patch["skipSegments"].as_array() {
+                    send(&mut writer, json!(["script-message","primio-segments",json!(segments).to_string()])).await?;
+                }
+            },
             result=lines.next_line()=>{
                 let Some(line)=result.map_err(|e|e.to_string())? else {break};
                 let Ok(event)=serde_json::from_str::<Value>(&line) else {continue};

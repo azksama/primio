@@ -23,13 +23,15 @@ async function until(read, test, timeout = 15000) {
   throw Error(`Timed out: ${JSON.stringify(value)}`)
 }
 async function run(outro) {
+  const late = process.argv.includes('--late')
+  const intro = { kind: 'intro', start: 10, end: 20 }
   const config = path.join(output, `pip-${outro}.json`)
   await fs.writeFile(
     config,
     JSON.stringify({
       title: 'Primio preview test', previewExecutable: executable, previewPath: path.join(output, 'preview.bgra'),
       locale: 'en', theme,
-      skipSegments: outro ? [{ kind: 'outro', start: 10, end: 120 }] : [{kind:'intro',start:10,end:20}],
+      skipSegments: outro ? [{ kind: 'outro', start: 10, end: 120 }] : late ? [] : [intro],
       autoSkipIntro:false, autoNextEpisode:false,
     }),
   )
@@ -98,6 +100,14 @@ async function run(outro) {
     if(theme) assert.equal((await get('user-data/primio/ui')).material, theme.material)
 
     await command('set_property','pause',true)
+    if (late) {
+      const file = path.join(output, 'optional.srt')
+      await fs.writeFile(file, '1\n00:00:00,000 --> 00:00:30,000\nPrimio QA\n')
+      await command('sub-add', file, 'auto', 'fra', 'fra')
+      await until(() => get('track-list'), tracks => tracks.some(t => t.type === 'sub' && t.external && t.lang === 'fra'))
+      await command('script-message', 'primio-segments', JSON.stringify([intro]))
+      console.log('PASS: injected subtitle track and provided segment data after file-loaded.')
+    }
     await command('seek',8,'absolute+exact')
     await until(()=>get('user-data/primio/countdown'),v=>v?.visible&&v.key==='intro:10'&&v.position>=8)
     const warning=await get('user-data/primio/countdown')

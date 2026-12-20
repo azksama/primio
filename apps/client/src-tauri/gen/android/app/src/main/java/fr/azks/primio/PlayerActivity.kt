@@ -19,7 +19,46 @@ import kotlin.math.*
 
 class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner {
  override val primioTheme:JSONObject? get()=if(::options.isInitialized)options.optJSONObject("theme") else null
- companion object {private var active:java.lang.ref.WeakReference<PlayerActivity>?=null}
+ companion object {
+  private var active:java.lang.ref.WeakReference<PlayerActivity>?=null
+  private var opening=""
+  private val pending=mutableListOf<JSONObject>()
+  // startActivity can return before onCreate. Buffer only the two optional replies
+  // for the pending session, and never apply them to the previous player.
+  fun openingSession(id:String){opening=id;pending.clear()}
+  fun updateSession(update:JSONObject){
+   val session=update.optString("session")
+   if(session.isBlank())return
+   if(session==opening){if(pending.size<2)pending.add(update);return}
+   val player=active?.get()?:return
+   if(!player.isFinishing&&player.options.optString("mediaSession")==session)player.applyMediaUpdate(update)
+  }
+ }
+ private fun applyMediaUpdate(update:JSONObject){
+  update.optJSONArray("skipSegments")?.let{segments->
+   // Never auto-skip a segment that was already playing when the provider replied.
+   if(loaded)for(i in 0 until segments.length()){
+    val start=segments.getJSONObject(i).optDouble("start")
+    if(start<=position)cancelledSkips.add(start)
+   }
+   options.put("skipSegments",segments)
+  }
+  val incoming=update.optJSONArray("subtitles")?:return
+  val subs=options.optJSONArray("subtitles")?:JSONArray()
+  val known=(0 until subs.length()).mapTo(mutableSetOf()){subs.getJSONObject(it).optString("url")}
+  val preferred=options.optString("subtitleLanguage")
+  val hadPreferred=(0 until subs.length()).any{subs.getJSONObject(it).optString("lang")==preferred}
+  for(i in 0 until incoming.length()){
+   val sub=incoming.getJSONObject(i)
+   if(known.add(sub.optString("url")))subs.put(sub)
+  }
+  options.put("subtitles",subs)
+  if(!loaded||!options.optBoolean("showSubtitles",true)||"subtitle" in restoredPreferences)return
+  if(options.optJSONObject("trackPreferences")?.optJSONObject("subtitle")!=null)restoreTrackPreferences()
+  else if(!hadPreferred&&preferred.isNotBlank()){
+   (0 until subs.length()).map{subs.getJSONObject(it)}.firstOrNull{it.optString("lang")==preferred}?.let{selectExternalSubtitle(it)}
+  }
+ }
  class PipReceiver:android.content.BroadcastReceiver(){
   override fun onReceive(context:Context,intent:android.content.Intent){
    val player=active?.get()?:return
@@ -123,6 +162,10 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
   window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
   options=JSONObject(intent.getStringExtra("options")?:"{}")
+  if(opening.isNotEmpty()&&opening==options.optString("mediaSession")){
+   pending.forEach{applyMediaUpdate(it)}
+   openingSession("")
+  }
   options.put("caFile",exportCertificates())
   forceSubtitleStyle=options.optBoolean("forceSubtitleStyle",false)
   DownloadStore.playingId=options.optString("downloadId")
@@ -299,7 +342,19 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   if(width>0&&height>0)command("set","android-surface-size","${width}x$height")
  }
  override fun surfaceDestroyed(holder:SurfaceHolder){release()}
- private fun release(){handler.removeCallbacks(timer);if(handle!=0L){emit(isFinishing);val old=handle;handle=0;nativeDestroy(old)}}
+ private fun release(){
+  handler.removeCallbacks(timer)
+  pipSnapshot=null
+  if(handle==0L)return
+  emit(isFinishing)
+  val old=handle
+  handle=0
+  // SurfaceHolder requires rendering to stop before surfaceDestroyed returns.
+  val start=SystemClock.elapsedRealtime()
+  nativeDestroy(old)
+  val elapsed=SystemClock.elapsedRealtime()-start
+  if(elapsed>=250)android.util.Log.w("PrimioPlayer","Surface release took ${elapsed}ms")
+ }
  private fun command(vararg args:String){
   if(handle==0L)return
   try{
@@ -309,7 +364,10 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  }
  private fun poll(){if(handle==0L)return;try{
   val wasPaused=last.optBoolean("paused")
-  last=JSONObject(nativeState(handle));val nextPosition=last.optDouble("position",position);if(nextPosition!=position)stalledAt=SystemClock.elapsedRealtime();position=nextPosition;duration=last.optDouble("duration",duration)
+  val state=JSONObject(nativeState(handle))
+  if(state.isNull("tracks")&&loaded)state.put("tracks",last.optJSONArray("tracks"))
+  last=state
+  val nextPosition=last.optDouble("position",position);if(nextPosition!=position)stalledAt=SystemClock.elapsedRealtime();position=nextPosition;duration=last.optDouble("duration",duration)
   if(!loaded&&last.optBoolean("loaded")){loaded=true;showControls();if(options.optString("language")=="original"){val tracks=last.optJSONArray("tracks")?:JSONArray();val original=(0 until tracks.length()).map{tracks.getJSONObject(it)}.firstOrNull{it.optString("type")=="audio"&&Regex("(?i)\\boriginal\\b|\\bVO\\b").containsMatchIn(it.optString("title"))};original?.let{command("set","aid",it.optInt("id").toString())}};val subs=options.optJSONArray("subtitles")?:JSONArray();if(options.optBoolean("showSubtitles",true)&&options.optJSONObject("trackPreferences")?.optJSONObject("subtitle")==null){val preferred=options.optString("subtitleLanguage");val sub=(0 until subs.length()).map{subs.getJSONObject(it)}.firstOrNull{it.optString("lang")==preferred};if(sub!=null)selectExternalSubtitle(sub)};restoreTrackPreferences()}
   if(loaded)restoreTrackPreferences()
   preview.playbackState(duration,loaded,last.optBoolean("buffering"),position,last.optDouble("bufferedUntil",position))
@@ -362,7 +420,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   nextEpisodeButton.visibility=if(canShow&&nextAvailable&&!warning)View.VISIBLE else View.GONE
   skipButton.visibility=if(canShow&&!nextAvailable&&currentSegment!=null)View.VISIBLE else View.GONE
   if(isInPictureInPictureMode){overlay.visibility=View.GONE;gestureLabel.visibility=View.GONE}
-  if(Build.VERSION.SDK_INT>=31||isInPictureInPictureMode)setPictureInPictureParams(pipParams())
+  if(Build.VERSION.SDK_INT>=31||isInPictureInPictureMode)updatePipParams(paused)
   pause.symbol=if(paused)"play" else "pause"
   // mpv's disk cache is append-only. Stop disk writes with headroom for packets in flight.
   if(cacheActive&&(last.optLong("cacheBytes")>=cacheLimit*9/10||cacheDir.usableSpace<256_000_000L)){command("set","cache-on-disk","no");cacheActive=false}
@@ -371,11 +429,23 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  }catch(e:Exception){loadingLabel.text="Connexion au lecteur…"}}
  private fun format(seconds:Double):String {val n=seconds.toInt().coerceAtLeast(0);return if(n>=3600)String.format(Locale.ROOT,"%d:%02d:%02d",n/3600,n/60%60,n%60)else String.format(Locale.ROOT,"%02d:%02d",n/60,n%60)}
  private fun showControls(){if(scrubbing||isInPictureInPictureMode||!loaded||last.optBoolean("buffering")||reportedError)return;overlay.visibility=View.VISIBLE;handler.removeCallbacks(hide);handler.postDelayed(hide,4500)}
+ // A final episode request can be followed by onPause, surfaceDestroyed and
+ // onDestroy. Persist it once and never replace it with a non-terminal event.
+ private var finalProgressSent=false
  private fun emit(closed:Boolean){
+  if(finalProgressSent)return
   val sourceFailed=reportedError||(closed&&!loaded)
   val payload=JSONObject().put("context",options.optJSONObject("context")?:JSONObject()).put("position",position).put("duration",duration).put("updatedAt",System.currentTimeMillis()).put("closed",closed).put("requestedVideoId",requestedVideoId).put("actionId",actionId).put("autoPlay",autoPlay).put("sourceFailed",sourceFailed).put("watchedChanges",JSONArray(watchedChanges.values.toList()))
-  if((duration>0||sourceFailed||watchedChanges.isNotEmpty())&&position.isFinite())try{PrimioStore.write(this,"playerProgress",payload.toString())}catch(e:Exception){android.util.Log.e("PrimioPlayer","Progress persistence failed",e)}
-  nativeProgress(payload.toString())
+  val json=payload.toString()
+  var durable=true
+  if((duration>0||sourceFailed||watchedChanges.isNotEmpty())&&position.isFinite())try{
+   PrimioStore.write(this,"playerProgress",json)
+  }catch(e:Exception){
+   durable=false
+   android.util.Log.e("PrimioPlayer","Progress persistence failed",e)
+  }
+  nativeProgress(json)
+  if(closed&&durable)finalProgressSent=true
  }
  private fun showError(message:String){reportedError=true;emit(false);command("set","pause","yes");loading.visibility=View.GONE;skipCountdown.visibility=View.GONE;nextEpisodeButton.visibility=View.GONE;skipButton.visibility=View.GONE;sheet?.dismiss();sheet=PrimioSheet(this,tr("Lecture indisponible")).apply{section(message);option(tr("Revenir aux sources")){requestEpisode(options.optString("currentVideoId"),false)};show()}}
  private fun loadLogo(view:ImageView,url:String){
@@ -632,6 +702,16 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   if(!loaded||reportedError||duration<=0||position/duration>=0.99||last.optBoolean("eof"))return false
   val segments=options.optJSONArray("skipSegments")?:JSONArray()
   return (0 until segments.length()).none{val s=segments.getJSONObject(it);val start=s.optDouble("start",-1.0);val end=s.optDouble("end",-1.0);val reference=s.optDouble("episodeLength",0.0);s.optString("kind")=="outro"&&!cancelledSkips.contains(start)&&start>=0&&end>start&&end<=duration&&position>=start&&(reference==0.0||abs(duration-reference)<max(10.0,duration*0.03))}
+ }
+ private data class PipSnapshot(val paused:Boolean,val aspect:Double,val fill:Boolean,val left:Int,val top:Int,val width:Int,val height:Int)
+ private val surfaceLocation=IntArray(2)
+ private var pipSnapshot:PipSnapshot?=null
+ private fun updatePipParams(paused:Boolean){
+  surface.getLocationInWindow(surfaceLocation)
+  val current=PipSnapshot(paused,last.optDouble("videoAspect",16.0/9.0),fillScreen,surfaceLocation[0],surfaceLocation[1],surface.width,surface.height)
+  if(current==pipSnapshot)return
+  setPictureInPictureParams(pipParams())
+  pipSnapshot=current
  }
  private fun pipParams():android.app.PictureInPictureParams {
   val aspect=last.optDouble("videoAspect",16.0/9.0).takeIf{it.isFinite()&&it>0}?:16.0/9.0

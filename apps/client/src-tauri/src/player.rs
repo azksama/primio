@@ -15,6 +15,7 @@ struct Player {
     last_error: Option<String>,
     loaded: bool,
     ended: bool,
+    tracks_due: std::time::Instant,
     position: f64,
     duration: f64,
 }
@@ -183,6 +184,10 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
             mpv.set_property("start", position.to_string())
                 .map_err(|e| e.to_string())?;
         }
+        // Keep the 250 ms playhead sampling independent of the cost of listing tracks.
+        for (index, name) in ["track-list/count", "aid", "sid"].iter().enumerate() {
+            let _ = mpv.observe_property(name, libmpv2::Format::String, 10 + index as u64);
+        }
         let url = o["url"].as_str().ok_or("URL manquante")?;
         mpv.command("loadfile", &[url]).map_err(|e| e.to_string())?;
         // Subtitles are added on file-loaded, when libmpv has an active file.
@@ -192,6 +197,7 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
             last_error: None,
             loaded: false,
             ended: false,
+            tracks_due: std::time::Instant::now(),
             position,
             duration: 0.0,
         });
@@ -252,6 +258,8 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
         json!({})
     } else {
         let p = unsafe { &mut *(handle as *mut Player) };
+        let was_loaded = p.loaded;
+        let mut refresh_tracks = std::time::Instant::now() >= p.tracks_due;
         for _ in 0..128 {
             let Some(event) = p.mpv.wait_event(0.0) else {
                 break;
@@ -260,6 +268,7 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
                 Ok(
                     libmpv2::events::Event::FileLoaded | libmpv2::events::Event::PlaybackRestart,
                 ) => p.loaded = true,
+                Ok(libmpv2::events::Event::PropertyChange { .. }) => refresh_tracks = true,
                 Ok(libmpv2::events::Event::EndFile(libmpv2::mpv_end_file_reason::Eof)) => {
                     p.ended = true
                 }
@@ -285,15 +294,21 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
         if p.ended && p.duration > 0.0 {
             p.position = p.duration;
         }
-        let count = p
-            .mpv
-            .get_property::<i64>("track-list/count")
-            .unwrap_or(0)
-            .clamp(0, 100);
-        let tracks=(0..count).map(|i|{
+        // Some demuxers update metadata without changing a track ID.
+        let tracks = if refresh_tracks || (!was_loaded && p.loaded) {
+            p.tracks_due = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            let count = p
+                .mpv
+                .get_property::<i64>("track-list/count")
+                .unwrap_or(0)
+                .clamp(0, 100);
+            Some((0..count).map(|i|{
    let field=|name:&str|format!("track-list/{i}/{name}");
    json!({"id":p.mpv.get_property::<i64>(&field("id")).unwrap_or(0),"type":p.mpv.get_property::<String>(&field("type")).unwrap_or_default(),"lang":p.mpv.get_property::<String>(&field("lang")).unwrap_or_default(),"title":p.mpv.get_property::<String>(&field("title")).unwrap_or_default(),"codec":p.mpv.get_property::<String>(&field("codec")).unwrap_or_default(),"channels":p.mpv.get_property::<i64>(&field("demux-channel-count")).unwrap_or(0),"externalUrl":p.mpv.get_property::<String>(&field("external-filename")).unwrap_or_default(),"forced":p.mpv.get_property::<bool>(&field("forced")).unwrap_or(false),"selected":p.mpv.get_property::<bool>(&field("selected")).unwrap_or(false)})
-  }).collect::<Vec<_>>();
+  }).collect::<Vec<_>>())
+        } else {
+            None
+        };
         let aspect = p
             .mpv
             .get_property::<f64>("video-out-params/aspect")

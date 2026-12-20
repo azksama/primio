@@ -5,6 +5,10 @@ local icons = dofile(mp.find_config_file('primio-icons.lua'))
 local config = {}
 local file = io.open(os.getenv('PRIMIO_PLAYER_CONFIG') or '', 'r')
 if file then config = utils.parse_json(file:read('*a')) or {}; file:close() end
+mp.register_script_message('primio-segments',function(raw)
+    local segments=utils.parse_json(raw)
+    if type(segments)=='table' then config.skipSegments=segments end
+end)
 local theme=config.theme or {}
 local neo=theme.material=='neumorphic'
 local function theme_color(key,fallback)

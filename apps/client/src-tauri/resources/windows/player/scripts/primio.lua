@@ -12,6 +12,15 @@ local requested, offered = false, false
 local handled = {}
 local cancelled_segments, watched_edits = {}, {}
 local cancelled_next, inferred_previous = false, false
+mp.register_script_message('primio-segments', function(raw)
+    local segments=utils.parse_json(raw)
+    if type(segments)~='table' then return end
+    local pos=mp.get_property_number('time-pos',0)
+    for _,segment in ipairs(segments) do
+        if segment.start<=pos then cancelled_segments[segment.start]=true end
+    end
+    config.skipSegments=segments
+end)
 mp.register_script_message('cancel-skip', function(key)
     if key=='next' then cancelled_next=true
     else local start=tonumber((key or ''):match(':(.+)$'));if start then cancelled_segments[start]=true end end

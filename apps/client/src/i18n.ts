@@ -1,10 +1,4 @@
 import en from './locales/en.json'
-import de from './locales/de.json'
-import es from './locales/es.json'
-import pt from './locales/pt.json'
-import ja from './locales/ja.json'
-import zhHans from './locales/zh-Hans.json'
-import zhHant from './locales/zh-Hant.json'
 export const appLanguages = [
   ['en', 'English'],
   ['fr', 'Français'],
@@ -15,15 +9,25 @@ export const appLanguages = [
   ['zh-Hans', '简体中文'],
   ['zh-Hant', '繁體中文'],
 ] as const
-const dictionaries: Record<string, Record<string, string>> = {
-  en,
-  de,
-  es,
-  pt,
-  ja,
-  'zh-Hans': zhHans,
-  'zh-Hant': zhHant,
+type Dictionary = Record<string, string>
+const dictionaries: Record<string, Dictionary> = { en }
+const loaders = new Map<string, () => Promise<{ default: Dictionary }>>([
+  ['de', () => import('./locales/de.json')],
+  ['es', () => import('./locales/es.json')],
+  ['pt', () => import('./locales/pt.json')],
+  ['ja', () => import('./locales/ja.json')],
+  ['zh-Hans', () => import('./locales/zh-Hans.json')],
+  ['zh-Hant', () => import('./locales/zh-Hant.json')],
+])
+export const localeReady = (value: string) => !loaders.has(value) || Object.hasOwn(dictionaries, value)
+
+// These chunks ship inside both installers and work offline. Loading a dictionary
+// does not select it, as the user may have switched profiles in the meantime.
+export async function loadLocale(value: string) {
+  const load = loaders.get(value)
+  if (load && !localeReady(value)) dictionaries[value] = (await load()).default
 }
+
 let current = 'en'
 export const locale = () => current
 export function setLocale(value: string) {

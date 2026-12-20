@@ -1,9 +1,10 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
 import { canonicalGenre, genreLabel } from './genres'
-import { appLanguages, setLocale, t } from './i18n'
+import { loadLocale, appLanguages, setLocale, t } from './i18n'
 import { matchesDiscovery } from './discovery'
 import { isAnime } from './preferences'
 
+beforeAll(async () => { await Promise.all(appLanguages.map(([code]) => loadLocale(code))) })
 afterEach(() => setLocale('en'))
 it('localizes provider genres and surprise picks in every application language', () => {
   const expected = ['Adventure', 'Aventure', 'Abenteuer', 'Aventura', 'Aventura', 'アドベンチャー', '冒险', '冒險']

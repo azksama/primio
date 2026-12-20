@@ -180,23 +180,31 @@ const sufficientMetadata = (m: Meta) =>
 export function clearMetadataCache() {
   metadataCache.clear()
 }
+function metadataKey(addons: Addon[], meta: Meta) {
+  return JSON.stringify([
+    meta.type,
+    meta.id,
+    addons.filter((a) => a.enabled).map((a) => [a.url, a.manifest.version, a.manifest.resources]),
+  ])
+}
+
+export function cachedMetadata(addons: Addon[], meta: Meta) {
+  const entry = metadataCache.get(metadataKey(addons, meta))
+  return entry?.value && Date.now() - entry.at < (entry.value.metadataStatus === 'loaded' ? 300000 : 15000)
+    ? mergeMetadata(entry.value, meta) : undefined
+}
+
 export async function metadata(
   addons: Addon[],
   meta: Meta,
   options: { refresh?: boolean; onUpdate?: (m: Meta) => void } = {},
 ): Promise<Meta> {
-  const key = JSON.stringify([
-    meta.type,
-    meta.id,
-    addons.filter((a) => a.enabled).map((a) => [a.url, a.manifest.version, a.manifest.resources]),
-  ])
+  const key = metadataKey(addons, meta)
   let entry = metadataCache.get(key)
-  if (
-    entry?.value &&
-    !options.refresh &&
-    Date.now() - entry.at < (entry.value.metadataStatus === 'loaded' ? 300000 : 15000)
-  )
-    return mergeMetadata(entry.value, meta)
+  if (!options.refresh) {
+    const cached = cachedMetadata(addons, meta)
+    if (cached) return cached
+  }
   if (!entry) {
     entry = { at: 0, listeners: new Set() }
     metadataCache.set(key, entry)
@@ -244,6 +252,9 @@ export async function metadata(
             : 'unavailable') as Meta['metadataStatus'],
         }
       }
+      // Only progressive consumers need per-response merges. Keep their
+      // objects separate from the final snapshot used for the cache.
+      let latest: ReturnType<typeof combine> | undefined
       for (let offset = 0; offset < urls.length; offset += 4) {
         await Promise.allSettled(
           urls.slice(offset, offset + 4).map(async (url, i) => {
@@ -252,14 +263,17 @@ export async function metadata(
             if (!clean) return
             results[offset + i] = clean
             received = true
-            const updated = combine()
-            current.listeners.forEach((listener) => listener(updated))
+            if (current.listeners.size) {
+              const updated = combine()
+              current.listeners.forEach((listener) => listener(updated))
+            }
           }),
         )
-        if (sufficientMetadata(combine()) && combine().cast?.length && combine().director?.length)
+        latest = combine()
+        if (sufficientMetadata(latest) && latest.cast?.length && latest.director?.length)
           break
       }
-      const result = await datedMetadata(combine())
+      const result = await datedMetadata(latest ?? combine())
       if (received) {
         current.value = result
         current.at = Date.now()

@@ -1,7 +1,7 @@
 import { useProfilePin, PinSettings } from './profile-pin'
 import { applyTheme, resolveTheme } from './themes'
 import { useSwipeNavigation } from './swipe-navigation'
-import { useFeatured, useFeaturedSwipe, featuredDuration } from './featured'
+import { useFeatured, useFeaturedSwipe } from './featured'
 import { genreLabel } from './genres'
 import {
   EmailVerification,
@@ -12,34 +12,26 @@ import { usePlaybackSync, mergePlaybackState } from './playback-sync'
 import { ContinueCard } from './continue-card'
 import { useContinueWatching } from './continue-watching'
 import { defaultSort } from './catalog-sort'
-import { UpdatePanel } from './update-panel'
-import { ImportPanel } from './import-panel'
 import { useAccountSync } from './account-sync'
-import { PluginStore, InstalledPlugins, installPlugin, enableInstalledPlugin } from './plugin-store'
+import { installPlugin, enableInstalledPlugin } from './plugin-actions'
 import { restoreLocalState } from './restore-state'
-import { PluginConfigurationDialog } from './plugin-configuration-dialog'
 import { defaultWatchOrder, importWatchCollection, watchCollectionId } from './watch-collections'
 import { viewingStatus, progressSignature, statusLabel, StatusChoice } from './library-status'
 import { removeProgress } from './progress-deletions'
-import { Collections, collectionKey, SelectablePoster, AddToCollection } from './collections'
+import { collectionKey } from './library-key'
+import { SelectablePoster } from './selectable-poster'
 import { collectionMembers, needsCollectionMetadata, sortCollection } from './collection-rules'
 import { useCollectionMetadata } from './collection-metadata'
 import { useInterfaceFont } from './interface-font'
-import { DiagnosticsPanel } from './diagnostics-panel'
 import { recordDiagnostic } from './diagnostics'
 import { useTvMode } from './tv'
-import { IntegrationsPanel } from './integrations-panel'
-import { MetadataSettings } from './metadata-settings'
-import { CastPanel, type CastTarget } from './cast-panel'
+import type { CastTarget } from './cast-panel'
 import { useAnimeClassification } from './anime-classification'
 import { equivalentSources, rememberSource, previouslyUsedSource, failSavedSource } from './source-preferences'
 import { PasswordField } from './password-field'
 import { CopyTitle, ContentLogo } from './copy-title'
 import { Dialog, Empty } from './app-ui'
-import { PluginCatalog } from './plugin-catalog'
 import { trailerUrl } from './content'
-import { TrailerPlayer } from './trailer-player'
-import { ViewingHistory } from './history'
 import { CrashConsent } from './crash-consent'
 import { AddonHealthStatus, useAddonHealth } from './addon-health'
 import { SeasonalAnime, seasonOptions, currentSeason } from './seasonal'
@@ -54,14 +46,15 @@ import {
   VoiceSearch,
 } from './discovery-panel'
 import { matchesDiscovery, type DiscoveryFilters } from './discovery'
-import { setLocale } from './i18n'
+import { loadLocale, localeReady, setLocale } from './i18n'
 import { Recommendations } from './recommendations'
-import { Onboarding } from './onboarding'
-import { CreateSession } from './create-session'
 import { episodeQueue, playbackTitle, watchVideoId } from './episodes'
 import { version } from '../package.json'
 import { MediaImage, CardSkeleton } from './media-image'
 import {
+  lazy,
+  Suspense,
+  type ComponentType,
   useLayoutEffect,
   useEffect,
   useMemo,
@@ -107,10 +100,11 @@ import { listen } from '@tauri-apps/api/event'
 import { activatePlugin, pluginSchema, rankSources, type PrimioPlugin, type WatchOrder } from '@primio/sdk'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { parseDeepLink } from './deeplinks'
+import { nearEnd, prepareExtras } from './playback-preparation'
 import { skipSegments } from './skip'
 import { Downloads, playerOptions, type OfflineItem } from './downloads'
 import { Choice, Toggle, Description } from './components'
-import { AddonIcon, Episodes, Preferences, Profiles } from './components'
+import { AddonIcon, Episodes, Profiles } from './components'
 import {
   audioPreference,
   createState,
@@ -132,9 +126,36 @@ import {
   type NativeProgress,
 } from './progress'
 import { CatalogFeed, ProgressiveList, useDebounced } from './progressive'
-import { catalog, inspectAddon, metadata, streams, subtitles, playbackUrl, type StreamResults } from './addons'
+import { catalog, inspectAddon, cachedMetadata, metadata, streams, subtitles, playbackUrl, type StreamResults } from './addons'
 import { api, openLink, readSecure, writeSecure, isAndroid, scrollToTop } from './platform'
 import type { Addon, Meta, Stream, UserState, Subtitle } from './types'
+
+// A slow panel must never hide the navigation, the active page or a playing video.
+function panel<P extends object>(load: () => Promise<ComponentType<P>>) {
+  const Component = lazy(async () => ({ default: await load() }))
+  return function Panel(props: P) {
+    return <Suspense fallback={<div className="muted" role="status">{t('Chargement…')}</div>}>
+      <Component {...props} />
+    </Suspense>
+  }
+}
+const UpdatePanel = panel(() => import('./update-panel').then(m => m.UpdatePanel))
+const ImportPanel = panel(() => import('./import-panel').then(m => m.ImportPanel))
+const PluginConfigurationDialog = panel(() => import('./plugin-configuration-dialog').then(m => m.PluginConfigurationDialog))
+const DiagnosticsPanel = panel(() => import('./diagnostics-panel').then(m => m.DiagnosticsPanel))
+const IntegrationsPanel = panel(() => import('./integrations-panel').then(m => m.IntegrationsPanel))
+const MetadataSettings = panel(() => import('./metadata-settings').then(m => m.MetadataSettings))
+const PluginCatalog = panel(() => import('./plugin-catalog').then(m => m.PluginCatalog))
+const TrailerPlayer = panel(() => import('./trailer-player').then(m => m.TrailerPlayer))
+const ViewingHistory = panel(() => import('./history').then(m => m.ViewingHistory))
+const Onboarding = panel(() => import('./onboarding').then(m => m.Onboarding))
+const CreateSession = panel(() => import('./create-session').then(m => m.CreateSession))
+const CastPanel = panel(() => import('./cast-panel').then(m => m.CastPanel))
+const Preferences = panel(() => import('./preference-panel').then(m => m.Preferences))
+const Collections = panel(() => import('./collections').then(m => m.Collections))
+const AddToCollection = panel(() => import('./collections').then(m => m.AddToCollection))
+const PluginStore = panel(() => import('./plugin-store').then(m => m.PluginStore))
+const InstalledPlugins = panel(() => import('./plugin-store').then(m => m.InstalledPlugins))
 
 const empty = createState()
 type Tab =
@@ -222,6 +243,7 @@ export default function App() {
   useTvMode(state.settings.tvMode)
   const [slideDirection, setSlideDirection] = useState('left')
   const pageRef = useRef<HTMLDivElement>(null)
+  const posterOrigin = useRef<DOMRect | null>(null)
   const navigationHistory = useRef<Tab[]>([])
   const backAction = useRef<() => void>(() => {})
   const recoverSource = useRef<() => void>(() => {})
@@ -277,10 +299,14 @@ export default function App() {
     sourceSequence = useRef(0),
     detailSequence = useRef(0)
   const playbackScope = JSON.stringify([token ? email : 'local', state.activeProfileId])
+  const warmed = useRef<{ key: string; at: number; extras: ReturnType<typeof prepareExtras> } | null>(null)
+  const warmNext = useRef<((event: NativeProgress) => void) | null>(null)
   const previousPlaybackScope = useRef(playbackScope)
   useLayoutEffect(() => {
     if (previousPlaybackScope.current === playbackScope) return
     previousPlaybackScope.current = playbackScope
+    warmNext.current = null
+    warmed.current = null
     ++sourceSequence.current
     ++detailSequence.current
     sourceResume.current = null
@@ -300,7 +326,17 @@ export default function App() {
   const searchQuery = useDebounced(query)
   const [pendingLink, setPendingLink] = useState('')
   const [addonsLoading, setAddonsLoading] = useState(true)
-  setLocale(state.settings.uiLanguage)
+  const language = state.settings.uiLanguage
+  const [, refreshLocale] = useState(0)
+  if (localeReady(language)) setLocale(language)
+  useEffect(() => {
+    if (localeReady(language)) return
+    let active = true
+    void loadLocale(language).then(() => {
+      if (active) refreshLocale(n => n + 1)
+    }).catch(() => { if (active) setError(t('Langue indisponible.')) })
+    return () => { active = false }
+  }, [language])
   const releases = useReleases(
     state,
     catalogAddons,
@@ -312,7 +348,6 @@ export default function App() {
     [state.library, releases.metas],
   )
   const currentPlayback = useRef<Playback | null>(null)
-  usePlaybackSync(state, setState, token, ready && !loggingOut)
   const profilePins = useProfilePin(token ? email.toLowerCase() : 'local')
   const activeProfile = state.profiles.find((p) => p.id === state.activeProfileId)!
   const profileLocked = !profilePins.isUnlocked(activeProfile)
@@ -327,6 +362,7 @@ export default function App() {
     ready && !loggingOut,
     setSyncVersion,
   )
+  usePlaybackSync(state, setState, token, ready && !loggingOut, accountSync.modern, accountSync.acknowledged)
   const importSync = { syncing: accountSync.syncing, pending: !!state.pendingImports?.length }
   const continuing = useContinueWatching(state.progress, catalogAddons, (token ? email : 'local') + ':' + state.activeProfileId, ready)
   currentPlayback.current = playback
@@ -338,7 +374,8 @@ export default function App() {
   useEffect(() => {
     let active = true
     setRestoreError(false)
-    void restoreLocalState().then(saved => {
+    void restoreLocalState().then(async saved => {
+      if (saved.state) await loadLocale(saved.state.settings.uiLanguage).catch(() => {})
       if (active) {
         setOnboarding(saved.onboarding)
         if (saved.state) setState(saved.state)
@@ -470,6 +507,7 @@ export default function App() {
     const unlisten = listen<NativeProgress>('player-progress', (e) => {
       if ((e.payload.context?.accountId ?? 'local') === (token ? email : 'local'))
         setState((s) => mergeNativeProgress(s, e.payload))
+      if (!e.payload.closed && !e.payload.requestedVideoId) warmNext.current?.(e.payload)
       if (e.payload.requestedVideoId) episodeRequest.current(e.payload)
       if (e.payload.closed && currentPlayback.current?.videoId === e.payload.context?.videoId && e.payload.updatedAt >= currentPlayback.current.startedAt)
         setPlayback(null)
@@ -680,8 +718,10 @@ export default function App() {
   async function details(meta: Meta, refresh = false) {
     savePageScroll()
     const seq = ++detailSequence.current
-    setSelected(meta)
-    setDetailLoading(true)
+    const cached = !refresh && cachedMetadata(catalogAddons, meta)
+    setSelected(cached || meta)
+    setDetailLoading(!cached)
+    if (cached) return
     try {
       const m = await metadata(catalogAddons, meta, {
         refresh,
@@ -758,6 +798,9 @@ export default function App() {
         setSourceTarget({ meta, id })
       }
       const videoId = id
+      const saved = state.settings.sourcePreferences?.find(p =>
+        p.contentId === meta.type + ':' + meta.id && p.videoId === videoId)
+      let early: Promise<boolean> | undefined
       const [r, fullMeta] = await Promise.all([
         streams(catalogAddons, meta.type, videoId, (result) => {
           if (seq !== sourceSequence.current) return
@@ -765,10 +808,21 @@ export default function App() {
           const ordered = result.groups.flatMap(group => equivalentSources(rankSources(result.items.filter(s => s.addonKey === group.key), plugins), state.settings, meta).items)
           setSourceList(ordered)
           setSourceLoading(result.pending > 0)
+          if (!forcePicker && !early && saved?.fingerprint && !saved.failedAt &&
+              result.groups.some(g => g.key === saved.provider && !g.pending && !g.failed) &&
+              !result.groups.some(g => g.key === saved.provider && g.pending)) {
+            early = previouslyUsedSource(ordered, state.settings, meta, videoId).then(async stream => {
+              if (!stream || seq !== sourceSequence.current || launchLock.current) return false
+              await play(stream, { meta, id: videoId })
+              return true
+            }).catch(() => false)
+          }
         }),
         meta.logo && (meta.type === 'movie' || meta.videos?.length) ? Promise.resolve(meta) : metadata(catalogAddons, meta),
       ])
       if (seq !== sourceSequence.current) return
+      if (early && await early) return
+      if (seq !== sourceSequence.current || launchLock.current) return
       meta = fullMeta
       setSourceTarget({ meta, id })
       void skipSegments(meta, id, state.settings).catch(() => {})
@@ -884,20 +938,26 @@ export default function App() {
         await openLink(url)
         return
       }
-      const subs = [
-        ...(stream.subtitles ?? []),
-        ...(await subtitles(catalogAddons, target.meta.type, target.id)),
-      ]
-      const segments = await Promise.race([
-        skipSegments(target.meta, target.id, state.settings),
-        new Promise<never[]>((resolve) => setTimeout(() => resolve([]), 8000)),
+      const native = isTauri()
+      const external = state.settings.player === 'external' && isAndroid()
+      const { aniSkip, skipIntro, skipRecaps, autoNextEpisode } = state.settings
+      const extrasKey = (id: string) => JSON.stringify([playbackScope, target.meta.type, target.meta.id, id,
+        catalogAddons.map(a => a.url), aniSkip, skipIntro, skipRecaps])
+      const prepare = (id: string) => prepareExtras(
+        subtitles(catalogAddons, target.meta.type, id), skipSegments(target.meta, id, state.settings))
+      const cached = warmed.current
+      warmed.current = null
+      const extras = external ? prepareExtras(Promise.resolve([]), Promise.resolve([])) :
+        cached && cached.key === extrasKey(target.id) && Date.now() - cached.at < 90_000
+          ? cached.extras : prepare(target.id)
+      const [remembered, options] = await Promise.all([
+        rememberSource(state.settings, target.meta, target.id, stream),
+        native ? playerOptions(state.settings) : undefined,
+        native ? undefined : extras.settled,
       ])
       if (sequence !== sourceSequence.current) return
-      const remembered = await rememberSource(state.settings, target.meta, target.id, stream)
-      if (sequence !== sourceSequence.current) return
+      const { subs, segments, afterOpen } = extras.snapshot(stream.subtitles ?? [])
       const fingerprint = remembered.sourcePreferences?.find(p => p.contentId === target.meta.type + ':' + target.meta.id && p.videoId === target.id)?.fingerprint
-      const options = isTauri() ? await playerOptions(state.settings) : undefined
-      if (sequence !== sourceSequence.current) return
       const p = { meta: target.meta, videoId: target.id, stream, url, subs, fingerprint,
         startedAt: Date.now(), profileId: state.activeProfileId, accountId: token ? email : 'local' }
       setState(s => ({ ...s, settings: { ...s.settings, sourcePreferences: remembered.sourcePreferences } }))
@@ -910,14 +970,27 @@ export default function App() {
             ? resumePosition(state.progress, target.meta.type, target.id)
             : 0
       if (isTauri()) {
+        const mediaSession = crypto.randomUUID?.() ?? Date.now() + '-' + sequence
+        const queue = episodeQueue(target.meta, target.id, Date.now(), hideSpoilers, state.progress)
+        const current = () => currentPlayback.current === p && previousPlaybackScope.current === playbackScope
+        warmNext.current = autoNextEpisode && queue.nextVideoId && !external ? event => {
+          if (!current() || event.updatedAt < p.startedAt || event.context?.videoId !== p.videoId ||
+              event.context.profileId !== p.profileId || (event.context.accountId ?? 'local') !== p.accountId ||
+              !nearEnd(event.position, event.duration) || !navigator.onLine ||
+              (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
+          warmNext.current = null
+          // The queue already contains episode metadata. Never open a stream or download video here.
+          warmed.current = { key: extrasKey(queue.nextVideoId), at: Date.now(), extras: prepare(queue.nextVideoId) }
+        } : null
         await invoke('play_media', {
           url,
           title: playbackTitle(target.meta, target.id),
-          external: state.settings.player === 'external' && isAndroid(),
+          external,
           position,
           playerExtra: JSON.stringify({
             theme: resolveTheme(plugins, state.settings.oledAccent),
-            ...episodeQueue(target.meta, target.id, Date.now(), hideSpoilers, state.progress),
+            mediaSession,
+            ...queue,
             ...options,
             trackPreferences: state.settings.trackPreferences?.find(
               (p) => p.contentId === target.meta.id,
@@ -961,7 +1034,11 @@ export default function App() {
           autoSkipIntro: state.settings.autoSkipIntro,
         })
         if (sequence !== sourceSequence.current) return
-        if (state.settings.player === 'external' && isAndroid()) setPlayback(null)
+        if (external) setPlayback(null)
+        else afterOpen(current, patch => {
+          void invoke('update_media', { session: mediaSession, ...patch })
+            .catch(() => recordDiagnostic('player', 'Optional media update failed'))
+        })
       } else if (state.settings.player === 'external') {
         setPlayback(null)
         throw Error(t('Le choix des lecteurs externes est disponible dans l’application Android.'))
@@ -1275,7 +1352,7 @@ export default function App() {
       aria-label={m.name}
       onClick={() => details(m)}
     >
-      <MediaImage src={m.poster} />
+      <MediaImage src={m.poster} poster />
       {isWatched(findProgress(state.progress, m.type, m.id)) && (
         <span className="watched-badge">
           <Check size={14} /> {t('Vu')}
@@ -1303,8 +1380,11 @@ export default function App() {
       return changed ? { ...s, library } : s
     })
   }, [collectionMetadata.metas])
-  const members = activeCollection ? collectionMembers(activeCollection, state.library, libraryMetas, state.progress, state.settings) : state.library
-  const visibleLibrary = sortCollection(members
+  const showingLibrary = tab === 'library' && !selected && !pluginPage
+  const members = showingLibrary && activeCollection
+    ? collectionMembers(activeCollection, state.library, libraryMetas, state.progress, state.settings)
+    : state.library
+  const visibleLibrary = !showingLibrary ? [] : sortCollection(members
     .filter(
       (m) =>
         matchesCategory(m, libraryFilter) &&
@@ -1384,6 +1464,23 @@ export default function App() {
       cancelAnimationFrame(frame)
       target.removeEventListener('scroll', remember)
     }
+  }, [screenKey])
+  useLayoutEffect(() => {
+    const from = posterOrigin.current
+    posterOrigin.current = null
+    if (!selected || !from || !from.width || document.documentElement.dataset.motion === 'reduced' ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const art = pageRef.current?.querySelector<HTMLElement>('.detail-art > .media-image')
+    if (!art?.animate) return
+    const to = art.getBoundingClientRect()
+    if (!to.width || !to.height) return
+    const x = from.left + from.width / 2 - to.left - to.width / 2
+    const y = from.top + from.height / 2 - to.top - to.height / 2
+    const transition = art.animate([
+      { transform: 'translate(' + x + 'px, ' + y + 'px) scale(' + Math.min(1, from.width / to.width) + ')', opacity: .7 },
+      { transform: 'none', opacity: 1 },
+    ], { duration: 185, easing: 'cubic-bezier(.2,.8,.2,1)' })
+    return () => transition.cancel()
   }, [screenKey])
   const featuredSwipe = useFeaturedSwipe(featured.index, featured.items.length, featured.setIndex)
   const homePage = (
@@ -1480,10 +1577,9 @@ export default function App() {
               )}
               onClick={() => featured.setPaused(!featured.paused)}
             >
-              <svg key={featured.cycle + ':' + featured.running} className="featured-clock" viewBox="0 0 40 40" aria-hidden="true">
+              <svg className="featured-clock" viewBox="0 0 40 40" aria-hidden="true">
                 <circle className="clock-track" cx="20" cy="20" r="17" />
-                <circle className="clock-time" cx="20" cy="20" r="17" pathLength="1"
-                  style={{ strokeDashoffset: 1 - featured.remaining / featuredDuration }} />
+                <circle ref={featured.clockRef} className="clock-time" cx="20" cy="20" r="17" pathLength="1" />
               </svg>
               {featured.paused ? <Play size={15} /> : <Pause size={15} />}
             </button>
@@ -1859,6 +1955,9 @@ export default function App() {
       )}
       <div
         ref={pageRef}
+        onClickCapture={event => {
+          posterOrigin.current = (event.target as Element).closest('.poster')?.getBoundingClientRect() ?? null
+        }}
         inert={!ready || onboarding || profileGate || profileLocked}
         className={'page-slide slide-' + slideDirection}
       >
@@ -1867,7 +1966,7 @@ export default function App() {
         {selected ? (
           <main className="detail">
             <div className="detail-art">
-              <MediaImage src={selected.background ?? selected.poster} eager />
+              <MediaImage key={screenKey} src={selected.background ?? selected.poster} fallback={selected.poster} eager retain />
               <ContentLogo src={selected.logo} title={selected.name} />
               <div className="detail-toolbar">
                 <button className="icon glass" aria-label={t('Retour')} onClick={goBack}>
@@ -1888,6 +1987,7 @@ export default function App() {
                     aria-label={
                       saved(selected) ? t('Retirer de ma liste') : t('Ajouter à ma liste')
                     }
+                    aria-pressed={saved(selected)}
                     onClick={() => bookmark(selected)}
                   >
                     <Bookmark fill={saved(selected) ? 'currentColor' : 'none'} />
@@ -2296,7 +2396,7 @@ export default function App() {
                       onSelect={() => selectLibraryItem(m)}
                       onOpen={() => details(m)}
                     >
-                      <MediaImage src={m.poster} />
+                      <MediaImage src={m.poster} poster />
                       {isWatched(findProgress(state.progress, m.type, m.id)) && (
                         <span className="watched-badge">
                           <Check size={14} /> {t('Vu')}

@@ -36,6 +36,23 @@ const rules = (
   match: 'all' | 'any' = 'all',
 ): CollectionRules => ({ version: 1, match: 'all', groups: [{ id: 'g', match, conditions }] })
 describe('Smart collection rules', () => {
+  it('keeps numeric title order, library tie breaks and original objects', () => {
+    const titles = ['Été 10', 'Été 2', 'ete 2'].map((name, i) => ({
+      ...movie,
+      name,
+      id: String(i),
+    }))
+    const result = sortCollection(
+      [...titles].reverse(),
+      [{ key: 'name', direction: 'asc' }],
+      titles,
+      [{ ...titles[0], name: 'A' }],
+      [],
+      defaults,
+    )
+    expect(result.map((item) => item.id)).toEqual(['1', '2', '0'])
+    expect(result[0]).toBe(titles[1])
+  })
   it('combines AND within groups and OR across groups', () => {
     const r = rules([condition('type', 'anime'), condition('rating', '7.5', 'gte')])
     r.match = 'any'
@@ -146,9 +163,22 @@ describe('Smart collection rules', () => {
   })
   it('keeps empty rating strings unknown rather than treating them as zero', () => {
     const missing = { ...unknown, imdbRating: ' ' }
-    expect(matchesRules(missing, rules([condition('rating', '1', 'lte')]), [], defaults)).toBe(false)
-    expect(matchesRules(missing, rules([condition('rating', '5', 'not')]), [], defaults)).toBe(false)
-    expect(sortCollection([missing, movie], [{ key: 'rating', direction: 'asc' }], [missing, movie], [], [], defaults)).toEqual([movie, missing])
+    expect(matchesRules(missing, rules([condition('rating', '1', 'lte')]), [], defaults)).toBe(
+      false,
+    )
+    expect(matchesRules(missing, rules([condition('rating', '5', 'not')]), [], defaults)).toBe(
+      false,
+    )
+    expect(
+      sortCollection(
+        [missing, movie],
+        [{ key: 'rating', direction: 'asc' }],
+        [missing, movie],
+        [],
+        [],
+        defaults,
+      ),
+    ).toEqual([movie, missing])
   })
   it('saves rules per profile and merges remote changes without resurrecting exclusions', () => {
     const state = createState()

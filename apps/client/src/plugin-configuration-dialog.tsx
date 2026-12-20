@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { PrimioPlugin, WatchOrder } from '@primio/sdk'
 import { DialogShell } from './dialog-shell'
-import { Preferences } from './components'
+import { Preferences } from './preference-panel'
 import { PluginConfiguration } from './plugin-configuration'
 import { defaultWatchOrder } from './watch-collections'
 import { Check, LoaderCircle, X } from './icons'

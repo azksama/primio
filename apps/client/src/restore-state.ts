@@ -1,7 +1,6 @@
 import { pluginSchema } from '@primio/sdk'
 import { readSecure } from './platform'
 import { normalizeState } from './preferences'
-import { upgradeStorePlugin } from './plugin-store'
 
 // Read and parse the complete snapshot before enabling persistence. A failed
 // read must never replace the user's stored library with initial empty state.
@@ -17,6 +16,9 @@ export async function restoreLocalState(read = readSecure) {
     throw Error('Invalid local session')
   const plugins = installed ? JSON.parse(installed) : []
   if (!Array.isArray(plugins)) throw Error('Invalid local plugins')
+  const parsed = plugins.map(plugin => pluginSchema.parse(plugin))
+  const upgrade = parsed.some(p => p.id === 'primio.star-wars' && p.author === 'Primio' && p.version === '1.0.0')
+    ? (await import('./plugin-store')).upgradeStorePlugin : undefined
   return {
     state,
     session: {
@@ -24,7 +26,7 @@ export async function restoreLocalState(read = readSecure) {
       email: parsedSession.email ?? '',
       version: Number.isSafeInteger(parsedSession.version) && parsedSession.version >= 0 ? parsedSession.version : 0,
     },
-    plugins: plugins.map(plugin => upgradeStorePlugin(pluginSchema.parse(plugin))),
+    plugins: upgrade ? parsed.map(upgrade) : parsed,
     onboarding: onboarded !== 'done',
   }
 }

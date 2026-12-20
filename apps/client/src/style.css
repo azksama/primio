@@ -3202,3 +3202,22 @@ dialog.trailer-dialog {
 @media(max-width:480px) { .metadata-settings { padding:18px; } .metadata-help { margin-left:0; } }
 .loading.source-loading { padding:8px 0; margin:8px 0 14px; min-height:0; justify-content:flex-start; font-size:13px; }
 .loading.source-loading svg { width:18px; height:18px; }
+
+.poster-grid.windowed { overflow-anchor: none }
+.poster-grid.windowed .poster > small { white-space: nowrap }
+.media-image .image-previous { position: absolute; inset: 0 }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .detail-actions button[aria-pressed]:active svg,
+  :root:not([data-motion="reduced"]) .poster:active > .media-image {
+    transform: scale(.965);
+    transition: transform 80ms ease-out;
+  }
+  :root:not([data-motion="reduced"]) .detail-actions button[aria-pressed="true"] svg {
+    animation: saved-feedback 180ms ease-out;
+  }
+}
+@keyframes saved-feedback {
+  0% { transform: scale(.9) }
+  45% { transform: scale(1.12) }
+  100% { transform: scale(1) }
+}

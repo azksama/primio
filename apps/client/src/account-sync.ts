@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 import { api, readSecure } from './platform'
 import { normalizeState, snapshotState } from './preferences'
 import { mergePlaybackState } from './playback-sync'
@@ -7,6 +15,19 @@ import { createSyncQueue } from './sync-queue'
 import { persistAccountSync } from './sync-storage'
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+// The API validator can reorder object keys. A different field order must not
+// produce a PUT, advance the revision or wake every device. Array order matters.
+export function sameSnapshot(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length &&
+    a.every((value, i) => sameSnapshot(value, b[i]))
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(b)) return false
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>
+  const keys = Object.keys(left).filter(k => left[k] !== undefined)
+  return keys.length === Object.keys(right).filter(k => right[k] !== undefined).length &&
+    keys.every(k => Object.hasOwn(right, k) && sameSnapshot(left[k], right[k]))
+}
+
 const key = (v: any): string | undefined =>
   v && typeof v === 'object'
     ? v.contentId
@@ -100,7 +121,12 @@ export function mergeAccount(
   local: UserState,
   remote: UserState | null,
 ): UserState {
-  if (!remote) return syncSnapshot(local)
+  // Use the server's chronological order and deletion rules on the very first
+  // upload, too. Otherwise the playback queue immediately rewrites that state.
+  if (!remote) {
+    const initial = syncSnapshot(local)
+    return mergePlaybackState({ ...initial, collections: initial.collections ?? [] }, [])
+  }
   const l = syncSnapshot(local),
     r = syncSnapshot(normalizeState(remote))
   // On the first connection, server preferences win; local titles are retained.
@@ -155,21 +181,44 @@ export function mergeAccount(
   )
 }
 
+type Revision = { version: number; state: UserState | null; changes?: number }
+type PlaybackFields = Pick<UserState['profiles'][number], 'id' | 'progress' | 'deletedProgress' | 'lastPlaybackAt'>
+
+export function playbackRevision(base: UserState, version: number, patch: { version: number; profiles?: PlaybackFields[] }): Revision | undefined {
+  if (patch.version !== version + 1 || !patch.profiles || patch.profiles.length !== base.profiles.length) return
+  const byId = new Map(patch.profiles.map(p => [p.id, p]))
+  if (!base.profiles.every(p => byId.has(p.id))) return
+  const profiles = base.profiles.map(profile => {
+    const { progress, deletedProgress, lastPlaybackAt } = byId.get(profile.id)!
+    return { ...profile, progress, deletedProgress, lastPlaybackAt }
+  })
+  const active = profiles.find(p => p.id === base.activeProfileId)
+  if (!active) return
+  return { changes: 1, version: patch.version, state: {
+    ...base, profiles, progress: active.progress, deletedProgress: active.deletedProgress,
+  } }
+}
+
 export async function synchronizeAccount(
   local: UserState,
   baseline: UserState | null,
   token: string,
   request = api,
+  options?: { playbackFrom?: number; capability: (enabled: boolean) => void },
 ) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const remote = await request<{ version: number; state: UserState | null }>(
-      '/account/sync',
-      'GET',
-      undefined,
-      token,
-    )
+    let delta: Revision | undefined
+    if (!attempt && options?.playbackFrom !== undefined && baseline) {
+      const version = options.playbackFrom
+      const patch = await request<{ version: number; profiles?: PlaybackFields[] }>(
+        '/account/sync/changes', 'POST', { version, readProgress: true }, token,
+      ).catch(() => undefined)
+      if (patch) delta = playbackRevision(baseline, version, patch)
+    }
+    const remote = delta ?? await request<Revision>('/account/sync', 'GET', undefined, token)
+    options?.capability(remote.changes === 1)
     const state = mergeAccount(baseline, local, remote.state)
-    if (remote.state && equal(syncSnapshot(remote.state), state))
+    if (remote.state && sameSnapshot(syncSnapshot(remote.state), state))
       return { state, version: remote.version }
     try {
       const saved = await request<{ version: number }>(
@@ -194,15 +243,21 @@ export function useAccountSync(
   ready: boolean,
   setVersion: Dispatch<SetStateAction<number>>,
 ) {
+  const modern = useRef(false)
+  const acknowledged = useRef<PlaybackFields[] | undefined>(undefined)
   const current = useRef(state)
   current.current = state
   const run = useRef<() => Promise<void>>(async () => {})
   const [status, setStatus] = useState({ syncing: false, error: '', lastSync: 0 })
   const trigger = useCallback(() => run.current(), [])
   useEffect(() => {
+    modern.current = false
+    acknowledged.current = undefined
     if (!ready || !token || !account) return
+    let lastFull = 0, playbackFrom: number | undefined, disabledUntil = 0
     let active = true,
       baseline: UserState | null = null,
+      persisted: UserState | undefined,
       version = -1
     const owner = account.trim().toLowerCase()
     const loaded = readSecure('accountSync').then((raw) => {
@@ -219,22 +274,49 @@ export function useAccountSync(
       setStatus((s) => ({ ...s, syncing: true, error: '' }))
       const sent = current.current
       try {
-        const result = await synchronizeAccount(sent, baseline, token)
-        if (!active) return
-        current.current = mergeAccount(syncSnapshot(sent), current.current, result.state)
-        setState((now) => {
-          const next = mergeAccount(syncSnapshot(sent), now, result.state)
-          next.pendingImports = now.pendingImports?.filter(
-            (p) => p.account !== owner || !sent.pendingImports?.some((s) => s.id === p.id),
-          )
-          return equal(now, next) ? now : next
+        const hint = playbackFrom
+        playbackFrom = undefined
+        const result = await synchronizeAccount(sent, baseline, token, api, {
+          playbackFrom: hint === version ? hint : undefined,
+          capability: enabled => {
+            if (active) modern.current = enabled && Date.now() >= disabledUntil
+          },
         })
-        if (!(await persistAccountSync(owner, current.current, result.state, () => active))) return
+        if (!active) return
+        // A periodic reconciliation still reads the server. Skip both vault
+        // writes only for the exact local state previously saved by this session
+        // and an unchanged server snapshot (older servers may reuse a version).
+        const local = current.current
+        // Never echo a remote progress update back through the playback queue.
+        if (modern.current) acknowledged.current = result.state.profiles
+        if (
+          persisted !== sent ||
+          local !== sent ||
+          version !== result.version ||
+          !sameSnapshot(baseline, result.state)
+        ) {
+          const base = syncSnapshot(sent)
+          const apply = (now: UserState) => {
+            const next = mergeAccount(base, now, result.state)
+            next.pendingImports = now.pendingImports?.filter(
+              (p) => p.account !== owner || !sent.pendingImports?.some((s) => s.id === p.id),
+            )
+            return equal(now, next) ? now : next
+          }
+          const merged = apply(local)
+          current.current = merged
+          setState((now) => (now === local ? merged : apply(now)))
+          persisted = undefined
+          if (!(await persistAccountSync(owner, merged, result.state, () => active))) return
+          persisted = merged
+        }
+        if (hint === undefined) lastFull = Date.now()
         baseline = result.state
         version = result.version
         setVersion(result.version)
         setStatus({ syncing: false, error: '', lastSync: Date.now() })
       } catch (error) {
+        lastFull = 0
         if (active)
           setStatus((s) => ({
             ...s,
@@ -249,12 +331,12 @@ export function useAccountSync(
           setStatus((s) => ({ ...s, syncing: false, error: 'Synchronization unavailable' }))
       })
     run.current = sync
-    void sync()
     const visible = () => {
       if (document.visibilityState === 'visible') void sync()
     }
     const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden') void sync()
+      if (document.visibilityState !== 'hidden' && (!modern.current || !lastFull || Date.now() - lastFull >= 300_000))
+        void sync()
     }, 30000)
     // Read only the revision while idle. Download/merge the snapshot as soon as
     // another device changes addons, profiles, settings or playback.
@@ -263,16 +345,20 @@ export function useAccountSync(
       if (!active || checking || !navigator.onLine || document.visibilityState === 'hidden') return
       checking = true
       try {
-        const result = await api<{ version: number }>(
-          '/account/sync/version',
-          'GET',
-          undefined,
-          token,
-        )
-        if (active && Number.isSafeInteger(result?.version) && result.version !== version)
+        const from = version
+        const watch = modern.current && from >= 0
+        const result = watch
+          ? await api<{ version: number; playbackOnly?: boolean }>('/account/sync/changes', 'POST', { version: from }, token)
+          : await api<{ version: number; playbackOnly?: boolean }>('/account/sync/version', 'GET', undefined, token)
+        if (active && Number.isSafeInteger(result?.version) && result.version !== version && from === version) {
+          if (watch && result.playbackOnly && result.version === from + 1) playbackFrom = from
           await sync()
+        }
       } catch {
-        /* The regular reconciliation also supports older/offline servers. */
+        if (active && modern.current) {
+          modern.current = false
+          disabledUntil = Date.now() + 60_000
+        }
       } finally {
         checking = false
       }
@@ -291,13 +377,22 @@ export function useAccountSync(
       document.removeEventListener('visibilitychange', visible)
     }
   }, [token, account, ready, setState, setVersion])
-  const changes = JSON.stringify({
-    addons: state.addons,
-    profiles: snapshotState(state).profiles.map(({ progress: _p, lastPlaybackAt: _t, ...p }) => p),
-    pending: state.pendingImports,
-  })
+  const changes = useMemo(
+    () =>
+      !ready || !token
+        ? ''
+        : JSON.stringify({
+            addons: state.addons,
+            profiles: snapshotState(state).profiles.map(
+              ({ progress: _p, lastPlaybackAt: _t, ...p }) => p,
+            ),
+            pending: state.pendingImports,
+          }),
+    [ready, token, state],
+  )
+  // Session activation and the initial state change are one request.
   useEffect(() => {
     void trigger()
-  }, [changes, trigger])
-  return { ...status, sync: trigger }
+  }, [changes, trigger, ready, token, account, setState, setVersion])
+  return { ...status, sync: trigger, modern, acknowledged }
 }

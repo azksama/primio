@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { clearMetadataCache, metadata, mergeMetadata } from './addons'
-import type { Addon } from './types'
+import type { Addon, Meta } from './types'
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => false, invoke: vi.fn() }))
 const meta = {
   id: 'tt1',
@@ -16,6 +16,31 @@ const addon = (name: string): Addon => ({
 afterEach(() => {
   vi.unstubAllGlobals()
   clearMetadataCache()
+})
+it('isolates progressive updates and stops after the first complete batch', async () => {
+  const fetch = vi.fn(async () =>
+    Response.json({
+      meta: {
+        ...meta,
+        description: 'Full',
+        genres: ['Drama'],
+        cast: ['Actor'],
+        director: ['Director'],
+        videos: [{ id: 'v', title: 'Original' }],
+      },
+    }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const onUpdate = vi.fn((entry: Meta) => {
+    entry.name = 'Edited'
+  })
+  const result = await metadata(['one', 'two', 'three', 'four', 'five'].map(addon), meta, {
+    onUpdate,
+  })
+  expect(fetch).toHaveBeenCalledTimes(4)
+  expect(onUpdate).toHaveBeenCalledTimes(4)
+  expect(result.name).toBe(meta.name)
+  expect(result.videos?.[0].title).toBe('Original')
 })
 it('fills an incomplete high-priority response from the next addon without erasing artwork', async () => {
   vi.stubGlobal(

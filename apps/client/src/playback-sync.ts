@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react'
 import { mergeDeletions, withoutDeleted, type ProgressDeletion } from './progress-deletions'
 import { api } from './platform'
 import { snapshotState } from './preferences'
@@ -43,11 +43,35 @@ export function mergePlaybackState(
   }
 }
 
+type History = Pick<UserState['profiles'][number], 'id' | 'progress' | 'deletedProgress'>
+
+// Diff against acknowledged entries, never against a request still in flight.
+// A deletion is an explicit tombstone, not an absent title or a changed URL.
+export function playbackDelta(profiles: History[], acknowledged?: History[]): History[] {
+  return profiles.flatMap(({ id, progress, deletedProgress }) => {
+    const saved = acknowledged?.find(p => p.id === id)
+    if (!saved) return [{ id, progress, deletedProgress }]
+    function changed<T extends { type: string; videoId: string }>(items: T[], previous: T[]) {
+      if (items === previous) return []
+      const byId = new Map(previous.map(p => [progressKey(p.type, p.videoId), p]))
+      return items.filter(p => {
+        const old = byId.get(progressKey(p.type, p.videoId))
+        return old !== p && JSON.stringify(old) !== JSON.stringify(p)
+      })
+    }
+    const updates = changed(progress, saved.progress)
+    const deletions = changed(deletedProgress ?? [], saved.deletedProgress ?? [])
+    return updates.length || deletions.length ? [{ id, progress: updates, deletedProgress: deletions }] : []
+  })
+}
+
 export function usePlaybackSync(
   state: UserState,
   setState: Dispatch<SetStateAction<UserState>>,
   token: string,
   ready: boolean,
+  modern: { current: boolean },
+  acknowledged: { current: History[] | undefined },
 ) {
   const current = useRef(state)
   current.current = state
@@ -55,25 +79,26 @@ export function usePlaybackSync(
   useEffect(() => {
     if (!token || !ready) return
     let active = true
+    let lastSent: UserState | undefined
     const queue = createSyncQueue(async () => {
       if (!active || !navigator.onLine) return
       try {
-        const local = snapshotState(current.current)
+        const sent = current.current
+        if (modern.current && sent === lastSent) return
+        const local = snapshotState(sent)
+        const profiles = playbackDelta(local.profiles, modern.current ? acknowledged.current : undefined)
+        if (!profiles.length) return
         const result = await api<{
           profiles: { id: string; progress: Progress[]; deletedProgress?: ProgressDeletion[] }[]
         }>(
           '/account/progress',
           'POST',
-          {
-            profiles: local.profiles.map((p) => ({
-              id: p.id,
-              progress: p.progress,
-              deletedProgress: p.deletedProgress,
-            })),
-          },
+          { profiles },
           token,
         )
         if (!active) return
+        acknowledged.current = result.profiles
+        lastSent = sent
         current.current = mergePlaybackState(current.current, result.profiles)
         setState((s) => {
           const snapshot = snapshotState(s)
@@ -86,7 +111,6 @@ export function usePlaybackSync(
     })
     const sync = () => queue.request()
     run.current = sync
-    void sync()
     const timer = setInterval(sync, 10000)
     window.addEventListener('focus', sync)
     window.addEventListener('online', sync)
@@ -100,11 +124,17 @@ export function usePlaybackSync(
       window.removeEventListener('online', sync)
       document.removeEventListener('visibilitychange', sync)
     }
-  }, [token, ready])
-  const changes = JSON.stringify(
-    snapshotState(state).profiles.map((p) => [p.id, p.progress, p.deletedProgress]),
+  }, [token, ready, modern, acknowledged])
+  const changes = useMemo(
+    () =>
+      !ready || !token
+        ? ''
+        : JSON.stringify(
+            snapshotState(state).profiles.map((p) => [p.id, p.progress, p.deletedProgress]),
+          ),
+    [ready, token, state],
   )
   useEffect(() => {
     void run.current()
-  }, [changes])
+  }, [changes, ready, token])
 }

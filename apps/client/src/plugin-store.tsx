@@ -39,14 +39,7 @@ export function InstalledPlugins({ installed, onConfigure, onToggle, onRemove, o
   </section>
 }
 
-export function installPlugin(list: PrimioPlugin[], candidate: PrimioPlugin) {
-  return [
-    ...list
-      .filter((p) => p.id !== candidate.id)
-      .map((p) => (candidate.theme && p.theme ? { ...p, enabled: false } : p)),
-    { ...candidate, enabled: true },
-  ]
-}
+export { installPlugin, enableInstalledPlugin } from './plugin-actions'
 function PluginIcon({ plugin }: { plugin: PrimioPlugin }) {
   const [failed, setFailed] = useState<string>()
   if (plugin.icon && failed !== plugin.icon) return <span className="plugin-art" aria-hidden="true"><img src={plugin.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(plugin.icon)} /></span>
@@ -55,9 +48,6 @@ function PluginIcon({ plugin }: { plugin: PrimioPlugin }) {
   </span>
   const Icon = plugin.watchOrder ? Clapperboard : plugin.sources ? Play : plugin.layout ? Bookmark : plugin.accessibility || plugin.spoilers ? Eye : Puzzle
   return <span className="plugin-art" aria-hidden="true"><Icon /></span>
-}
-export function enableInstalledPlugin(list: PrimioPlugin[], candidate: PrimioPlugin) {
-  return list.map(p => p.id === candidate.id ? { ...p, enabled:true } : candidate.theme && p.theme ? { ...p, enabled:false } : p)
 }
 export function PluginStore({
   installed,

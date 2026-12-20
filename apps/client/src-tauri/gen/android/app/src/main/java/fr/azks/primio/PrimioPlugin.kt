@@ -29,6 +29,7 @@ import app.tauri.plugin.Invoke
 @InvokeArg class IdArgs {var id:String="";var options:String="{}"}
 @InvokeArg class UpdateArgs {var path:String=""}
 @InvokeArg class TextArgs {var text:String=""}
+@InvokeArg class MediaUpdateArgs {var value:String=""}
 @InvokeArg class CastArgs {var action:String="";var data:String="{}"}
 @TauriPlugin
 class PrimioPlugin(private val activity:Activity):Plugin(activity) {
@@ -54,6 +55,13 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
    invoke.resolve()
   }catch(e:Exception){invoke.reject("Aucun navigateur disponible.")}}
  }
+ @Command fun updateMedia(invoke:Invoke){
+  val data=invoke.parseArgs(MediaUpdateArgs::class.java).value
+  activity.runOnUiThread{
+   try{PlayerActivity.updateSession(org.json.JSONObject(data));invoke.resolve()}
+   catch(_:Exception){invoke.reject("Invalid player update")}
+  }
+ }
  @Command fun play(invoke:Invoke){
   val args=invoke.parseArgs(PlayArgs::class.java)
   activity.runOnUiThread {try{
@@ -76,7 +84,8 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
       .put("subtitleSize",args.subtitleSize).put("playbackSpeed",args.playbackSpeed).put("hardwareDecoding",args.hardwareDecoding).put("cacheSizeGb",args.cacheSizeGb)
       .put("headers",org.json.JSONObject(args.headers)).put("subtitles",org.json.JSONArray(args.subtitles))
     val extra=org.json.JSONObject(args.playerExtra)
-    for(key in listOf("theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
+    PlayerActivity.openingSession(extra.optString("mediaSession"))
+    for(key in listOf("mediaSession","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
     activity.startActivity(Intent(activity,PlayerActivity::class.java).putExtra("options",options.toString()))
    }
    invoke.resolve()

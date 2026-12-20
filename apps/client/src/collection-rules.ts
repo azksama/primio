@@ -1,4 +1,5 @@
 import { collectionKey } from './library-key'
+import { compareTitles } from './catalog-sort'
 import { isAnime } from './preferences'
 import { viewingStatus } from './library-status'
 import { countryCode, durationMinutes } from './discovery'
@@ -67,7 +68,9 @@ export function numericValue(meta: Meta, field: string): number | undefined {
   const rating = meta.rating ?? meta.imdbRating
   const value =
     field === 'rating'
-      ? rating === undefined || typeof rating === 'string' && !rating.trim() ? NaN : Number(rating)
+      ? rating === undefined || (typeof rating === 'string' && !rating.trim())
+        ? NaN
+        : Number(rating)
       : field === 'year'
         ? Number(meta.releaseInfo?.match(/\b\d{4}\b/)?.[0])
         : durationMinutes(meta.runtime)
@@ -169,13 +172,12 @@ export function matchesCollection(
   collection: Collection,
   progress: Progress[],
   settings: Settings,
+  membership?: { included: Set<string>; excluded: Set<string> },
 ) {
   const key = collectionKey(meta)
-  if (collection.excluded?.includes(key)) return false
-  return (
-    collection.items.includes(key) ||
-    (!!collection.rules && matchesRules(meta, collection.rules, progress, settings))
-  )
+  if (membership ? membership.excluded.has(key) : collection.excluded?.includes(key)) return false
+  if (membership ? membership.included.has(key) : collection.items.includes(key)) return true
+  return !!collection.rules && matchesRules(meta, collection.rules, progress, settings)
 }
 export function collectionMembers(
   collection: Collection,
@@ -184,9 +186,16 @@ export function collectionMembers(
   progress: Progress[],
   settings: Settings,
 ) {
-  const full = new Map(metas.map((m) => [collectionKey(m), m]))
+  const full = new Map(collection.rules ? metas.map((m) => [collectionKey(m), m]) : [])
+  const membership = { included: new Set(collection.items), excluded: new Set(collection.excluded) }
   return library.filter((m) =>
-    matchesCollection({ ...m, ...full.get(collectionKey(m)) }, collection, progress, settings),
+    matchesCollection(
+      collection.rules ? { ...m, ...full.get(collectionKey(m)) } : m,
+      collection,
+      progress,
+      settings,
+      membership,
+    ),
   )
 }
 export function sortCollection(
@@ -198,31 +207,36 @@ export function sortCollection(
   settings: Settings,
   manualOrder?: string[],
 ) {
-  const full = new Map(metas.map((m) => [collectionKey(m), m]))
+  const rules = sorts.slice(0, ruleLimits.sorts)
+  const needsMeta = rules.some(({ key }) => key === 'status' || numericFields.has(key))
+  const full = new Map(needsMeta ? metas.map((m) => [collectionKey(m), m]) : [])
   const index = new Map(library.map((m, i) => [collectionKey(m), i]))
-  const manualIndex = new Map((manualOrder ?? library.map(collectionKey)).map((key, i) => [key, i]))
+  const manualIndex = manualOrder ? new Map(manualOrder.map((key, i) => [key, i])) : index
   const order = { planned: 0, watching: 1, completed: 2 }
-  return [...items].sort((a, b) => {
-    for (const sort of sorts.slice(0, ruleLimits.sorts)) {
-      const left = { ...a, ...full.get(collectionKey(a)) },
-        right = { ...b, ...full.get(collectionKey(b)) }
-      let value = 0
-      if (sort.key === 'name')
-        value = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-      else if (sort.key === 'status')
-        value =
-          order[viewingStatus(left, progress, settings)] -
-          order[viewingStatus(right, progress, settings)]
-      else if (numericFields.has(sort.key)) {
-        const x = numericValue(left, sort.key),
-          y = numericValue(right, sort.key)
-        // Missing values stay at the end in both directions.
-        if (x === undefined || y === undefined) {
-          if (x !== y) return x === undefined ? 1 : -1
-        } else value = x - y
-      } else value = (manualIndex.get(collectionKey(a)) ?? Number.MAX_SAFE_INTEGER) - (manualIndex.get(collectionKey(b)) ?? Number.MAX_SAFE_INTEGER)
-      if (value) return sort.direction === 'desc' ? -value : value
-    }
-    return (index.get(collectionKey(a)) ?? 0) - (index.get(collectionKey(b)) ?? 0)
+  // Compute expensive keys once per title, never inside the sort comparator.
+  const rows = items.map((item) => {
+    const key = collectionKey(item)
+    const meta = needsMeta ? { ...item, ...full.get(key) } : item
+    const values = rules.map((rule) => {
+      if (rule.key === 'name') return item.name
+      if (rule.key === 'status') return order[viewingStatus(meta, progress, settings)]
+      if (numericFields.has(rule.key)) return numericValue(meta, rule.key)
+      return manualIndex.get(key) ?? Number.MAX_SAFE_INTEGER
+    })
+    return { item, values, index: index.get(key) ?? 0 }
   })
+  rows.sort((a, b) => {
+    for (let i = 0; i < rules.length; i++) {
+      const x = a.values[i],
+        y = b.values[i]
+      if (x === y) continue
+      // Missing values stay at the end in both directions.
+      if (x === undefined || y === undefined) return x === undefined ? 1 : -1
+      const value =
+        typeof x === 'number' && typeof y === 'number' ? x - y : compareTitles(String(x), String(y))
+      if (value) return rules[i].direction === 'desc' ? -value : value
+    }
+    return a.index - b.index
+  })
+  return rows.map(({ item }) => item)
 }

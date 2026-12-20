@@ -93,7 +93,8 @@ local function pump()
   local stream=mp.get_property('stream-open-filename',path)
   local remote=path:match('^https?://') or stream:match('^https?://')
   local remaining=mp.get_property_number('duration',0)-mp.get_property_number('time-pos',0)
-  local warming_buffer=remote and buffered>0 and buffered<math.min(12,math.max(0,remaining-.5)) and not mp.get_property_native('pause')
+  local warming_buffer=remote and buffered<math.min(12,math.max(0,remaining-.5)) and not mp.get_property_native('pause')
+  local limited=remote and remaining>buffered+1
   if job then
     if warming_buffer or (requested~=nil and not cache[requested]) then cancel_background() end
     return
@@ -122,12 +123,22 @@ local function pump()
     return
   end
   if mp.get_time()<ready_at or bytes>=disk_budget then return end
-  if warming_buffer then return end
+  if warming_buffer or (limited and buffered<=0) then return end
   local total=math.ceil(mp.get_property_number('duration',0))
   if total<=0 or total==math.huge then return end
+  -- For a long stream, warm around playback instead of downloading the whole
+  -- title. A direct scrub still has priority, including outside this window.
+  local horizon=total
+  if limited and total>90 then
+    local pos=math.floor(mp.get_property_number('time-pos',0))
+    horizon=math.min(total,pos+math.min(90,math.floor(buffered)))
+    if cursor<pos-30 or cursor>horizon then cursor=pos end
+  end
   while cursor<total and images[cursor] do cursor=cursor+1 end
+  if cursor>=horizon and horizon<total then return end
   if cursor>=total then status(); return end
-  local first,last=cursor,math.min(total-1,cursor+batch_size-1)
+  local first,last=cursor,math.min(horizon-1,cursor+batch_size-1)
+  if horizon<total and last-first<9 then return end
   local args=base_args()
   table.insert(args,'--start='..first); table.insert(args,'--length='..(last-first+1))
   table.insert(args,'--vf=lavfi=[fps=1:round=up:eof_action=pass,scale=240:136:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=240:136:-1:-1,setsar=1,format=yuvj420p]')

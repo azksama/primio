@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
-import { appLanguages, locale, setLocale, t } from './i18n'
+import { loadLocale, appLanguages, locale, setLocale, t } from './i18n'
 import { avatars, avatarUrl, createState, freeAvatar, normalizeState } from './preferences'
+beforeAll(async () => { await Promise.all(appLanguages.map(([code]) => loadLocale(code))) })
 afterEach(() => setLocale('en'))
 describe('Application languages and profile images', () => {
   it('defaults to English, switches all eight languages, and preserves interpolation', () => {

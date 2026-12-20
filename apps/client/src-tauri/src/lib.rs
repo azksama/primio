@@ -25,6 +25,43 @@ pub struct ApiError {
     status: u16,
     data: Value,
 }
+// Optional metadata can arrive after the player has opened. Apply the same URL
+// checks as play_media and bind each update to one invocation, not the content ID.
+#[tauri::command]
+async fn update_media(
+    app: tauri::AppHandle,
+    session: String,
+    subtitles: Option<Vec<Subtitle>>,
+    skip_segments: Option<Value>,
+) -> Result<(), String> {
+    if session.is_empty() || session.len() > 80 {
+        return Err("Invalid media session".into());
+    }
+    let mut patch = json!({"session": session});
+    if let Some(subs) = subtitles {
+        let safe: Vec<_> = subs
+            .into_iter()
+            .filter(|s| network::validate_media(&s.url).is_ok())
+            .take(200)
+            .collect();
+        patch["subtitles"] = json!(safe);
+    }
+    if let Some(segments) = skip_segments {
+        let items = segments.as_array().ok_or("Invalid segments")?;
+        if items.len() > 200 || items.iter().any(|s| {
+            !matches!((s["start"].as_f64(), s["end"].as_f64()), (Some(a), Some(b)) if a >= 0. && b > a)
+        }) {
+            return Err("Invalid segments".into());
+        }
+        patch["skipSegments"] = segments;
+    }
+    let value = patch.to_string();
+    if value.len() > 500_000 {
+        return Err("Player update too large".into());
+    }
+    mobile_call(&app, "updateMedia", json!({"value":value}))?;
+    Ok(())
+}
 #[tauri::command]
 async fn voice_search(app: tauri::AppHandle, language: String) -> Result<String, String> {
     if language.len() > 20
@@ -454,6 +491,7 @@ pub fn run() {
             secure_read,
             secure_write,
             play_media,
+            update_media,
             open_link,
             set_theme,
             download_start,

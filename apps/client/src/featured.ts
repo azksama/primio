@@ -1,13 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { catalog } from './addons'
 import { catalogTargets } from './catalog-pager'
-import { matchesCategory } from './preferences'
+import { isAnime } from './preferences'
+import { collectionKey } from './library-key'
 import type { Addon, Meta } from './types'
 
 export const featuredDuration = 15_000
 
 export function useFeaturedClock(count: number, active: boolean) {
-  const [{ index, remaining, cycle }, setClock] = useState({ index: 0, remaining: featuredDuration, cycle: 0 })
+  const [index, select] = useState(0)
+  // Only the SVG needs the 100 ms ticks. Keep the remaining time across pauses
+  // and restore it if the indicator mounts again while the page is inactive.
+  const remaining = useRef(featuredDuration)
+  const circle = useRef<SVGCircleElement | null>(null)
+  const paint = useCallback((node: SVGCircleElement | null) => {
+    circle.current = node
+    if (node) node.style.strokeDashoffset = String(1 - remaining.current / featuredDuration)
+  }, [])
   const [paused, setPaused] = useState(false)
   const [visible, setVisible] = useState(() => !document.hidden)
   const running = active && visible && !paused && count > 1
@@ -22,16 +31,22 @@ export function useFeaturedClock(count: number, active: boolean) {
     const timer = setInterval(() => {
       const now = performance.now(), elapsed = now - previous
       previous = now
-      setClock(clock => clock.remaining > elapsed
-        ? { ...clock, remaining: clock.remaining - elapsed }
-        : { index: (clock.index + 1) % count, remaining: featuredDuration, cycle: clock.cycle + 1 })
+      remaining.current -= elapsed
+      if (remaining.current <= 0) {
+        remaining.current = featuredDuration
+        select(current => (current + 1) % count)
+      }
+      paint(circle.current)
     }, 100)
     return () => clearInterval(timer)
-  }, [running, count])
+  }, [running, count, paint])
   const setIndex = (value: number) => {
-    setClock(clock => ({ index: ((value % Math.max(1, count)) + count) % Math.max(1, count), remaining: featuredDuration, cycle: clock.cycle + 1 }))
+    remaining.current = featuredDuration
+    paint(circle.current)
+    const size = Math.max(1, count)
+    select(((value % size) + size) % size)
   }
-  return { index, setIndex, paused, setPaused, remaining, running, cycle }
+  return { index, setIndex, paused, setPaused, clockRef: paint }
 }
 
 export function useFeaturedSwipe(index: number, count: number, select: (index: number) => void) {
@@ -69,15 +84,25 @@ export function useFeaturedSwipe(index: number, count: number, select: (index: n
 }
 
 export function featuredSelection(items: Meta[], library: Meta[]) {
+  const saved = new Set(library.map(collectionKey))
+  const genres = new Map<string, Set<string>>()
+  for (const meta of library) {
+    const category = isAnime(meta) ? 'anime' : meta.type
+    const favorite = genres.get(category) ?? new Set<string>()
+    for (const genre of meta.genres ?? []) favorite.add(genre)
+    genres.set(category, favorite)
+  }
+  const best = new Map<string, { meta: Meta; score: number }>()
+  for (const meta of items) {
+    const category = isAnime(meta) ? 'anime' : meta.type
+    const favorite = genres.get(category)
+    let score = saved.has(collectionKey(meta)) ? -100 : 0
+    for (const genre of meta.genres ?? []) if (favorite?.has(genre)) score++
+    // A tie keeps the first result in provider order, like the previous stable sort.
+    if (score > (best.get(category)?.score ?? -Infinity)) best.set(category, { meta, score })
+  }
   return ['movie', 'series', 'anime'].flatMap((category) => {
-    const genres = new Set(
-      library.filter((m) => matchesCategory(m, category)).flatMap((m) => m.genres ?? []),
-    )
-    const candidates = items.filter((m) => matchesCategory(m, category))
-    const score = (m: Meta) =>
-      (library.some((x) => x.id === m.id && x.type === m.type) ? -100 : 0) +
-      (m.genres ?? []).filter((g) => genres.has(g)).length
-    const meta = candidates.sort((a, b) => score(b) - score(a))[0]
+    const meta = best.get(category)?.meta
     return meta ? [{ category, meta }] : []
   })
 }

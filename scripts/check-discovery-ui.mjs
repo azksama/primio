@@ -59,7 +59,7 @@ try {
   await page.getByRole('button', { name: 'Close suggestions' }).click()
   await search.fill('films de SF japonais des années 90')
   await expect(page.locator('.search-section .poster')).toHaveCount(6)
-  await page.locator('.advanced-discover summary').click()
+  await page.locator('.search-filter-toggle').click()
   await page.getByRole('spinbutton', { name: 'Minimum rating' }).fill('9')
   await expect(page.locator('.search-section .poster')).toHaveCount(0)
   await page.getByRole('spinbutton', { name: 'Minimum rating' }).fill('8')
@@ -175,6 +175,7 @@ try {
     .getByRole('button', { name: /Plugins/ })
     .first()
     .click()
+  await page.getByRole('button', { name: 'Open plugin store', exact: true }).click()
   await page
     .locator('.store-entry')
     .filter({ hasText: 'Midnight' })
@@ -184,6 +185,8 @@ try {
     .getByRole('dialog')
     .getByRole('button', { name: 'Authorize and install', exact: true })
     .click()
+  await expect(page.locator('.installed-plugin').filter({ hasText: 'Midnight' })).toBeVisible()
+  await page.getByRole('button', { name: 'Open plugin store', exact: true }).click()
   await expect(
     page
       .locator('.store-entry')

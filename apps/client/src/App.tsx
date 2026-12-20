@@ -35,6 +35,7 @@ import { CopyTitle, ContentLogo } from './copy-title'
 import { Dialog, Empty } from './app-ui'
 import { trailerUrl } from './content'
 import { CrashConsent } from './crash-consent'
+import { useInstalledAddons } from './installed-addons'
 import { AddonHealthStatus, useAddonHealth } from './addon-health'
 import { SeasonalAnime, seasonOptions, currentSeason } from './seasonal'
 import { Sources } from './sources'
@@ -205,8 +206,10 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('home'),
     [state, setState] = useState<UserState>(empty),
     [ready, setReady] = useState(false)
-  const [addons, setAddons] = useState<Addon[]>([]),
-    [catalogue, setCatalogue] = useState<Meta[]>([])
+  const [online, setOnline] = useState(navigator.onLine)
+  const providers = useInstalledAddons(state.addons, ready, online)
+  const { addons, loading: addonsLoading } = providers
+  const [catalogue, setCatalogue] = useState<Meta[]>([])
   const [skipOpen, setSkipOpen] = useState(false)
   const [genre, setGenre] = useState('')
   const sort = state.settings.explorerSort ?? defaultSort
@@ -259,7 +262,7 @@ export default function App() {
     [query, setQuery] = useState(''),
     [kind, setKind] = useState('all')
   const animeFilter = tab === 'anime' || kind === 'anime'
-  const addonHealth = useAddonHealth(state.addons, ready && tab === 'addons')
+  const addonHealth = useAddonHealth(state.addons, ready && online && tab === 'addons', providers.recovered)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailActions, setDetailActions] = useState(false)
   const [selected, setSelected] = useState<Meta | null>(null),
@@ -302,8 +305,7 @@ export default function App() {
   const pluginLayout = Object.assign({}, ...plugins.map((p) => p.layout ?? {}))
   const pluginAccessibility = Object.assign({}, ...plugins.map((p) => p.accessibility ?? {}))
   const [playback, setPlayback] = useState<Playback | null>(null),
-    [deleteOpen, setDeleteOpen] = useState(false),
-    [online, setOnline] = useState(navigator.onLine)
+    [deleteOpen, setDeleteOpen] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null),
     sourceSequence = useRef(0),
     detailSequence = useRef(0)
@@ -334,7 +336,6 @@ export default function App() {
   const [discoveryFilters, setDiscoveryFilters] = useState<DiscoveryFilters>({})
   const searchQuery = useDebounced(query)
   const [pendingLink, setPendingLink] = useState('')
-  const [addonsLoading, setAddonsLoading] = useState(true)
   const language = state.settings.uiLanguage
   const [, refreshLocale] = useState(0)
   if (localeReady(language)) setLocale(language)
@@ -442,38 +443,14 @@ export default function App() {
       window.removeEventListener('offline', update)
     }
   }, [])
-  useEffect(() => {
-    if (!ready) return
-    let active = true
-    setAddonsLoading(true)
-    setBusy(true)
-    Promise.allSettled(
-      state.addons.map(async (installed) => ({
-        ...(await inspectAddon(installed.url)),
-        enabled: installed.enabled,
-      })),
-    )
-      .then((r) => {
-        if (!active) return
-        setAddons(r.flatMap((x) => (x.status === 'fulfilled' ? [x.value] : [])))
-        if (r.some((x) => x.status === 'rejected'))
-          setError(t('Certains addons sont indisponibles. Vos liens installés sont conservés.'))
-      })
-      .finally(() => {
-        if (active) {
-          setBusy(false)
-          setAddonsLoading(false)
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [state.addons, ready])
+  const [catalogueUnavailable, setCatalogueUnavailable] = useState(false)
   useEffect(() => {
     let active = true
+    setCatalogueUnavailable(false)
     const providers = addons.filter((a) => a.enabled)
-    if (!providers.length) {
-      setCatalogue([])
+    if (!online || !providers.length) {
+      setBusy(false)
+      if (online) setCatalogue([])
       return
     }
     setBusy(true)
@@ -490,7 +467,7 @@ export default function App() {
           const items = r.flatMap((x) => (x.status === 'fulfilled' ? x.value : []))
           setCatalogue([...new Map(items.map((m) => [m.type + ':' + m.id, m])).values()])
           if (!items.length && r.some((x) => x.status === 'rejected'))
-            setError(t('Le catalogue est indisponible. Réessayez dans un instant.'))
+            setCatalogueUnavailable(true)
         }
       })
       .finally(() => {
@@ -499,7 +476,7 @@ export default function App() {
     return () => {
       active = false
     }
-  }, [addons])
+  }, [addons, online])
   useEffect(() => {
     if (!ready || !isTauri()) return
     let active = true
@@ -1560,7 +1537,7 @@ export default function App() {
           </div>}
           <p>{(!hideSpoilers && heroEpisode?.overview) || hero?.description || (!hero && t('Tous vos univers, au même endroit.'))}</p>
           <div className="hero-actions">
-            <button className="primary" disabled={busy && !hero}
+            <button className="primary" disabled={(addonsLoading || busy) && !hero}
               onClick={() => hero ? chooseSources(hero, resume?.videoId) : navigate('addons')}>
               <Play />{!hero ? t('Explorer les addons') : resume?.position ? t('Reprendre') : t('Regarder')}
             </button>
@@ -1637,7 +1614,7 @@ export default function App() {
           <h2>{t('À découvrir')}</h2>
           <button onClick={() => navigate('explore')}>{t('Tout voir')}</button>
         </div>
-        {busy && !catalogue.length ? (
+        {(addonsLoading || busy) && !catalogue.length ? (
           <div className="skeleton-grid" aria-label={t('Chargement du catalogue')}>
             {[1, 2, 3].map((i) => (
               <CardSkeleton key={i} />
@@ -1954,19 +1931,32 @@ export default function App() {
           </> : <span className="boot-spinner" />}
         </div>
       )}
-      {!online && (
-        <div className="offline">
-          <WifiOff size={16} /> {t('Hors connexion · votre liste reste disponible')}
-        </div>
-      )}
-      {error && (
-        <div className="notice" role="alert">
-          {error}
-          <button className="icon" aria-label={t('Fermer le message')} onClick={() => setError('')}>
-            <X size={18} />
-          </button>
-        </div>
-      )}
+      <div className="app-notices">
+        {!online && <div className="offline" role="status">
+          <WifiOff size={19} /><span>{t('Hors connexion · votre liste reste disponible')}</span>
+        </div>}
+        {error ? (
+          <div className="notice" role="alert">
+            <DetailsIcon size={20} /><span>{error}</span>
+            <button className="icon" aria-label={t('Fermer le message')} onClick={() => setError('')}>
+              <X size={18} />
+            </button>
+          </div>
+        ) : online && (providers.unavailable.length > 0 || catalogueUnavailable) && (
+          <div className="notice provider-notice" role="status">
+            <Puzzle size={20} />
+            {providers.unavailable.length ? <span>
+              <strong>{t('Indisponible')}</strong>
+              {providers.unavailable.map(url => new URL(url).hostname).join(', ')}
+            </span> : <span>{t('Le catalogue est indisponible. Réessayez dans un instant.')}</span>}
+            <button className="icon" aria-label={t('Réessayer')} onClick={providers.retry}><RefreshCw size={18} /></button>
+            <button className="icon" aria-label={t('Fermer le message')} onClick={() => {
+              providers.dismiss()
+              setCatalogueUnavailable(false)
+            }}><X size={18} /></button>
+          </div>
+        )}
+      </div>
       <div
         data-page={page}
         ref={pageRef}
@@ -2483,7 +2473,7 @@ export default function App() {
                       <AddonIcon key={a?.manifest.logo} logo={a?.manifest.logo} />
                       <div className="grow">
                         <h3>{a?.manifest.name ?? new URL(item.url).hostname}</h3>
-                        <small>{a?.manifest.version ?? t('Indisponible')}</small>
+                        {a && <small>{a.manifest.version}</small>}
                         <AddonHealthStatus health={addonHealth.health[item.url]} enabled={item.enabled} />
                       </div>
                       <button

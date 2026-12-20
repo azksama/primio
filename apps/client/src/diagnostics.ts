@@ -21,6 +21,38 @@ export function diagnostics(): Diagnostic[] {
     return []
   }
 }
+const resizeNotice = 'ResizeObserver loop completed with undelivered notifications.'
+
+function reportDetail(native: string, entries: Diagnostic[]) {
+  return redactDiagnostic(
+    [native, ...entries.slice(-3).map(d => `${d.time} · ${d.kind}\n${d.detail}`)]
+      .filter(Boolean)
+      .join('\n\n'),
+  )
+}
+
+async function reportId(detail: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(detail))
+  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')
+}
+
+export async function pendingCrashReport(native: string, entries: Diagnostic[], reviewed: string | null) {
+  const recent = entries.filter(d => d.kind === 'crash' || d.kind === 'javascript')
+  // Keep the browser's layout notice in manual diagnostics. It does not
+  // indicate a shutdown and must not displace a real error in the last three.
+  const relevant = recent.filter(d => d.kind !== 'javascript' || d.detail !== resizeNotice)
+  const detail = reportDetail(native, relevant)
+  if (!detail) return null
+  const id = await reportId(detail)
+  if (id === reviewed) return null
+  // Respect an earlier decision on a report that also contained this notice.
+  if (reviewed && relevant.length !== recent.length) {
+    const previous = reportDetail(native, recent)
+    if (previous !== detail && await reportId(previous) === reviewed) return null
+  }
+  return { id, detail }
+}
+
 export function recordDiagnostic(kind: string, error: unknown) {
   try {
     const detail = redactDiagnostic(

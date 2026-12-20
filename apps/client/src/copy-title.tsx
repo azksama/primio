@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { t } from './i18n'
 export function CopyTitle({
@@ -15,13 +15,16 @@ export function CopyTitle({
   const start = useRef({ x: 0, y: 0 })
   const cancel = () => clearTimeout(timer.current)
   useEffect(() => () => clearTimeout(timer.current), [])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = heading.current
     if (!el) return
     let width = -1
+    let frame: number | undefined
+    let active = true
     const fit = () => {
-      if (!el.clientWidth) return
+      frame = undefined
       width = el.clientWidth
+      if (!width) return
       let size = width >= 550 ? 60 : width >= 320 ? 44 : 34
       el.style.fontSize = `${size}px`
       // Prefer two lines; very long names wrap at the readable minimum.
@@ -29,12 +32,22 @@ export function CopyTitle({
         el.style.fontSize = `${--size}px`
       }
     }
-    const observer = new ResizeObserver(() => { if (width !== el.clientWidth) fit() })
-    observer.observe(el)
+    // Changing the font also changes the observed height. Finish the current
+    // resize delivery before fitting again, and coalesce rapid width changes.
+    const scheduleFit = () => {
+      if (active && frame === undefined) frame = requestAnimationFrame(fit)
+    }
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== width) scheduleFit()
+    })
     fit()
-    let active = true
-    void document.fonts.ready.then(() => { if (active) fit() })
-    return () => { active = false; observer.disconnect() }
+    observer.observe(el)
+    void document.fonts.ready.then(scheduleFit)
+    return () => {
+      active = false
+      observer.disconnect()
+      if (frame !== undefined) cancelAnimationFrame(frame)
+    }
   }, [title])
   const copy = async () => {
     cancel()

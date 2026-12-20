@@ -120,8 +120,8 @@ async function run(outro) {
     const preloadMs=performance.now()-preloadStart
     const before=await get('time-pos')
     const size=await get('osd-dimensions')
-    const scale=size.h/720
-    const mx=Math.round(size.w*.6), my=Math.round((720-100)*scale)
+    const scale=(await get('user-data/primio/ui')).scale, height=size.h/scale
+    const mx=Math.round(size.w*.6), my=Math.round((height-100)*scale)
     await command('mouse',mx,my)
     await command('keypress','mouse_move')
     const target=(mx/scale-28)/(size.w/scale-56)*(await get('duration'))
@@ -132,7 +132,7 @@ async function run(outro) {
     const preview=await get('user-data/primio/preview')
     const previewMs=performance.now()-previewStart
     assert.ok(Math.abs(preview.x-(mx-120))<2,'Thumbnail follows the seek cursor horizontally')
-    assert.ok(preview.y+135<(720-130)*scale,'Thumbnail sits above the timestamp and cursor')
+    assert.ok(preview.y+135<(height-130)*scale,'Thumbnail sits above the timestamp and cursor')
     assert.ok(Math.abs((await get('time-pos'))-before)<0.1,'Preview must not seek the playing media')
     await command('screenshot-to-file',path.join(output,'windows-preview.png'),'window')
     // The preview remains inside the video at either end and hiding cancels pending display.
@@ -163,14 +163,14 @@ async function run(outro) {
     await until(()=>get('user-data/primio/ui'),ui=>ui?.panel==='subtitle-delay')
     const click=async(x,y)=>{await command('mouse',Math.round(x*scale),Math.round(y*scale));await command('keypress','MBTN_LEFT')}
     const virtualWidth=size.w/scale,panelX=(virtualWidth-Math.min(860,virtualWidth-48))/2
-    await click(virtualWidth*.65,371)
+    await click(virtualWidth*.65,height/2+11)
     await until(()=>get('sub-delay'),v=>Math.abs(v-.5)<.001)
-    await click(panelX+90,371)
+    await click(panelX+90,height/2+11)
     await until(()=>get('sub-delay'),v=>Math.abs(v)<.001)
-    await click(panelX+90,371)
+    await click(panelX+90,height/2+11)
     await until(()=>get('sub-delay'),v=>Math.abs(v+.5)<.001)
     await command('screenshot-to-file',path.join(output,'windows-subtitle-delay.png'),'window')
-    await click(virtualWidth/2,431)
+    await click(virtualWidth/2,height/2+71)
     await until(()=>get('sub-delay'),v=>v===0)
     await command('script-message-to','primio_ui','close')
     const subtitles=path.join(output,'timing.srt')
@@ -194,7 +194,7 @@ async function run(outro) {
     await command('seek',10,'absolute+exact')
     await until(()=>get('user-data/primio/countdown'),v=>v?.segment==='intro'&&!v.visible)
     // Seeking into the middle of an intro exposes Skip immediately, without a new timer.
-    await command('mouse',Math.round(size.w-138*scale),Math.round((720-156)*scale));await delay(100)
+    await command('mouse',Math.round(size.w-138*scale),Math.round((height-156)*scale));await delay(100)
     await command('keypress','MBTN_LEFT')
     await until(()=>get('time-pos'),v=>v>=19.9)
     console.log('PASS: Segment warning precedes the intro, follows the media clock, and the skip button appears at its start.')

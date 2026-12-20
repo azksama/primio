@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { inspectAddon } from './addons'
 import { RefreshCw } from './icons'
+import type { Addon } from './types'
 import { t } from './i18n'
 
 type Health = { state: 'checking' | 'online' | 'slow' | 'offline'; ms?: number; checkedAt?: number; successes: number; attempts: number }
-export function useAddonHealth(addons: { url: string; enabled: boolean }[], active: boolean) {
+export function useAddonHealth(addons: { url: string; enabled: boolean }[], active: boolean, recovered: (url: string, addon: Addon) => void) {
   const [health, setHealth] = useState<Record<string, Health>>({})
   const [refreshId, setRefreshId] = useState(0)
   const key = JSON.stringify(addons.map(a => [a.url, a.enabled]))
@@ -20,7 +21,11 @@ export function useAddonHealth(addons: { url: string; enabled: boolean }[], acti
           const url = addon.url, start = performance.now()
           setHealth(previous => ({ ...previous, [url]: { ...previous[url], state: 'checking', successes: previous[url]?.successes ?? 0, attempts: previous[url]?.attempts ?? 0 } }))
           let online = false
-          try { await inspectAddon(url); online = true } catch { /* Never persist a configured addon URL in diagnostics. */ }
+          try {
+            const addon = await inspectAddon(url)
+            if (!cancelled) recovered(url, addon)
+            online = true
+          } catch { /* Never persist a configured addon URL in diagnostics. */ }
           const ms = Math.round(performance.now() - start)
           if (!cancelled) setHealth(previous => ({ ...previous, [url]: { state: online ? ms > 2500 ? 'slow' : 'online' : 'offline', ms, checkedAt: Date.now(), successes: (previous[url]?.successes ?? 0) + Number(online), attempts: (previous[url]?.attempts ?? 0) + 1 } }))
         }
@@ -30,7 +35,7 @@ export function useAddonHealth(addons: { url: string; enabled: boolean }[], acti
     void check()
     const timer = window.setInterval(() => void check(), 300000)
     return () => { cancelled = true; clearInterval(timer) }
-  }, [key, active, refreshId])
+  }, [key, active, refreshId, recovered])
   return { health, refresh: () => setRefreshId(value => value + 1), busy: active && addons.some(addon => addon.enabled && health[addon.url]?.state === 'checking') }
 }
 

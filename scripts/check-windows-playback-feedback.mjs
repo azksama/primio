@@ -88,7 +88,7 @@ async function player(name, extra, inspect) {
       await delay(100)
     }
     const click = async (x, y) => {
-      const dimensions = await get('osd-dimensions'), scale = dimensions.h / 720
+      const scale = (await get('user-data/primio/ui')).scale
       await command('mouse', Math.round(x * scale), Math.round(y * scale)); await command('keypress', 'MBTN_LEFT')
       await delay(100) // Cross-script messages finish before a subsequent seek.
     }
@@ -112,14 +112,18 @@ await player('segments', { skipSegments: [{ start: 12, end: 20, kind: 'intro' },
   await until(() => get('time-pos'), p => Math.abs(p - 20) < .15, 'manual skip after cancellation')
   await command('script-message-to', 'primio_ui', 'open', 'episodes')
   const artwork = await until(() => get('user-data/primio/episode-images'), r => r?.indices?.length > 0, 'current episode scrolling')
-  assert.deepEqual(artwork.indices, [18, 19, 21, 22], 'Episode 20 is centered with its thumbnail fixture present')
+  assert.deepEqual(artwork.indices, [17, 18, 19, 21, 22], 'Episode 20 is centered with its thumbnail fixture present')
   await capture('episodes-current')
-  await click(1194, 252)
+  await click(1208, 335)
   await until(() => get('user-data/primio/watched'), w => w?.videoId === 's1e19' && w.watched === true)
   assert.equal((await get('user-data/primio/ui')).panel, 'episodes', 'Marking watched keeps the list open')
-  await click(1194, 252)
+  await click(1208, 335)
   await until(() => get('user-data/primio/watched'), w => w?.videoId === 's1e19' && w.watched === false)
   assert.equal((await get('user-data/primio/ui')).panel, 'episodes', 'Marking unwatched keeps the list open')
+  await command('keypress', 'WHEEL_DOWN')
+  await until(() => get('user-data/primio/episode-images'), r => r.indices.at(-1) === 23, 'scroll to next episode')
+  await command('keypress', 'WHEEL_UP')
+  await until(() => get('user-data/primio/episode-images'), r => r.indices[0] === 17, 'scroll back')
   await command('script-message-to', 'primio_ui', 'close')
   await seek(60)
   assert.equal(await get('user-data/primio/inferred-watched').catch(() => undefined), undefined, 'Exactly 50% does not infer watched')
@@ -175,7 +179,11 @@ const displays = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-Comm
   { encoding: 'utf8', windowsHide: true }).trim())
 await player('screens-and-seasons', { displays, autoNextEpisode: false }, async ({ command, get, click, capture, seek }) => {
   await seek(10)
-  await command('script-message-to', 'primio_ui', 'open', 'episodes')
+  await click(101, 672)
+  await until(() => get('user-data/primio/ui'), ui => ui.panel === 'displays', 'screen icon')
+  await click(836, 360 - (102 + displays.length * 60) / 2 + 38)
+  await until(() => get('user-data/primio/ui'), ui => !ui.panel, 'panel close')
+  await click(1190, 43)
   await until(() => get('user-data/primio/ui'), ui => ui.panel === 'episodes', 'episode header')
   await capture('season-in-header')
   await click(1070, 60)
@@ -191,9 +199,10 @@ await player('multimonitor-focus', { displays, episodes: [], autoNextEpisode: fa
     await command('keypress', 'Ctrl+m')
     await until(() => get('user-data/primio/ui'), ui => ui.panel === 'displays', 'screen menu')
     await capture('screen-menu-' + i)
-    const dimensions = await get('osd-dimensions'), width = dimensions.w / dimensions.h * 720
-    const h = Math.min(672, 160 + displays.length * 60)
-    await click(width / 2, (720 - h) / 2 + 84 + i * 60 + 24)
+    const dimensions = await get('osd-dimensions'), scale = (await get('user-data/primio/ui')).scale
+    const width = dimensions.w / scale, height = dimensions.h / scale
+    const h = Math.min(height - 48, 102 + displays.length * 60)
+    await click(width / 2, (height - h) / 2 + 84 + i * 60 + 24)
     await until(() => get('display-names'), names => names?.[0] === displays[i].name, 'display switch ' + i)
     await until(() => get('fullscreen'), value => value === true, 'fullscreen restored on destination')
     assert.equal((await get('user-data/primio/ui')).pip, false)

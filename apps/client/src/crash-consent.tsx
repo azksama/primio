@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import { diagnostics, redactDiagnostic, sendDiagnostics } from './diagnostics'
+import { diagnostics, pendingCrashReport, sendDiagnostics } from './diagnostics'
 import { DialogShell } from './dialog-shell'
 import { t } from './i18n'
 
@@ -15,15 +15,10 @@ export function CrashConsent({ ready, token, onPending }: { ready: boolean; toke
     let active = true
     void (async () => {
       const native = isTauri() ? await invoke<string>('crash_report').catch(() => '') : ''
-      const recent = diagnostics().filter(d => ['crash', 'javascript'].includes(d.kind)).slice(-3)
-      const detail = redactDiagnostic([native, ...recent.map(d => `${d.time} · ${d.kind}\n${d.detail}`)].filter(Boolean).join('\n\n'))
-      if (!detail) { if (active) onPending(false); return }
-      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(detail))
-      const id = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')
+      const next = await pendingCrashReport(native, diagnostics(), localStorage.getItem(reviewedKey))
       if (active) {
-        const pending = localStorage.getItem(reviewedKey) !== id
-        onPending(pending)
-        if (pending) setReport({ id, detail })
+        onPending(Boolean(next))
+        setReport(next)
       }
     })().catch(() => { if (active) onPending(false) })
     return () => { active = false }

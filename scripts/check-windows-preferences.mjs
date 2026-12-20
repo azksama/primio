@@ -129,21 +129,22 @@ async function run(outro) {
       (p) => p?.audio?.language === 'en' && p?.subtitle?.language === 'fr',
     )
     const size = await get('osd-dimensions'),
-      scale = size.h / 720,
+      scale = (await get('user-data/primio/ui')).scale,
+      height = size.h / scale,
       width = size.w / scale
     await command('script-message-to', 'primio_ui', 'open', 'speed')
     await delay(250)
-    const w = Math.min(860, width - 48),
+    const w = Math.min(412, width - 48),
       x = (width - w) / 2
     // 1.5x is the third row of the first column in the speed panel.
-    await command('mouse', Math.round((x + 75) * scale), Math.round((24 + 84 + 104 + 22) * scale))
+    await command('mouse', Math.round((x + 75) * scale), Math.round(((height - 312) / 2 + 84 + 104 + 22) * scale))
     await command('keypress', 'MBTN_LEFT')
     await until(
       () => get('speed'),
       (v) => v === 1.5,
     )
-    // Current source icon bounds: x=28..76, y=height-64..height-16.
-    await command('mouse', Math.round(52 * scale), Math.round((720 - 40) * scale))
+    // Activate the center of the source icon.
+    await command('mouse', Math.round(49 * scale), Math.round((height - 48) * scale))
     await command('keypress', 'mouse_move')
     await delay(150)
     await command('keypress', 'MBTN_LEFT')

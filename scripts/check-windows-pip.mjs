@@ -128,6 +128,24 @@ async function run(outro) {
         (ui) => ui.pip,
       )
       assert.equal(await get('window-minimized'), false)
+      const size = await until(() => get('osd-dimensions'), d => d.w <= 500 && d.w >= 350)
+      const click = async (x, y) => {
+        await command('mouse', Math.round(x), Math.round(y))
+        await command('keypress', 'mouse_move')
+        await delay(120)
+        await command('keypress', 'MBTN_LEFT')
+      }
+      await click(size.w / 2, size.h / 2)
+      await until(() => get('pause'), paused => paused)
+      await click(size.w / 2, size.h / 2)
+      await until(() => get('pause'), paused => !paused)
+      await click(size.w - 29, 29)
+      await until(() => get('user-data/primio/ui'), ui => !ui.pip && ui.fullscreen)
+      await command('keypress', 'ESC')
+      await until(() => get('user-data/primio/ui'), ui => ui.pip)
+      await until(() => get('osd-dimensions'), d => d.w <= 500)
+      await click(29, 29).catch(() => {})
+      await until(() => child.exitCode, code => code !== null)
       console.log('PASS Windows PiP on back/minimize, continuous playback, fullscreen restore')
     }
   } finally {

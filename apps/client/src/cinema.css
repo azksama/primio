@@ -312,3 +312,23 @@ dialog .detail-logo {position:static;height:auto;max-height:92px;width:min(100%,
   .app[data-library-mode=grid] .selectable-poster .remaining,
   .app[data-library-mode=grid].hide-poster-labels .selectable-poster strong {display:none}
 }
+
+/* Notices float below the title bar and display cutout without shifting the catalogue. */
+.app-notices {
+  position:fixed;z-index:42;inset:calc(var(--bar) + var(--inset) + var(--nav) + 6px) 0 auto;
+  margin-inline:auto;width:min(460px,calc(100% - 2 * var(--gutter)));
+  display:grid;gap:8px;pointer-events:none;
+}
+.app-notices :is(.notice,.offline) {
+  pointer-events:auto;display:flex;align-items:center;justify-content:start;gap:4px;
+  min-height:56px;padding:6px 6px 6px 16px;border:1px solid var(--line);border-radius:16px;
+  background:var(--surface);color:var(--text);box-shadow:0 10px 32px #0005;
+  font-weight:500;font-size:.93rem;line-height:1.35;
+}
+.app-notices :is(.notice,.offline)>svg {color:var(--accent-ui);flex:none;margin-right:8px}
+.app-notices span {flex:1;min-width:0;overflow-wrap:anywhere;max-height:24dvh;overflow-y:auto}
+.app-notices .offline {pointer-events:none}
+.app-notices strong {display:block;color:var(--text);font-size:.98rem}
+.app-notices .provider-notice span {color:var(--muted)}
+.app-notices .icon {min-width:44px;min-height:44px}
+.app-notices .provider-notice .icon:first-of-type {color:var(--accent-ui);background:var(--control)}

@@ -130,7 +130,18 @@ try {
   for (const width of [390, 1440]) {
     const stale = await pageFor(width, true, true)
     const notice = stale.locator('.reconnect-notice:visible').first()
-    await expect(notice).toBeVisible()
+    const checkNotice = async () => {
+      await expect(notice).toBeVisible()
+      await expect.poll(() => notice.evaluate(el => {
+        const description = el.querySelector('p').getBoundingClientRect()
+        const action = el.querySelector('.primary').getBoundingClientRect()
+        const apart = action.left >= description.right || action.top >= description.bottom
+        return apart && description.width > 145 && action.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1
+      })).toBe(true)
+    }
+    await checkNotice()
+    await nav(stale, 'Ma liste')
+    await checkNotice()
     await notice.getByRole('button', { name: 'Se reconnecter' }).click()
     if (width >= 600) {
       await expect(stale.locator('input[name=email]')).toHaveValue('qa@example.invalid')

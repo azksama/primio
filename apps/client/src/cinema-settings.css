@@ -55,14 +55,25 @@ dialog.profile-menu .row {border:0;border-radius:12px;margin:2px 0;padding:13px 
 
 .reconnect-float {position:fixed;z-index:39;bottom:calc(22px + var(--bottom));inset-inline:var(--gutter);margin:auto;width:min(670px,calc(100% - 2*var(--gutter)))}
 .reconnect-notice {display:flex;align-items:center;gap:14px;padding:18px 20px;background:var(--surface);border:1px solid var(--line);border-radius:16px;margin:0 0 22px}
-.reconnect-notice>div {flex:1;min-width:0}
+.reconnect-notice>div {flex:1;min-width:0;overflow-wrap:anywhere}
 .reconnect-notice p {margin:4px 0 0;font-size:.95rem;color:var(--caption)}
-.reconnect-notice .primary {min-height:42px;font-size:.96rem;padding:10px 16px}
+.cinema .reconnect-notice .primary {
+  flex:none;width:auto;max-width:45%;margin:0;min-height:44px;
+  padding:10px 16px;font-size:.96rem;white-space:normal;overflow-wrap:anywhere
+}
+.reconnect-notice .icon {flex:none;margin:0}
+.cinema .library-filters .choice>.row {width:100%;margin:0}
+.cinema .library-filters .choice-value {min-width:0;gap:8px}
+.cinema .library-filters .choice-value svg {flex:none}
+@media(min-width:800px){
+  .cinema .library-filters .choice {flex:0 1 auto;min-width:116px;max-width:245px}
+  .cinema .library-filters .choice-value>span {max-width:185px}
+}
 .reconnect-float .reconnect-notice {box-shadow:0 12px 40px #0008;margin:0}
 @media(max-width:799px){.reconnect-float {bottom:calc(82px + var(--bottom))}}
 @media(max-width:580px){
  .reconnect-notice {display:grid;grid-template-columns:1fr auto;gap:12px;padding:14px}
- .reconnect-notice .primary {grid-column:1/-1}
+ .cinema .reconnect-notice .primary {grid-column:1/-1;max-width:none;width:100%}
  .reconnect-notice .icon {grid-row:1;grid-column:2;align-self:start}
  .cinema .browse-tools .explorer-filters {flex-wrap:wrap;width:100%}
  .cinema .browse-tools .explorer-filters .choice {flex:1 1 152px;max-width:none}

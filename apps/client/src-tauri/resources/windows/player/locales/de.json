@@ -883,5 +883,10 @@
   "Votre note compte dans la moyenne Primio. Un vote par compte et par titre.": "Deine Bewertung zählt zum Primio-Durchschnitt. Eine Stimme je Konto und Titel.",
   "vote": "Stimme",
   "votes": "Stimmen",
-  "Watch Party": "Watch Party"
+  "Watch Party": "Watch Party",
+  "Recopiez les 5 chiffres": "5 Ziffern eingeben",
+  "Changer de code": "Neuer Code",
+  "Code indisponible. Réessayez.": "Code nicht verfügbar. Erneut versuchen.",
+  "Code incorrect ou expiré. Réessayez.": "Code falsch oder abgelaufen. Erneut versuchen.",
+  "Écouter le code": "Code anhören"
 }

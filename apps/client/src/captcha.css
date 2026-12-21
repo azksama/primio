@@ -1,0 +1,5 @@
+.primio-code > div {display:flex;align-items:center;gap:8px;margin:12px 0}
+.primio-code img,.primio-code small {border-radius:12px;min-width:0;max-width:calc(100% - 104px);object-fit:contain;margin-right:auto}
+.primio-code button {display:grid;place-items:center;flex:0 0 44px;height:44px;background:rgba(127,136,154,.16);color:inherit;border:0;border-radius:12px}
+.primio-code button:enabled:hover {color:#ffd05c;background:rgba(255,208,92,.12)}
+.primio-code input[name="captchaAnswer"] {font-variant-numeric:tabular-nums;letter-spacing:.3em}

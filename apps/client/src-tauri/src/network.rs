@@ -201,6 +201,7 @@ pub async fn api_request(
                 && !id.contains("..")
         });
     if ![
+        "/discord",
         "/auth/signup",
         "/auth/login",
         "/account/profile",
@@ -221,6 +222,14 @@ pub async fn api_request(
         "/account/reviews",
     ]
     .contains(&path)
+        && !(method == "GET"
+            && matches!(route, "/captcha/login" | "/captcha/signup")
+            && path.split_once("?lang=").is_some_and(|(_, lang)| {
+                matches!(
+                    lang,
+                    "fr" | "en" | "es" | "de" | "pt" | "ja" | "zh-Hans" | "zh-Hant"
+                )
+            }))
         && !marketplace_query
         && !marketplace_item
     {

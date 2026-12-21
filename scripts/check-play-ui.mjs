@@ -125,6 +125,7 @@ try {
         if (command === 'secure_read' && args.key === 'discordConfig') {
           return JSON.stringify({[scope]: {mode, clientId:'123456789012345678', relay:false}})
         }
+        if (command === 'api_request' && args.path === '/discord') return {enabled:true,invitations:true,applicationId:'123456789012345679'}
         if (command === 'discord_presence') {
           window.presenceCalls.push(args)
           return
@@ -143,7 +144,7 @@ try {
     await page.locator('.source-play').first().click()
     await page.locator('.source-confirm .primary').click()
     await expect.poll(() => page.evaluate(() => window.played)).toContain('QA Movie 0')
-    const expected = mode === 'off' ? [] : [{enabled:true, title:mode === 'title' ? 'QA Movie 0' : null}]
+    const expected = mode === 'off' ? [] : [{enabled:true, applicationId:'123456789012345679', title:mode === 'title' ? 'QA Movie 0' : null}]
     const calls = () => page.evaluate(() => window.presenceCalls)
     await expect.poll(calls).toEqual(expected)
     await goTo(page,'Settings')

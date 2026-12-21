@@ -883,5 +883,10 @@
   "Votre note compte dans la moyenne Primio. Un vote par compte et par titre.": "Sua nota conta para a média do Primio. Um voto por conta e por título.",
   "vote": "voto",
   "votes": "votos",
-  "Watch Party": "Watch Party"
+  "Watch Party": "Watch Party",
+  "Recopiez les 5 chiffres": "Digite os 5 números",
+  "Changer de code": "Trocar o código",
+  "Code indisponible. Réessayez.": "Código indisponível. Tente de novo.",
+  "Code incorrect ou expiré. Réessayez.": "Código incorreto ou expirado. Tente de novo.",
+  "Écouter le code": "Ouvir o código"
 }

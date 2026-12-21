@@ -1033,5 +1033,10 @@
   "Votre note compte dans la moyenne Primio. Un vote par compte et par titre.": "Your rating counts toward the Primio average. One vote per account per title.",
   "vote": "vote",
   "votes": "votes",
-  "Watch Party": "Watch Party"
+  "Watch Party": "Watch Party",
+  "Recopiez les 5 chiffres": "Enter the 5 digits",
+  "Changer de code": "Get a new code",
+  "Code indisponible. Réessayez.": "Code unavailable. Try again.",
+  "Code incorrect ou expiré. Réessayez.": "Invalid or expired code. Try again.",
+  "Écouter le code": "Listen to the code"
 }

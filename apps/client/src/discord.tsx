@@ -21,8 +21,8 @@ function preferences(value?: Config): Config {
 
 // Keep native calls ordered when the active profile changes during playback.
 let pending = Promise.resolve()
-function presence(enabled: boolean, title: string | null, invite?: string) {
-  const command = pending.then(() => invoke<void>('discord_presence', { enabled, title, ...(invite ? {invite} : {}) }))
+function presence(enabled: boolean, title: string | null, invite?: string, applicationId?: string) {
+  const command = pending.then(() => invoke<void>('discord_presence', { enabled, title, ...(applicationId ? {applicationId} : {}), ...(invite ? {invite} : {}) }))
   pending = command.catch(() => {})
   return command
 }
@@ -40,7 +40,27 @@ export function useDiscord(scope: string, token: string, active: boolean, playba
     }).catch(() => { if (current) setFailed(true) })
     return () => { current = false }
   }, [scope])
-  const enabled = active && config.mode !== 'off'
+
+  const consent = active && config.mode !== 'off'
+  const [policy, setPolicy] = useState<{enabled:boolean; invitations:boolean; applicationId:string}>()
+  useEffect(() => {
+    setPolicy(undefined)
+    if (!consent) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
+    const poll = async () => {
+      const next = await api<NonNullable<typeof policy>>('/discord','GET').catch(() => undefined)
+      if (cancelled) return
+      const valid = next && /^[1-9][0-9]{16,19}$/.test(next.applicationId)
+      setPolicy(valid ? next : undefined)
+      setFailed(!valid || next?.enabled !== true)
+      timer = setTimeout(poll, valid ? 300000 : 30000)
+    }
+    void poll()
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [consent, scope])
+  const enabled = consent && policy?.enabled === true
+
   const relay = enabled && isAndroid() && token ? config.mode : undefined
   const listen = enabled && desktop && config.relay && !!token && !playback
   useEffect(() => {
@@ -61,18 +81,18 @@ export function useDiscord(scope: string, token: string, active: boolean, playba
   const title = playback ? playbackTitle(playback.meta, playback.videoId)
     : listen && remote?.scope === scope ? remote.title : undefined
   const sharing = enabled && desktop && title !== undefined
-  const invite = playback?.party?.advertise && playback.party.host ? playback.party.code : undefined
+  const invite = policy?.invitations === true && playback?.party?.advertise && playback.party.host ? playback.party.code : undefined
   const shared = config.mode === 'title' && title ? title : null
   useEffect(() => {
     if (!sharing) return
     let current = true
-    void presence(true, shared, invite).then(() => { if (current) setFailed(false) })
+    void presence(true, shared, invite, policy?.applicationId).then(() => { if (current) setFailed(false) })
       .catch(() => { if (current) setFailed(true) })
     return () => {
       current = false
       void presence(false, null)
     }
-  }, [sharing, shared, scope, invite])
+  }, [sharing, shared, scope, invite, policy?.applicationId])
   const save = async (value: Config) => {
     const all = await configs()
     await writeSecure(storage, JSON.stringify({ ...all, [scope]:value }))

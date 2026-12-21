@@ -883,5 +883,10 @@
   "Votre note compte dans la moyenne Primio. Un vote par compte et par titre.": "评分将计入 Primio 平均分。每个账号对每部作品限投一票。",
   "vote": "票",
   "votes": "票",
-  "Watch Party": "Watch Party"
+  "Watch Party": "Watch Party",
+  "Recopiez les 5 chiffres": "请输入 5 位数字",
+  "Changer de code": "更换验证码",
+  "Code indisponible. Réessayez.": "验证码不可用，请重试。",
+  "Code incorrect ou expiré. Réessayez.": "验证码错误或已失效，请重试。",
+  "Écouter le code": "收听验证码"
 }

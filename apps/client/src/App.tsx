@@ -9,6 +9,7 @@ import { RateButton, useTitleVotes } from './profile-actions'
 import { ratingKey, rate } from './profile-media'
 import { forShuffle, expandSeasons, groupAnimeCards, isGrouped } from './anime-seasons'
 import { ChatSettings } from './chatgpt'
+import { Captcha } from './Captcha'
 import { useDiscord, DiscordSettings } from './discord'
 import { QuickSearch } from './quick-search'
 import { WatchParty, partyRequest, type Invitation, type Room } from './watch-party'
@@ -309,6 +310,7 @@ export default function App() {
     [token, setToken] = useState(''),
     [email, setEmail] = useState(''),
     [authBusy, setAuthBusy] = useState(false)
+  const [authAttempt, retryAuth] = useState(0)
   const [syncVersion, setSyncVersion] = useState(0),
     [syncing, setSyncing] = useState(false)
   const [installedPlugins, setPlugins] = useState<PrimioPlugin[]>([]),
@@ -1417,6 +1419,8 @@ export default function App() {
         'POST',
         {
           emailVerification: true,
+          captchaId: f.get('captchaId'),
+          captchaAnswer: f.get('captchaAnswer'),
           email,
           password,
           ...(register
@@ -1435,6 +1439,7 @@ export default function App() {
         setVerification({ ...result, register })
       } else await finishAuthentication(result, email, register)
     } catch (e) {
+      retryAuth(n => n + 1)
       fail(e)
     } finally {
       setAuthBusy(false)
@@ -3477,6 +3482,7 @@ export default function App() {
                 </label>
               </>
             )}
+            <Captcha key={String(register) + authAttempt} action={register ? "signup" : "login"} busy={authBusy} />
             <button className="primary" disabled={authBusy}>
               {authBusy ? <LoaderCircle /> : null}
               {register ? t('Créer mon compte') : t('Se connecter')}

@@ -883,5 +883,10 @@
   "Votre note compte dans la moyenne Primio. Un vote par compte et par titre.": "評価は Primio の平均に反映されます。作品ごとに 1 アカウント 1 票です。",
   "vote": "票",
   "votes": "票",
-  "Watch Party": "Watch Party"
+  "Watch Party": "Watch Party",
+  "Recopiez les 5 chiffres": "5桁の数字を入力",
+  "Changer de code": "別のコードに変更",
+  "Code indisponible. Réessayez.": "コードを取得できません。再試行してください。",
+  "Code incorrect ou expiré. Réessayez.": "コードが正しくないか期限切れです。再試行してください。",
+  "Écouter le code": "コードを読み上げる"
 }

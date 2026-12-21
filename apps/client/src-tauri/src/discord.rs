@@ -9,8 +9,6 @@ use tokio::{
 };
 use uuid::Uuid;
 
-// Public Discord application ID. All profiles use the Primio application.
-const APPLICATION_ID: &str = "1584535422359568416";
 struct Presence {
     stop: oneshot::Sender<()>,
     task: tauri::async_runtime::JoinHandle<()>,
@@ -78,8 +76,8 @@ fn open_discord() -> Option<NamedPipeClient> {
     })
 }
 
-async fn publish(pipe: &mut NamedPipeClient, activity: &Value) -> Result<()> {
-    packet(pipe, 0, &json!({"v":1,"client_id":APPLICATION_ID})).await?;
+async fn publish(pipe: &mut NamedPipeClient, activity: &Value, application_id: &str) -> Result<()> {
+    packet(pipe, 0, &json!({"v":1,"client_id":application_id})).await?;
     if next(pipe).await?["evt"] != "READY" {
         return Err(());
     }
@@ -98,6 +96,7 @@ async fn set_activity(pipe: &mut NamedPipeClient, activity: Value) -> Result<()>
 async fn maintain(
     open: impl Fn() -> Option<NamedPipeClient>,
     activity: Value,
+    application_id: String,
     mut stop: oneshot::Receiver<()>,
     retry: Duration,
 ) {
@@ -106,7 +105,7 @@ async fn maintain(
             let started = tokio::select! {
                 biased;
                 _ = &mut stop => return,
-                result = timeout(Duration::from_secs(5), publish(&mut pipe, &activity)) => result,
+                result = timeout(Duration::from_secs(5), publish(&mut pipe, &activity, &application_id)) => result,
             };
             if let Ok(Ok(())) = started {
                 loop {
@@ -130,7 +129,12 @@ async fn maintain(
 }
 
 #[tauri::command]
-pub async fn discord_presence(enabled: bool, title: Option<String>, invite: Option<String>) {
+pub async fn discord_presence(
+    enabled: bool,
+    title: Option<String>,
+    invite: Option<String>,
+    application_id: Option<String>,
+) {
     let mut current = ACTIVE.lock().await;
     if let Some(previous) = current.take() {
         let _ = previous.stop.send(());
@@ -138,10 +142,18 @@ pub async fn discord_presence(enabled: bool, title: Option<String>, invite: Opti
         let _ = previous.task.await;
     }
     if enabled {
+        let Some(id) = application_id.filter(|id| {
+            (17..=20).contains(&id.len())
+                && id.bytes().all(|c| c.is_ascii_digit())
+                && id.parse::<u64>().is_ok()
+        }) else {
+            return;
+        };
         let (stop, cancel) = oneshot::channel();
         let task = tauri::async_runtime::spawn(maintain(
             open_discord,
             with_invite(activity(title), invite.as_deref()),
+            id,
             cancel,
             Duration::from_secs(10),
         ));
@@ -208,7 +220,13 @@ mod tests {
         };
         timeout(Duration::from_secs(5), async {
             tokio::join!(
-                maintain(open, activity(None), cancel, Duration::from_millis(10)),
+                maintain(
+                    open,
+                    activity(None),
+                    "1584535422359568416".into(),
+                    cancel,
+                    Duration::from_millis(10)
+                ),
                 peer
             );
         })
@@ -227,7 +245,13 @@ mod tests {
         };
         timeout(Duration::from_secs(1), async {
             tokio::join!(
-                maintain(open, activity(None), cancel, Duration::from_secs(10)),
+                maintain(
+                    open,
+                    activity(None),
+                    "1584535422359568416".into(),
+                    cancel,
+                    Duration::from_secs(10)
+                ),
                 async { stop.send(()).unwrap() }
             );
         })

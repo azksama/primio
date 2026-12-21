@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Addon, Meta } from './types'
 import { createState, switchProfile, snapshotState } from './preferences'
 import { numberEpisodes } from './screen-credits'
-import { homeRows } from './home-layout'
+import { homeRows, moveShelf } from './home-layout'
 import { ratedTitles, rate, eligibleEpisodes } from './profile-media'
 import { recordProgress } from './progress'
 import { forShuffle } from './anime-seasons'
@@ -116,4 +116,27 @@ describe('profile tools', () => {
       chapterRecaps: false,
     })
   })
+})
+
+it('orders visible sections by number while preserving hidden and banner-only entries', () => {
+  const rows = homeRows([], []).map((row, i) => ({
+    ...row,
+    hidden: i === 0 || i === 3,
+    banner: i === 3,
+  }))
+  const top = moveShelf(rows, 'plugins', 1)
+  expect(top.filter((row) => !row.hidden).map((row) => row.id)).toEqual([
+    'plugins',
+    'discover',
+    'movie',
+    'anime',
+  ])
+  expect(top.filter((row) => row.hidden)).toEqual([rows[0], rows[3]])
+  expect(
+    moveShelf(top, 'plugins', 999)
+      .filter((row) => !row.hidden)
+      .at(-1)?.id,
+  ).toBe('plugins')
+  expect(moveShelf(top, 'plugins', 1.2)).toBe(top)
+  expect(moveShelf(top, 'series', 2)).toBe(top)
 })

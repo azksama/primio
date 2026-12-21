@@ -29,12 +29,13 @@ export function useFeaturedClock(count: number, active: boolean) {
     if (!running) return
     let previous = performance.now()
     const timer = setInterval(() => {
-      const now = performance.now(), elapsed = now - previous
+      const now = performance.now(),
+        elapsed = now - previous
       previous = now
       remaining.current -= elapsed
       if (remaining.current <= 0) {
         remaining.current = featuredDuration
-        select(current => (current + 1) % count)
+        select((current) => (current + 1) % count)
       }
       paint(circle.current)
     }, 100)
@@ -51,18 +52,27 @@ export function useFeaturedClock(count: number, active: boolean) {
 
 export function useFeaturedSwipe(index: number, count: number, select: (index: number) => void) {
   const gesture = useRef<{ id: number; x: number; y: number; horizontal: boolean } | null>(null)
-  const cancel = () => { gesture.current = null }
+  const cancel = () => {
+    gesture.current = null
+  }
   return {
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
-      if (!e.isPrimary || gesture.current || e.button !== 0) { cancel(); return }
+      if (!e.isPrimary || gesture.current || e.button !== 0) {
+        cancel()
+        return
+      }
       if ((e.target as Element).closest('button,a,input')) return
       gesture.current = { id: e.pointerId, x: e.clientX, y: e.clientY, horizontal: false }
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
       const g = gesture.current
       if (!g || g.id !== e.pointerId) return
-      const dx = e.clientX - g.x, dy = e.clientY - g.y
-      if (!g.horizontal && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { cancel(); return }
+      const dx = e.clientX - g.x,
+        dy = e.clientY - g.y
+      if (!g.horizontal && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+        cancel()
+        return
+      }
       if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.25) {
         g.horizontal = true
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -73,7 +83,8 @@ export function useFeaturedSwipe(index: number, count: number, select: (index: n
       cancel()
       if (g?.id === e.pointerId && g.horizontal && Math.abs(e.clientX - g.x) >= 56 && count > 1)
         select(index + (e.clientX < g.x ? 1 : -1))
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+      if (e.currentTarget.hasPointerCapture(e.pointerId))
+        e.currentTarget.releasePointerCapture(e.pointerId)
     },
     onPointerCancel: cancel,
     onLostPointerCapture: (e: PointerEvent<HTMLElement>) => {
@@ -83,7 +94,7 @@ export function useFeaturedSwipe(index: number, count: number, select: (index: n
   }
 }
 
-export function featuredSelection(items: Meta[], library: Meta[]) {
+function rankTitles(library: Meta[]) {
   const saved = new Set(library.map(collectionKey))
   const genres = new Map<string, Set<string>>()
   for (const meta of library) {
@@ -92,20 +103,77 @@ export function featuredSelection(items: Meta[], library: Meta[]) {
     for (const genre of meta.genres ?? []) favorite.add(genre)
     genres.set(category, favorite)
   }
-  const best = new Map<string, { meta: Meta; score: number }>()
-  for (const meta of items) {
+  return (meta: Meta) => {
     const category = isAnime(meta) ? 'anime' : meta.type
-    if (category === 'anime' && !isJapaneseAnimation(meta)) continue
+    if (category === 'anime' && !isJapaneseAnimation(meta)) return
     const favorite = genres.get(category)
     let score = saved.has(collectionKey(meta)) ? -100 : 0
     for (const genre of meta.genres ?? []) if (favorite?.has(genre)) score++
-    // A tie keeps the first result in provider order, like the previous stable sort.
-    if (score > (best.get(category)?.score ?? -Infinity)) best.set(category, { meta, score })
+    return { meta, category, score }
+  }
+}
+
+export function featuredSelection(items: Meta[], library: Meta[]) {
+  const best = new Map<string, { meta: Meta; score: number }>()
+  const rank = rankTitles(library)
+  for (const meta of items) {
+    const item = rank(meta)
+    if (item && item.score > (best.get(item.category)?.score ?? -Infinity))
+      best.set(item.category, item)
   }
   return ['movie', 'series', 'anime'].flatMap((category) => {
     const meta = best.get(category)?.meta
     return meta ? [{ category, meta }] : []
   })
+}
+
+// The presence of catalog results doesn't mean any of them can be featured.
+// Give each selected shelf a turn, even when several share the same type.
+export function bannerSelection(
+  groups: Meta[][],
+  automatic: Meta[],
+  library: Meta[],
+  dismissed: string[],
+  resume?: Meta,
+) {
+  const excluded = new Set(dismissed)
+  const allowed = (m: Meta) => !excluded.has(m.type + ':' + m.id)
+  if (groups.length) {
+    const rank = rankTitles(library)
+    const queues = groups.map((group) =>
+      group
+        .filter(allowed)
+        .map(rank)
+        .filter((item) => item !== undefined)
+        .sort((a, b) => b.score - a.score),
+    )
+    const seen = new Set<string>()
+    const chosen: { category: string; meta: Meta }[] = []
+    const limit = Math.max(4, groups.length)
+    let previous = -1
+    while (chosen.length < limit && previous !== chosen.length) {
+      previous = chosen.length
+      for (const queue of queues) {
+        while (queue.length) {
+          const { meta, category } = queue.shift()!
+          const key = collectionKey(meta)
+          if (seen.has(key)) continue
+          seen.add(key)
+          chosen.push({ meta, category: category === 'continue' ? 'other' : category })
+          break
+        }
+        if (chosen.length === limit) break
+      }
+    }
+    if (chosen.length) return chosen
+  }
+  const defaults = featuredSelection(automatic.filter(allowed), library)
+  return resume && allowed(resume)
+    ? [
+        { category: 'continue', meta: resume },
+        ...defaults.filter((entry) => collectionKey(entry.meta) !== collectionKey(resume)),
+      ]
+    : defaults
 }
 
 export function useFeatured(
@@ -115,7 +183,7 @@ export function useFeatured(
   active: boolean,
   dismissed: string[] = [],
   resume?: Meta,
-  banner?: Meta[],
+  banner: Meta[][] = [],
 ) {
   const [others, setOthers] = useState<Meta[]>([])
   useEffect(() => {
@@ -130,24 +198,19 @@ export function useFeatured(
         return target.anime ? items.map((m) => ({ ...m, category: 'anime' as const })) : items
       }),
     ).then((results) => {
-      if (!cancelled && results.some(r => r.status === 'fulfilled')) setOthers(results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
+      if (!cancelled && results.some((r) => r.status === 'fulfilled'))
+        setOthers(results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
     })
     return () => {
       cancelled = true
     }
   }, [addons])
-  const recommendations = useMemo(
-    () =>
-      featuredSelection(
-        (banner?.length ? banner : [...movies, ...others]).filter((m) => !dismissed.includes(m.type + ':' + m.id)),
-        library,
-      ),
-    [movies, others, library, banner, JSON.stringify(dismissed)],
+  const items = useMemo(
+    () => bannerSelection(banner, [...movies, ...others], library, dismissed, resume),
+    [movies, others, library, banner, resume, JSON.stringify(dismissed)],
   )
-  const items = resume && !dismissed.includes(resume.type + ':' + resume.id)
-    ? [{ category: 'continue', meta: resume }, ...recommendations.filter(item => collectionKey(item.meta) !== collectionKey(resume))]
-    : recommendations
   const clock = useFeaturedClock(items.length, active)
-  const current = items[clock.index % Math.max(1, items.length)]
-  return { current, items, ...clock }
+  const index = clock.index % Math.max(1, items.length)
+  const pageStart = Math.floor(index / 4) * 4
+  return { current: items[index], items, ...clock, index, pageStart }
 }

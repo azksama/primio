@@ -809,7 +809,6 @@
   "Épisodes disponibles · {n}": "Episódios disponíveis · {n}",
   "Inspiré par": "Com base em",
   "Personnaliser l’accueil": "Personalizar início",
-  "Choisissez les rangées et les catalogues de la bannière. Sans sélection, la bannière reste automatique.": "Escolha as fileiras e os catálogos do banner. Sem seleção, o banner é automático.",
   "Bannière": "Banner",
   "Monter": "Subir",
   "Descendre": "Descer",
@@ -825,5 +824,10 @@
   "Réseau": "Rede",
   "Tampon": "Buffer",
   "Recaler sur une réplique": "Sincronizar com uma fala",
-  "Vidéo": "Vídeo"
+  "Vidéo": "Vídeo",
+  "Position": "Posição",
+  "Ajouter une section": "Adicionar seção",
+  "Saisissez une position ou utilisez les flèches.": "Digite a posição ou use as setas.",
+  "Aucune section active": "Nenhuma seção ativa",
+  "Section ou addon": "Seção ou extensão"
 }

@@ -809,7 +809,6 @@
   "Épisodes disponibles · {n}": "再生可能な話数 · {n}",
   "Inspiré par": "次の作品に基づく",
   "Personnaliser l’accueil": "ホームを編集",
-  "Choisissez les rangées et les catalogues de la bannière. Sans sélection, la bannière reste automatique.": "表示する行とバナーのカタログを選択。未選択の場合、バナーは自動で更新されます。",
   "Bannière": "バナー",
   "Monter": "上へ",
   "Descendre": "下へ",
@@ -825,5 +824,10 @@
   "Réseau": "ネットワーク",
   "Tampon": "バッファ",
   "Recaler sur une réplique": "台詞に合わせる",
-  "Vidéo": "映像"
+  "Vidéo": "映像",
+  "Position": "位置",
+  "Ajouter une section": "セクションを追加",
+  "Saisissez une position ou utilisez les flèches.": "順番を入力するか、矢印で移動します。",
+  "Aucune section active": "表示中のセクションはありません",
+  "Section ou addon": "セクションやアドオン"
 }

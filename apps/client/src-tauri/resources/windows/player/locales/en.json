@@ -961,7 +961,6 @@
   "Épisodes disponibles · {n}": "Available episodes · {n}",
   "Inspiré par": "Based on",
   "Personnaliser l’accueil": "Customize home",
-  "Choisissez les rangées et les catalogues de la bannière. Sans sélection, la bannière reste automatique.": "Choose rows and banner catalogs. Leave the banner selection empty for automatic picks.",
   "Bannière": "Banner",
   "Connectez TMDB pour afficher la biographie et la filmographie.": "Connect TMDB to see the biography and filmography.",
   "Filmographie": "Filmography",
@@ -975,5 +974,10 @@
   "Réseau": "Network",
   "Tampon": "Buffer",
   "Recaler sur une réplique": "Sync to a line",
-  "Vidéo": "Video"
+  "Vidéo": "Video",
+  "Position": "Position",
+  "Ajouter une section": "Add a section",
+  "Saisissez une position ou utilisez les flèches.": "Enter a position or use the arrows.",
+  "Aucune section active": "No active sections",
+  "Section ou addon": "Section or addon"
 }

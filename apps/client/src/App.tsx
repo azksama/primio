@@ -1456,7 +1456,7 @@ export default function App() {
     state.library,
     tab === 'home' && !selected && !playback,
     state.settings.dismissedRecommendations,
-    state.settings.showContinue && !home.featured.length ? resumeMeta : undefined,
+    resumeMeta,
     home.featured,
   )
   const resume = featured.current?.category === 'continue' ? latest : undefined
@@ -1653,10 +1653,10 @@ export default function App() {
         {featured.items.length > 1 && (
           <div className="hero-pagination" aria-label={t('Recommandations')}>
             <button className="hero-step" aria-label={t('Précédent')} onClick={() => featured.setIndex(featured.index - 1)}><Previous /></button>
-            {featured.items.map((item, index) => (
+            {featured.items.slice(featured.pageStart, featured.pageStart + 4).map((item, index) => (
               <button
-                key={item.category} className="hero-dot"
-                aria-label={t(
+                key={collectionKey(item.meta)} className="hero-dot"
+                aria-label={home.featured.length ? item.meta.name : t(
                   item.category === 'continue' ? 'Reprendre' : item.category === 'movie'
                     ? 'Film'
                     : item.category === 'series'
@@ -1664,7 +1664,7 @@ export default function App() {
                       : 'Anime',
                 )}
                 aria-pressed={item === featured.current}
-                onClick={() => featured.setIndex(index)}
+                onClick={() => featured.setIndex(featured.pageStart + index)}
               >
                 <span /><MediaImage src={item.meta.background ?? item.meta.poster} />
               </button>
@@ -1696,7 +1696,7 @@ export default function App() {
             </div>
             <div className="continue-grid">
               {continuing
-                .filter(p => !latest || continuing.length === 1 || p !== latest)
+                .filter(p => !latest || continuing.length === 1 || p !== latest || !featured.items.some(item => item.category === 'continue'))
                 .slice(0, 10)
                 .map((p) => (
                   <ContinueCard

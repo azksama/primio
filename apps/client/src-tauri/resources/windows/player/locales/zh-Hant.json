@@ -809,7 +809,6 @@
   "Épisodes disponibles · {n}": "可播放集數 · {n}",
   "Inspiré par": "根據",
   "Personnaliser l’accueil": "自訂首頁",
-  "Choisissez les rangées et les catalogues de la bannière. Sans sélection, la bannière reste automatique.": "選擇首頁列及橫幅目錄。未選擇時橫幅自動推薦。",
   "Bannière": "橫幅",
   "Monter": "上移",
   "Descendre": "下移",
@@ -825,5 +824,10 @@
   "Réseau": "網路",
   "Tampon": "緩衝",
   "Recaler sur une réplique": "依台詞同步",
-  "Vidéo": "影片"
+  "Vidéo": "影片",
+  "Position": "位置",
+  "Ajouter une section": "新增區塊",
+  "Saisissez une position ou utilisez les flèches.": "輸入位置或使用箭頭調整順序。",
+  "Aucune section active": "沒有啟用的區塊",
+  "Section ou addon": "區塊或附加元件"
 }

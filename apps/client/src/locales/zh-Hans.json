@@ -809,7 +809,6 @@
   "Épisodes disponibles · {n}": "可播放集数 · {n}",
   "Inspiré par": "根据",
   "Personnaliser l’accueil": "自定义首页",
-  "Choisissez les rangées et les catalogues de la bannière. Sans sélection, la bannière reste automatique.": "选择首页行和横幅目录。未选择时横幅自动推荐。",
   "Bannière": "横幅",
   "Monter": "上移",
   "Descendre": "下移",
@@ -825,5 +824,10 @@
   "Réseau": "网络",
   "Tampon": "缓冲",
   "Recaler sur une réplique": "按台词同步",
-  "Vidéo": "视频"
+  "Vidéo": "视频",
+  "Position": "位置",
+  "Ajouter une section": "添加版块",
+  "Saisissez une position ou utilisez les flèches.": "输入位置或使用箭头调整顺序。",
+  "Aucune section active": "没有启用的版块",
+  "Section ou addon": "版块或插件"
 }

@@ -43,8 +43,8 @@ class PlayerFlowTest {
         context.getSharedPreferences("primio-settings",0).edit().putString("language",previousLanguage).commit()
     }
 
-    private fun start(position: Double = 0.0, automatic: Boolean = false, outro: Boolean = false, next: Boolean = true, multiTrack: Boolean = false, externalUrl: String = "", forceStyle: Boolean = false, previewFrame: Boolean = false, intro: Boolean = false, customFont: Boolean = false, segmentKind: String = "intro", secondSeason:Boolean=false) {
-        val file = File(context.getExternalFilesDir(null), if(previewFrame) "validation-preview.mp4" else if(multiTrack) "validation.mkv" else "validation.mp4")
+    private fun start(position: Double = 0.0, automatic: Boolean = false, outro: Boolean = false, next: Boolean = true, multiTrack: Boolean = false, externalUrl: String = "", forceStyle: Boolean = false, previewFrame: Boolean = false, intro: Boolean = false, customFont: Boolean = false, segmentKind: String = "intro", secondSeason:Boolean=false, tools:Boolean=false) {
+        val file = File(context.getExternalFilesDir(null), if(tools) "validation-tools.mkv" else if(previewFrame) "validation-preview.mp4" else if(multiTrack) "validation.mkv" else "validation.mp4")
         assertTrue("Run scripts/test-android-player.ps1 to install the video fixture", file.isFile)
         val episodes = JSONArray().put(JSONObject().put("id", "qa:1").put("title", "Premier épisode").put("season", 1).put("episode", 1))
             .put(JSONObject().put("id", "qa:2").put("title", "Deuxième épisode").put("season", 1).put("episode", 2))
@@ -55,6 +55,7 @@ class PlayerFlowTest {
             .put("episodes", episodes).put("currentVideoId", "qa:1").put("nextVideoId", if (next) "qa:2" else "")
             .put("autoNextEpisode", automatic).put("forceSubtitleStyle", forceStyle)
             .put("context", JSONObject().put("videoId", "qa:1").put("profileId", "qa"))
+        if(tools)options.put("syncCues",true).put("chapterIntros",true).put("nightAudio",true)
         if(externalUrl.isNotBlank()) options.put("subtitles",JSONArray().put(JSONObject().put("url",externalUrl).put("lang","jpn")))
         if(intro) options.put("skipSegments",JSONArray().put(JSONObject().put("start",10).put("end",20).put("kind",segmentKind)))
         if(customFont){
@@ -100,6 +101,32 @@ class PlayerFlowTest {
     }
     private fun journal() = JSONObject(PrimioStore.read(context, "playerProgress") ?: "{}")
     private fun waitForNext() = waitUntil("No next episode request") { journal().optString("requestedVideoId") == "qa:2" }
+
+    @Test fun timingAndStreamInfo(){
+        start(next=false,tools=true)
+        waitUntil("Missing actual video width"){playerState().optJSONObject("info")?.optInt("width",0)?.let{it>0}==true}
+        assertTrue(views().any{(it as? TextView)?.text?.contains("Fin à")==true})
+        click("Informations du flux")
+        waitUntil("No buffer row"){find("Tampon")!=null}
+        val opts=PlayerActivity::class.java.getDeclaredField("options").apply{isAccessible=true}.get(activity) as JSONObject
+        assertTrue(opts.optInt("audioSession")>0)
+        assertEquals("intro",opts.optJSONArray("skipSegments")?.optJSONObject(0)?.optString("kind"))
+    }
+    @Test fun externalCaptionsFollowEmbeddedTrack(){
+        start(next=false,tools=true)
+        waitUntil("Missing video"){playerState().optBoolean("loaded")}
+        val handle=playerHandle()
+        val path=File(context.getExternalFilesDir(null),"validation-offset.srt").absolutePath
+        instrumentation.runOnMainSync{
+            val method=PlayerActivity::class.java.getDeclaredMethod("nativeCommand",Long::class.javaPrimitiveType,String::class.java)
+            method.isAccessible=true
+            method.invoke(activity,handle,JSONArray(listOf("sub-add",path,"select","External","eng")).toString())
+        }
+        waitUntil("External track not aligned",24500){
+            val opts=PlayerActivity::class.java.getDeclaredField("options").apply{isAccessible=true}.get(activity) as JSONObject
+            kotlin.math.abs(opts.optDouble("subtitleDelay",0.0)+1.3)<0.1
+        }
+    }
 
     @Test fun failedStreamClosesWithSessionAndNoSpuriousProgress() {
         val options = JSONObject().put("url", "http://127.0.0.1:1/unavailable.mkv")

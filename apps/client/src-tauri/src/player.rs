@@ -19,6 +19,11 @@ struct Player {
     tracks_due: std::time::Instant,
     position: f64,
     duration: f64,
+    features: Value,
+    sync: Option<crate::media_tools::Alignment>,
+    chapters_read: bool,
+    info: Value,
+    next_info: std::time::Instant,
 }
 extern "C" {
     fn mpv_command_async(
@@ -79,6 +84,12 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
                 },
             )?;
             m.set_option("ao", "audiotrack")?;
+            if let Some(id) = o["audioSession"].as_i64().filter(|id| *id > 0) {
+                let _ = m.set_option("audiotrack-session-id", id);
+            }
+            if o["syncCues"] == true {
+                m.set_option("secondary-sub-visibility", false)?;
+            }
             m.set_option("idle", true)?;
             m.set_option("cache", true)?;
             if let Some(path) = o["cacheDir"].as_str() {
@@ -202,6 +213,11 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
             tracks_due: std::time::Instant::now(),
             position,
             duration: 0.0,
+            sync: (o["syncCues"] == true).then(crate::media_tools::Alignment::default),
+            features: json!({"chapterIntros":o["chapterIntros"],"chapterRecaps":o["chapterRecaps"]}),
+            chapters_read: false,
+            info: Value::Null,
+            next_info: std::time::Instant::now(),
         });
         Ok(Box::into_raw(player) as jlong)
     })();
@@ -230,7 +246,12 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCommand(
         if !["seek", "cycle", "set", "sub-add"].contains(&name.as_str()) {
             return Err("Commande refusée".into());
         }
-        let p = unsafe { &*(handle as *mut Player) };
+        let p = unsafe { &mut *(handle as *mut Player) };
+        if args.get(1).is_some_and(|s| s == "sub-delay") {
+            if let Some(sync) = &mut p.sync {
+                sync.manual();
+            }
+        }
         let strings = args
             .iter()
             .map(|s| std::ffi::CString::new(s.as_str()))
@@ -313,17 +334,66 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
                 .clamp(0, 100);
             Some((0..count).map(|i|{
    let field=|name:&str|format!("track-list/{i}/{name}");
-   json!({"id":p.mpv.get_property::<i64>(&field("id")).unwrap_or(0),"type":p.mpv.get_property::<String>(&field("type")).unwrap_or_default(),"lang":p.mpv.get_property::<String>(&field("lang")).unwrap_or_default(),"title":p.mpv.get_property::<String>(&field("title")).unwrap_or_default(),"codec":p.mpv.get_property::<String>(&field("codec")).unwrap_or_default(),"channels":p.mpv.get_property::<i64>(&field("demux-channel-count")).unwrap_or(0),"externalUrl":p.mpv.get_property::<String>(&field("external-filename")).unwrap_or_default(),"forced":p.mpv.get_property::<bool>(&field("forced")).unwrap_or(false),"selected":p.mpv.get_property::<bool>(&field("selected")).unwrap_or(false)})
+   json!({"id":p.mpv.get_property::<i64>(&field("id")).unwrap_or(0),"type":p.mpv.get_property::<String>(&field("type")).unwrap_or_default(),"lang":p.mpv.get_property::<String>(&field("lang")).unwrap_or_default(),"title":p.mpv.get_property::<String>(&field("title")).unwrap_or_default(),"codec":p.mpv.get_property::<String>(&field("codec")).unwrap_or_default(),"channels":p.mpv.get_property::<i64>(&field("demux-channel-count")).unwrap_or(0),"external":p.mpv.get_property::<bool>(&field("external")).unwrap_or(false),"externalUrl":p.mpv.get_property::<String>(&field("external-filename")).unwrap_or_default(),"forced":p.mpv.get_property::<bool>(&field("forced")).unwrap_or(false),"selected":p.mpv.get_property::<bool>(&field("selected")).unwrap_or(false)})
   }).collect::<Vec<_>>())
         } else {
             None
         };
+        let mut segments = None;
+        if p.loaded && !p.chapters_read && p.duration > 0. {
+            p.chapters_read = true;
+            let n = p
+                .mpv
+                .get_property::<i64>("chapter-list/count")
+                .unwrap_or(0)
+                .clamp(0, 257);
+            let rows=(0..n).map(|i|json!({
+                "time":p.mpv.get_property::<f64>(&format!("chapter-list/{i}/time")).ok(),
+                "title":p.mpv.get_property::<String>(&format!("chapter-list/{i}/title")).ok()
+            })).collect::<Vec<_>>();
+            segments = Some(crate::media_tools::chapters(&rows, p.duration, &p.features));
+        }
+        let mut delay = None;
+        if let Some(sync) = &mut p.sync {
+            if let Some(list) = &tracks {
+                let sid = p.mpv.get_property::<i64>("sid").unwrap_or(0);
+                let change = sync.select(sid, list);
+                if let Some(id) = change.reference {
+                    let _ = p.mpv.set_property(
+                        "secondary-sid",
+                        if id > 0 { id.to_string() } else { "no".into() },
+                    );
+                }
+                delay = change.delay;
+            }
+            if let Some(value) = sync.sample(
+                p.mpv.get_property::<f64>("sub-start").ok(),
+                p.mpv.get_property::<f64>("secondary-sub-start").ok(),
+            ) {
+                delay = Some(value);
+            }
+            if let Some(value) = delay {
+                let _ = p.mpv.set_property("sub-delay", value);
+            }
+        }
+        if p.loaded && std::time::Instant::now() >= p.next_info {
+            p.next_info = std::time::Instant::now() + std::time::Duration::from_secs(1);
+            let get = |key| p.mpv.get_property::<String>(key).ok();
+            p.info = json!({
+                "video":get("video-codec"),"width":get("width"),"height":get("height"),
+                "fps":p.mpv.get_property::<f64>("container-fps").ok(),
+                "audio":get("audio-codec-name"),"channels":get("audio-params/hr-channels"),
+                "bps":p.mpv.get_property::<i64>("video-bitrate").ok(),
+                "rate":p.mpv.get_property::<i64>("cache-speed").ok(),
+                "buffer":p.mpv.get_property::<f64>("demuxer-cache-duration").ok()
+            });
+        }
         let aspect = p
             .mpv
             .get_property::<f64>("video-out-params/aspect")
             .or_else(|_| p.mpv.get_property::<f64>("video-params/aspect"))
             .unwrap_or(16.0 / 9.0);
-        json!({"speed":p.mpv.get_property::<f64>("speed").unwrap_or(1.0),"videoAspect":aspect,"subtitleFont":p.mpv.get_property::<String>("sub-font").unwrap_or_default(),"subtitleStyle":p.mpv.get_property::<String>("sub-ass-override").unwrap_or_default(),"cacheBytes":p.mpv.get_property::<i64>("demuxer-cache-state/file-cache-bytes").unwrap_or(0),"bufferedUntil":p.mpv.get_property::<f64>("demuxer-cache-time").unwrap_or(0.0),"position":p.position,"duration":p.duration,"paused":p.mpv.get_property::<bool>("pause").unwrap_or(false),"buffering":p.mpv.get_property::<bool>("paused-for-cache").unwrap_or(false),"eof":p.ended || p.mpv.get_property::<bool>("eof-reached").unwrap_or(false),"loaded":p.loaded,"tracks":tracks,"error":p.last_error})
+        json!({"cueStart":p.mpv.get_property::<f64>("sub-start").ok(),"cue":p.mpv.get_property::<String>("sub-text").unwrap_or_default().chars().take(180).collect::<String>(),"cueId":p.mpv.get_property::<i64>("sid").unwrap_or(0),"chapterSkips":segments,"alignment":delay,"info":p.info,"speed":p.mpv.get_property::<f64>("speed").unwrap_or(1.0),"videoAspect":aspect,"subtitleFont":p.mpv.get_property::<String>("sub-font").unwrap_or_default(),"subtitleStyle":p.mpv.get_property::<String>("sub-ass-override").unwrap_or_default(),"cacheBytes":p.mpv.get_property::<i64>("demuxer-cache-state/file-cache-bytes").unwrap_or(0),"bufferedUntil":p.mpv.get_property::<f64>("demuxer-cache-time").unwrap_or(0.0),"position":p.position,"duration":p.duration,"paused":p.mpv.get_property::<bool>("pause").unwrap_or(false),"buffering":p.mpv.get_property::<bool>("paused-for-cache").unwrap_or(false),"eof":p.ended || p.mpv.get_property::<bool>("eof-reached").unwrap_or(false),"loaded":p.loaded,"tracks":tracks,"error":p.last_error})
     };
     env.new_string(result.to_string())
         .map(|s| s.into_raw())

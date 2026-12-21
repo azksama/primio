@@ -1,3 +1,4 @@
+import { RateButton, RandomEpisode } from './profile-actions'
 import { nextBroadcast } from './episode-order'
 import { Clock3, EllipsisVertical, CircleCheck } from 'lucide-react'
 import { durationLabel } from './preferences'
@@ -218,7 +219,7 @@ export function Toggle({
   )
 }
 export function Episodes({
-  meta, currentId,
+  meta, currentId, score, onRate, random,
   spoilers,
   progress,
   onToggleWatched,
@@ -226,6 +227,9 @@ export function Episodes({
 }: {
   meta: Meta
   currentId?: string
+  score?:(id:string)=>number|undefined
+  onRate?:(id:string,n:number)=>void
+  random?:(id:string)=>void
   spoilers: boolean
   progress: Progress[]
   onToggleWatched: (id: string) => void
@@ -248,6 +252,8 @@ export function Episodes({
   const countdown = [Math.floor(until / 3600000), pad(until / 60000), pad(until / 1000)].join(':')
   const available = seasons(meta),
     [season, setSeason] = useState(meta.videos?.find(v => v.id === currentId)?.season ?? available.find((s) => s > 0) ?? available[0])
+  const focusedSeason=meta.videos?.find(v=>v.id===currentId)?.season
+  useEffect(()=>{ if(focusedSeason!==undefined)setSeason(focusedSeason) },[focusedSeason])
   const active = available.includes(season) ? season : available[0]
   const entries = (meta.videos ?? []).filter(v => (v.season ?? 1) === active)
     .sort((a, b) => (a.episode ?? 0) - (b.episode ?? 0))
@@ -266,6 +272,7 @@ export function Episodes({
           onChange={(value) => setSeason(Number(value))}
         />
       )}
+      {random && <RandomEpisode meta={meta} progress={progress} play={random}/>}
       <small>{t('{n} sur {total} terminés', { n: entries.filter(v => isWatched(findProgress(progress, meta.type, v.id))).length, total: entries.length })}</small>
       </div>
       {next && <time className="next-air" dateTime={next.released}
@@ -310,6 +317,7 @@ export function Episodes({
                     </p>
                   )}
                   <small>
+                    {score?.(v.id) && <span className="episode-rating">★ {score(v.id)}/10 · </span>}
                     {watched && <><CircleCheck />{t('Vu')} · </>}
                     {[
                       v.runtime ||
@@ -338,6 +346,7 @@ export function Episodes({
               <button className="icon episode-options" aria-label={t('Options') + ' · ' + title} onClick={() => setActions(v.id)}><EllipsisVertical /></button>
               {actions === v.id && <DialogShell title={title} onClose={() => setActions(undefined)}>
               <div className="dialog-head"><h2>{title}</h2><button className="icon" aria-label={t('Fermer')} onClick={() => setActions(undefined)}><X /></button></div>
+              {onRate && <RateButton value={score?.(v.id)} onRate={n=>{onRate(v.id,n);setActions(undefined)}}/>}
               <div className="episode-actions" onClick={() => setActions(undefined)}>
                 {!spoilers && !watched && (
                   <button

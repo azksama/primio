@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { resolveNumbering } from './screen-credits'
 import { metadata } from './addons'
 import { compareEpisodes, isEpisodeAvailable } from './episode-order'
 import { episodeProgress, findProgress, isWatched } from './progress'
@@ -37,7 +38,7 @@ export function continueWatching(progress: Progress[], metas: Meta[], now = Date
   }).sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
-export function useContinueWatching(progress: Progress[], addons: Addon[], scope: string, ready: boolean) {
+export function useContinueWatching(progress: Progress[], addons: Addon[], scope: string, ready: boolean, account?: string) {
   const [catalog, setCatalog] = useState<{ key: string; metas: Meta[] }>({ key: '', metas: [] })
   const [now, setNow] = useState(Date.now())
   const titles = [...new Map(progress.filter(p => p.type !== 'movie' && (p.position > 0 || isWatched(p)))
@@ -61,7 +62,8 @@ export function useContinueWatching(progress: Progress[], addons: Addon[], scope
       while (active && queue.length) {
         const title = queue.shift()!
         try {
-          const meta = await metadata(addons, title)
+          let meta = await metadata(addons, title)
+          if(account&&active)meta=await resolveNumbering(meta,account,()=>active)
           if (!active) return
           metas.push(meta)
           setCatalog(previous => ({ key: signature, metas: previous.key === signature

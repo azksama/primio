@@ -11,6 +11,7 @@ mod desktop_player;
 #[cfg(target_os = "windows")]
 mod discord;
 mod extensions;
+mod media_tools;
 mod network;
 mod playback_sync;
 #[cfg(target_os = "android")]

@@ -100,6 +100,21 @@ async function player(name, extra, inspect) {
     cases.push(name)
   } finally { socket?.destroy(); if (child.exitCode === null) child.kill() }
 }
+await player('player-tools', {nightAudio:true,shuffleEpisode:true}, async ({command,get,capture,seek})=>{
+  assert.match(JSON.stringify(await get('af')),/acompressor/)
+  await command('keypress','i')
+  await until(()=>get('user-data/primio/ui'),ui=>ui.panel==='info','technical panel')
+  await capture('stream-info')
+  await command('keypress','ESC')
+  await command('script-message','primio-chapters',JSON.stringify([{kind:'intro',start:16,end:27}]))
+  await command('script-message','primio-segments','[]')
+  await seek(14)
+  await until(()=>get('user-data/primio/countdown'),c=>c.visible&&c.key==='intro:16','chapter fallback')
+  await command('seek',17,'absolute+exact')
+  await until(()=>get('time-pos'),p=>Math.abs(p-27)<.2,'skip embedded chapter')
+  await seek(78)
+  assert.equal(await get('user-data/primio/inferred-watched').catch(()=>undefined),undefined)
+})
 await player('segments', { skipSegments: [{ start: 12, end: 20, kind: 'intro' }, { start: 105, end: 120, kind: 'outro' }] }, async ({ command, get, seek, click, capture }) => {
   await seek(9.5)
   await until(() => get('user-data/primio/countdown'), c => c.visible && c.key === 'intro:12', '3 second opening countdown')

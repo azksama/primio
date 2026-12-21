@@ -9,10 +9,11 @@ import type { Settings } from './types'
 import { languages, defaults } from './preferences'
 
 export function Preferences({
-  settings,
+  settings, editor,
   onChange,
   section = 'player',
 }: {
+  editor?: React.ReactNode
   section?: 'subtitles' | 'player' | 'options' | 'storage' | 'skip'
   settings: Settings
   onChange: (s: Settings) => void
@@ -46,6 +47,7 @@ export function Preferences({
             checked={settings.subtitles}
             onChange={(v) => update('subtitles', v)}
           />
+          <Toggle label={t('Synchroniser avec une piste intégrée')} checked={settings.syncCues !== false} onChange={v => update('syncCues', v)} />
           <Choice
             label={t('Langue des sous-titres')}
             value={settings.subtitleLanguage}
@@ -115,6 +117,7 @@ export function Preferences({
       {section === 'player' && (
         <>
           <h2>{t('Lecture')}</h2>
+          <Toggle label={t('Mode nuit audio')} checked={!!settings.nightAudio} onChange={v => update('nightAudio', v)} />
           {!isDesktop() && (
             <Choice
               label={t('Lecteur par défaut')}
@@ -286,6 +289,7 @@ export function Preferences({
       )}
       {section === 'options' && (
         <>
+          {editor}
           <h2>{t('Apparence et navigation')}</h2>
           <InterfaceFonts settings={settings} onChange={font => update('interfaceFont', font)} />
           <Choice

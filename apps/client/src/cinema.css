@@ -391,3 +391,54 @@ label.relay-option {display:flex;align-items:center;gap:12px;min-height:44px;ove
 .chat-results {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 10px;margin-block:16px}
 .chat-results .poster {width:100%;min-width:0}
 @media(max-width:480px){.chat-results {grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Profile controls share the surfaces and focus states of the detail view. */
+.watch-controls {grid-area:6/2/7/-1;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.personal-score,.shuffle-episode.icon {display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:42px;padding:8px 14px;border:1px solid var(--line);border-radius:var(--radius);
+  background:var(--control);font-size:.94rem;color:var(--text);font-weight:600}
+.shuffle-episode.icon {padding:8px;flex:none;width:42px}
+.personal-score:is(:hover,[data-rated=true]),.shuffle-episode.icon:hover,.episode-rating {color:var(--accent)}
+.episodes-heading {flex-wrap:wrap}
+dialog.rating-dialog,dialog.shuffle-dialog {width:min(410px,94vw)}
+.score-values {display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:6px 0 16px}
+.score-values button {background:var(--control);border:1px solid var(--line);border-radius:12px;min-height:48px;font-weight:700}
+.score-values button:is(:hover,[aria-pressed=true]) {color:var(--accent-ink);background:var(--accent)}
+.shuffle-dialog .primary,.rating-dialog .secondary {width:100%}
+.episode-entry dialog .personal-score {margin:0 0 14px}
+.shelf .section-head h2 {min-width:0;overflow-wrap:anywhere}
+.shelf .section-head button {flex:none}
+.home-customize-wrap {display:flex;justify-content:center;padding:10px var(--gutter) 42px}
+.home-customize.secondary {gap:10px;color:var(--caption);font-size:.94rem}
+.settings-content .home-customize {margin:10px 0 16px;justify-content:flex-start}
+dialog.home-editor {width:min(580px,94vw)}
+.home-order {max-height:47dvh;overflow:auto;overscroll-behavior:contain}
+.home-order-row {display:grid;align-items:center;gap:4px;grid-template-columns:34px minmax(0,1fr) 42px 42px;padding:8px 2px;border-top:1px solid var(--line)}
+.home-order-row input[type=checkbox] {appearance:auto;accent-color:var(--accent);width:19px;height:19px;min-height:0;padding:0;cursor:pointer;flex:none}
+.home-order-row input[type=text] {min-width:0;padding:8px;border-radius:8px;font-size:.95rem;background:none;border:1px solid transparent;width:100%}
+.home-order-row input[type=text]:is(:focus,:hover) {background:var(--control);border-color:var(--line)}
+.home-order-row input::placeholder {color:var(--text);opacity:1}
+.home-order-row[data-hidden=true] input::placeholder {color:var(--muted)}
+.home-order-row label {grid-column:2/-1;display:flex;align-items:center;gap:8px;color:var(--caption);font-size:.84rem;overflow-wrap:anywhere}
+.home-save {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:18px}
+dialog.home-editor .home-save button {flex:1;min-width:0;width:auto;margin:0;padding:10px;font-size:.92rem}
+.dialog.home-editor .home-order-row label {line-height:1.35}
+.person-link {padding:0;background:transparent;min-height:0;font:inherit;color:inherit;text-align:left;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
+.person-link:hover {color:var(--accent)}
+dialog.person-sheet {width:min(780px,94vw)}
+.person-bio {display:flex;gap:18px;align-items:flex-start}
+.person-bio .media-image {flex:0 0 24%;aspect-ratio:2/3;border-radius:var(--radius)}
+.person-bio p {line-height:1.55;white-space:pre-line;margin:0;color:var(--caption);overflow-wrap:anywhere}
+.credit-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(126px,44%),1fr));gap:18px 12px}
+.credit-grid button {display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;overflow-wrap:anywhere;padding:0}
+.credit-grid .media-image {width:100%;aspect-ratio:2/3;border-radius:var(--radius);overflow:hidden}
+.credit-grid strong {font-size:.96rem}
+.credit-grid small {font-size:.84rem;color:var(--caption)}
+.credit-grid button:hover strong {color:var(--accent)}
+@media(max-width:799px){
+  .detail-copy .watch-controls {grid-column:1/-1;justify-content:space-between;gap:8px}
+  .watch-controls .status-choice {margin-top:0;font-size:.86rem;min-width:0;flex-wrap:wrap}
+  .watch-controls .status-choice select {padding:7px;max-width:132px}
+  .personal-score {padding:8px 10px;gap:6px;font-size:.88rem}
+  .home-save button {font-size:.9rem;padding-inline:12px}
+}

@@ -82,7 +82,7 @@ export function recordProgress(
   ]
   // Infer earlier episodes once when this episode passes halfway. Later manual
   // "not watched" choices must survive subsequent progress polls.
-  if (meta.type !== 'movie' && watched === undefined && position / duration > 0.5 &&
+  if (!meta.shuffleEpisode && meta.type !== 'movie' && watched === undefined && position / duration > 0.5 &&
       (!previous || previous.duration <= 0 || previous.position / previous.duration <= 0.5)) {
     const current = meta.videos?.find(v => v.id === videoId) ?? item
     if (current.episode !== undefined && (current.season ?? 1) > 0) {

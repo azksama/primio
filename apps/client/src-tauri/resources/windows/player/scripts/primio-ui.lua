@@ -5,9 +5,10 @@ local icons = dofile(mp.find_config_file('primio-icons.lua'))
 local config = {}
 local file = io.open(os.getenv('PRIMIO_PLAYER_CONFIG') or '', 'r')
 if file then config = utils.parse_json(file:read('*a')) or {}; file:close() end
+local supply_segments=dofile(mp.find_config_file('primio-chapters.lua'))(config)
 mp.register_script_message('primio-segments',function(raw)
     local segments=utils.parse_json(raw)
-    if type(segments)=='table' then config.skipSegments=segments end
+    if type(segments)=='table' then supply_segments(segments) end
 end)
 local theme=config.theme or {}
 local neo=theme.material=='neumorphic'
@@ -297,6 +298,19 @@ end
 local function set_style(name,value)
     mp.set_property_native(name,value);forced=true;mp.set_property('sub-ass-override','force')
 end
+local cues={}
+mp.observe_property('sid','native',function() cues={} end)
+mp.observe_property('sub-text','string',function(_,line)
+    local t=mp.get_property_number('sub-start')
+    if t and line and line~='' then
+        table.insert(cues,1,{start=t,text=line:gsub('%s+',' ')})
+        cues[7]=nil
+    end
+end)
+local function set_delay(value)
+    mp.set_property_number('user-data/primio/manual-delay',mp.get_time())
+    mp.set_property_number('sub-delay',math.max(-60,math.min(60,value)))
+end
 local function render_panel(a)
     artwork_clipping=panel=='episodes' and not season_picker;artwork_holes={}
     rect(a,0,0,width,height,0,'000000','80')
@@ -311,19 +325,37 @@ local function render_panel(a)
     elseif panel=='speed' then h=math.min(h,312)
     elseif panel=='style' then h=math.min(h,610)
     elseif panel=='episodes' then h=math.min(h,106+12*92)
-    elseif panel=='subtitle-delay' then h=math.min(h,330)
+    elseif panel=='info' then w=math.min(w,560);x=(width-w)/2;h=math.min(h,432)
+    elseif panel=='subtitle-delay' then h=math.min(h,334+#cues*48)
     elseif panel=='displays' then h=math.min(h,102+math.max(1,#(config.displays or {}))*60) end
     local y=(height-h)/2
     if neo then relief(a,x,y,w,h,24,false) else
         rect(a,x-1,y-1,w+2,h+2,21,'433B33','00')
         rect(a,x,y,w,h,20,'16110E','00')
     end
-    local title=panel=='episodes' and tr('Episodes','Épisodes') or panel=='displays' and tr('Playback screen','Écran de lecture') or panel=='style' and tr('Subtitle style','Style des sous-titres') or panel=='subtitle-delay' and tr('Subtitle delay','Décalage des sous-titres') or panel=='speed' and tr('Playback speed','Vitesse de lecture') or tr('Audio and subtitles','Audio et sous-titres')
+    local title=panel=='info' and tr('Stream information','Informations du flux') or panel=='episodes' and tr('Episodes','Épisodes') or panel=='displays' and tr('Playback screen','Écran de lecture') or panel=='style' and tr('Subtitle style','Style des sous-titres') or panel=='subtitle-delay' and tr('Subtitle delay','Décalage des sous-titres') or panel=='speed' and tr('Playback speed','Vitesse de lecture') or tr('Audio and subtitles','Audio et sous-titres')
     label(a,x+24,y+38,title,24,4,nil,nil,true)
     icon_button(a,x+w-58,y+19,38,'close',function()panel=nil end)
     if not neo then rect(a,x+20,y+74,w-40,1,0,'FFFFFF','E2')end
     local top=y+84
-    if panel=='displays' then
+    if panel=='info' then
+        local function measure(key,factor,unit)
+            local n=mp.get_property_number(key)
+            return n and n>=0 and string.format('%.1f %s',n*factor,unit) or '—'
+        end
+        local rows={
+            {tr('Video','Vidéo'),mp.get_property('video-format','—')..'  ·  '..mp.get_property('width','—')..' × '..mp.get_property('height','—')},
+            {'FPS',measure('container-fps',1,'')},
+            {'Audio',mp.get_property('audio-codec-name','—')..'  ·  '..mp.get_property('audio-params/hr-channels','—')},
+            {tr('Video bitrate','Débit vidéo'),measure('video-bitrate',1e-6,'Mb/s')},
+            {tr('Network','Réseau'),measure('cache-speed',8e-6,'Mb/s')},
+            {tr('Buffer','Tampon'),measure('demuxer-cache-duration',1,'s')}
+        }
+        for i,row in ipairs(rows) do
+            label(a,x+24,top+i*50-22,row[1],17,4)
+            label(a,x+w-24,top+i*50-22,shorten(row[2],math.floor(w/18)),17,6,accent)
+        end
+    elseif panel=='displays' then
         local current=(mp.get_property_native('display-names',{}) or {})[1]
         local displays=config.displays or {}
         local count=math.max(1,math.floor((h-102)/60));scroll=math.max(0,math.min(scroll,math.max(0,#displays-count)))
@@ -377,13 +409,21 @@ local function render_panel(a)
         button(a,x+40+col,bottom+58,col,44,tr('Subtitle delay','Décalage des sous-titres'),function()open('subtitle-delay')end)
     elseif panel=='subtitle-delay' then
         local delay=mp.get_property_number('sub-delay',0)
-        local function adjust(amount) mp.set_property_number('sub-delay',math.max(-60,math.min(60,math.floor((delay+amount)*10+.5)/10))) end
+        local function adjust(amount) set_delay(delay+amount) end
         label(a,x+w/2,top+28,string.format('%+.1f s',delay),32,5)
         local bw=(w-60)/2
         button(a,x+24,top+68,bw,48,'− 0.5 s · '..tr('Earlier','Plus tôt'),function()adjust(-.5)end)
         button(a,x+36+bw,top+68,bw,48,'+ 0.5 s · '..tr('Later','Plus tard'),function()adjust(.5)end)
-        button(a,x+24,top+130,w-48,44,tr('Reset','Réinitialiser'),function()mp.set_property_number('sub-delay',0)end)
+        button(a,x+24,top+130,w-48,44,tr('Reset','Réinitialiser'),function()set_delay(0)end)
         label(a,x+w/2,top+204,tr('A positive delay shows subtitles later.','Un décalage positif affiche les sous-titres plus tard.'),16,5)
+        local position=mp.get_property_number('time-pos',0)
+        for i,c in ipairs(cues) do
+            if math.abs(position-c.start)<=60 then
+                button(a,x+24,top+230+(i-1)*48,w-48,40,time(c.start)..'   '..c.text,function()
+                    set_delay(position-c.start);panel=nil
+                end)
+            end
+        end
     elseif panel=='speed' then
         for i,speed in ipairs({0.5,0.75,1,1.25,1.5,1.75,2}) do button(a,x+24+((i-1)%2)*((w-60)/2+12),top+math.floor((i-1)/2)*52,(w-60)/2,44,tostring(speed)..'×',function()mp.set_property_number('speed',speed);panel=nil end,mp.get_property_number('speed',1)==speed) end
     elseif panel=='style' then
@@ -591,7 +631,13 @@ local function render()
             local pos,duration=mp.get_property_number('time-pos',0),mp.get_property_number('duration',0)
             if scrub then pos=scrub.target end
             video_time(a,28,height-108,time(pos)..' / '..time(duration),1)
-            if not scrub then video_time(a,width-28,height-108,'−'..time(duration-pos),3)end
+            if not scrub then
+                local finish=''
+                if width>=610 and duration>pos then
+                    finish=tr('Ends at','Fin à')..' '..os.date('%H:%M',os.time()+math.floor((duration-pos)/math.max(.1,mp.get_property_number('speed',1))))..'   ·   '
+                end
+                video_time(a,width-28,height-108,finish..'−'..time(duration-pos),3)
+            end
             local y,w=height-100,width-56;local fill=duration>0 and math.min(1,pos/duration)*w or 0
             if neo then
                 relief(a,28,y-1,w,9,4,true)
@@ -624,6 +670,7 @@ local function render()
                         hits[#hits+1]={x=vx,y=height-66,w=vw,h=36,action=function(mx)mp.set_property_number('volume',100*(mx-vx)/vw)end}
                     end
                 end
+                if width>=400 then button(a,width-192,bottom,58,42,tr('Info','Infos'),function()open('info')end) end
                 icon_button(a,width-122,bottom,42,'speed',function()open('speed')end)
                 icon_button(a,width-70,bottom,42,'subtitles',function()open('tracks')end)
             end
@@ -759,9 +806,10 @@ end,{complex=true})
 mp.add_forced_key_binding('ESC','primio-close',function()if scrub then end_scrub(false)elseif panel then panel=nil else leave_player()end end)
 mp.add_forced_key_binding('WHEEL_UP','primio-wheel-up',function()if panel then scroll=math.max(0,scroll-1)else mp.commandv('add','volume',5)end end)
 mp.add_forced_key_binding('WHEEL_DOWN','primio-wheel-down',function()if panel then scroll=scroll+1 else mp.commandv('add','volume',-5)end end)
+mp.add_key_binding('i','primio-info',function()if panel=='info' then panel=nil else open('info')end end)
 mp.add_key_binding('a','primio-tracks',function()open('tracks')end)
 mp.register_script_message('close',function()panel=nil end)
-mp.register_script_message('open',function(name)open(name=='episodes' and 'episodes' or name=='style' and 'style' or name=='subtitle-delay' and 'subtitle-delay' or name=='speed' and 'speed' or 'tracks')end)
+mp.register_script_message('open',function(name)open(name=='info' and 'info' or name=='episodes' and 'episodes' or name=='style' and 'style' or name=='subtitle-delay' and 'subtitle-delay' or name=='speed' and 'speed' or 'tracks')end)
 mp.register_script_message('next-offer',function()next_offer=true end)
 mp.register_script_message('inferred-watched',function(raw)for _,change in ipairs(utils.parse_json(raw) or {})do for _,ep in ipairs(config.episodes or {})do if ep.id==change.videoId then ep.watched=true end end end end)
 mp.register_event('start-file',function()stop_hold();press=nil;loaded=false end)

@@ -464,6 +464,9 @@ mod tests {
             "discover/tv",
             "movie/42",
             "tv/2",
+            "search/person",
+            "find/tt1234567",
+            "person/123",
         ] {
             assert!(tmdb_path(path));
         }
@@ -473,6 +476,8 @@ mod tests {
             "movie/../account",
             "movie/1?api_key=x",
             "account/1",
+            "find/tt1/profile",
+            "person/8/edit",
             "movie/1/rating",
             "tv/",
         ] {
@@ -548,11 +553,16 @@ pub async fn provider_request(operation: &str, body: Value) -> Result<Value, Str
 }
 
 fn tmdb_path(path: &str) -> bool {
-    matches!(path, "authentication" | "discover/movie" | "discover/tv")
+    matches!(
+        path,
+        "authentication" | "discover/movie" | "discover/tv" | "search/person" | "search/tv"
+    ) || path
+        .strip_prefix("find/tt")
+        .is_some_and(|id| (5..=12).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_digit()))
         || path
             .split_once('/')
             .map(|(kind, id)| {
-                matches!(kind, "movie" | "tv")
+                matches!(kind, "movie" | "tv" | "person")
                     && !id.is_empty()
                     && id.bytes().all(|c| c.is_ascii_digit())
             })

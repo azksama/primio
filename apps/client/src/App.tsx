@@ -2,7 +2,11 @@ import { useProfilePin, PinSettings } from './profile-pin'
 import { applyTheme, resolveTheme } from './themes'
 import { useSwipeNavigation } from './swipe-navigation'
 import { Brand, Navigation, Remaining, episodeCode, seasonLabel } from './cinema'
-import { expandSeasons, groupAnimeCards, isGrouped } from './anime-seasons'
+import { resolveNumbering } from './screen-credits'
+import { CatalogShelf, HomeEditor, useHomeRows } from './home-layout'
+import { RateButton } from './profile-actions'
+import { ratingKey, rate } from './profile-media'
+import { forShuffle, expandSeasons, groupAnimeCards, isGrouped } from './anime-seasons'
 import { ChatSettings } from './chatgpt'
 import { useDiscord, DiscordSettings } from './discord'
 import { QuickSearch } from './quick-search'
@@ -164,6 +168,7 @@ const CastPanel = panel(() => import('./cast-panel').then(m => m.CastPanel))
 const Preferences = panel(() => import('./preference-panel').then(m => m.Preferences))
 const Collections = panel(() => import('./collections').then(m => m.Collections))
 const AddToCollection = panel(() => import('./collections').then(m => m.AddToCollection))
+const People=panel(()=>import('./person-sheet').then(m=>m.People))
 const PluginStore = panel(() => import('./plugin-store').then(m => m.PluginStore))
 const InstalledPlugins = panel(() => import('./plugin-store').then(m => m.InstalledPlugins))
 
@@ -396,7 +401,7 @@ export default function App() {
   }
   usePlaybackSync(state, setState, token, ready && !loggingOut && !expired, accountSync.modern, accountSync.acknowledged)
   const importSync = { syncing: accountSync.syncing, pending: !!state.pendingImports?.length }
-  const continuing = useContinueWatching(state.progress, catalogAddons, (token ? email : 'local') + ':' + state.activeProfileId, ready)
+  const continuing = useContinueWatching(state.progress, catalogAddons, (token ? email : 'local') + ':' + state.activeProfileId, ready, token ? email : 'local')
   currentPlayback.current = playback
   const notify = (text: string) => {
     setToast(text)
@@ -724,7 +729,12 @@ export default function App() {
     const group = (detail: Meta) => {
       const active = () => seq === detailSequence.current
       void expandSeasons(catalogAddons, meta, detail, [...catalogue, ...state.library], active)
-        .then(m => { if (m && active()) setSelected(m) }).catch(() => { /* Keep the standalone page. */ })
+        .then(async m => {
+          if(!active())return
+          if(m){setSelected(m);return}
+          const mapped=await resolveNumbering(detail,token?email:'local',active)
+          if(mapped!==detail&&active())setSelected(mapped)
+        }).catch(() => { /* Keep the standalone page. */ })
     }
     if (cached) { group(cached); return }
     try {
@@ -847,7 +857,7 @@ export default function App() {
       pool.completed = request.then(result => result.items, () => [])
       const [r, fullMeta] = await Promise.all([
         request,
-        isGrouped(meta) || meta.logo && (meta.type === 'movie' || meta.videos?.length) ? Promise.resolve(meta) : metadata(catalogAddons, meta),
+        isGrouped(meta) || meta.shuffleEpisode || meta.videos?.length && isAnime(meta) || meta.logo && (meta.type === 'movie' || meta.videos?.length) ? Promise.resolve(meta) : metadata(catalogAddons, meta),
       ])
       if (seq !== sourceSequence.current) return
       if (early && await early) return
@@ -1067,8 +1077,10 @@ export default function App() {
           playerExtra: JSON.stringify({
             theme: resolveTheme(plugins, state.settings.oledAccent),
             mediaSession,
+            shuffleEpisode: target.meta.shuffleEpisode,
             ...queue,
             ...options,
+            autoNextEpisode: !target.meta.shuffleEpisode && autoNextEpisode,
             trackPreferences: state.settings.trackPreferences?.find(
               (p) => p.contentId === target.meta.id,
             ),
@@ -1079,6 +1091,7 @@ export default function App() {
             profileId: state.activeProfileId,
             accountId: token ? email : 'local',
             meta: {
+              shuffleEpisode: target.meta.shuffleEpisode,
               id: target.meta.id,
               type: target.meta.type,
               name: target.meta.name,
@@ -1434,13 +1447,17 @@ export default function App() {
   }
   const latest = state.settings.showContinue ? continuing[0] : undefined
   const resumeMeta = latest && (latest.meta ?? [...catalogue, ...state.library].find(m => m.id === latest.id && m.type === latest.type) ?? latest)
+  const home=useHomeRows(catalogAddons,state.settings.homeRows,ready&&online,state.settings.uiLanguage)
+  const editor=<HomeEditor key={playbackScope} addons={catalogAddons} settings={state.settings}
+    save={homeRows=>setState(s=>({...s,settings:{...s.settings,homeRows,showContinue:!homeRows.find(r=>r.id==='resume')?.hidden}}))}/>
   const featured = useFeatured(
     catalogAddons,
     catalogue,
     state.library,
     tab === 'home' && !selected && !playback,
     state.settings.dismissedRecommendations,
-    resumeMeta,
+    state.settings.showContinue && !home.featured.length ? resumeMeta : undefined,
+    home.featured,
   )
   const resume = featured.current?.category === 'continue' ? latest : undefined
   const hero = featured.current?.meta,
@@ -1669,11 +1686,12 @@ export default function App() {
           </div>
         )}
       </section>
-      {state.settings.showContinue &&
-        continuing.length > 0 && (
-          <section className="shelf">
+      {home.rows.filter(row=>row.id==='resume'?state.settings.showContinue:!row.hidden).map(row=>{
+        const title=row.title||row.label
+        if(row.id==='resume')return state.settings.showContinue && continuing.length>0 && (
+          <section key={row.id} className="shelf">
             <div className="section-head">
-              <h2>{t('Continuer à regarder')}</h2>
+              <h2>{title}</h2>
               <button onClick={() => navigate('continue')}>{t('Tout voir')}</button>
             </div>
             <div className="continue-grid">
@@ -1691,10 +1709,11 @@ export default function App() {
                 ))}
             </div>
           </section>
-        )}
-      <section className="shelf">
+        )
+        if(row.id==='discover')return (
+      <section key={row.id} className="shelf">
         <div className="section-head">
-          <h2>{t('À découvrir')}</h2>
+          <h2>{title}</h2>
           <button onClick={() => navigate('explore')}>{t('Tout voir')}</button>
         </div>
         {(addonsLoading || busy) && !catalogue.length ? (
@@ -1718,10 +1737,21 @@ export default function App() {
           </Empty>
         )}
       </section>
-      {(['movie', 'series', 'anime'] as const).map((category) => (
-        <Recommendations
+      )
+      if(row.source){
+        const {catalog:c,addon,anime}=row.source
+        return <CatalogShelf key={row.id} title={title} items={home.results.get(row.id)}
+          poster={poster} retry={home.retry} more={()=>{
+            setQuery('');setGenre('');setKind(anime?'anime':c.type);setCatalogChoice(addon.url+'|'+c.type+'|'+c.id)
+            navigate('explore')
+          }}/>
+      }
+      const category=row.id
+      if(category!=='plugins')return (
+        <Recommendations heading={title}
           key={(token ? email : 'local') + ':' + state.activeProfileId + category}
           category={category}
+          ratings={state.settings.ratings}
           chatScope={isTauri() ? playbackScope : undefined}
           configureChat={() => navigate('integrations')}
           addons={catalogAddons}
@@ -1745,10 +1775,10 @@ export default function App() {
             setKind(category)
           }}
         />
-      ))}
-      {plugins.some((p) => p.pages?.length) && (
-        <section className="shelf">
-          <h2>{t('Vos espaces')}</h2>
+      )
+      return plugins.some((p) => p.pages?.length) && (
+        <section key={row.id} className="shelf">
+          <h2>{title}</h2>
           {plugins.flatMap((p) =>
             (p.pages ?? []).map((page) => (
               <button
@@ -1762,7 +1792,9 @@ export default function App() {
             )),
           )}
         </section>
-      )}
+      )
+      })}
+      <div className="home-customize-wrap">{editor}</div>
     </main>
   )
   const explorePage = (
@@ -2122,6 +2154,7 @@ export default function App() {
               </button>
               <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
               <button className="icon detail-download" aria-label={t('Télécharger')} onClick={() => chooseSources(selected, undefined, undefined, true)}><Download /></button>
+              <div className="watch-controls">
               <StatusChoice
                 meta={selected}
                 progress={state.progress}
@@ -2151,6 +2184,9 @@ export default function App() {
                   }))
                 }
               />
+              <RateButton value={state.settings.ratings?.find(r=>r.id===ratingKey(selected))?.score}
+                onRate={n=>setState(s=>rate(s,selected,n))}/>
+              </div>
             </section>
               {!detailLoading &&
                 selected.metadataStatus &&
@@ -2206,6 +2242,9 @@ export default function App() {
                   currentId={detailsId ?? undefined}
                   spoilers={!hideSpoilers}
                   progress={state.progress}
+                  random={id=>chooseSources(forShuffle(selected),id)}
+                  score={id=>state.settings.ratings?.find(r=>r.id===ratingKey(selected,id))?.score}
+                  onRate={(id,n)=>setState(s=>rate(s,selected,n,id))}
                   onToggleWatched={(id) => toggleWatched(selected, id)}
                   onPlay={(id) => chooseSources(selected, id)}
                 />
@@ -2219,7 +2258,7 @@ export default function App() {
                   {!!selected.director?.length && (
                     <div>
                       <dt>{t('Réalisation')}</dt>
-                      <dd>{selected.director.join(', ')}</dd>
+                      <dd><People key={playbackScope+selected.id} role="director" names={selected.director} account={token?email:'local'} current={selected} known={[...catalogue,...libraryMetas]} open={m=>void details(m)}/></dd>
                     </div>
                   )}
                   {selected.country && <div><dt>{t('Pays')}</dt><dd>{Array.isArray(selected.country) ? selected.country.join(', ') : selected.country}</dd></div>}
@@ -2227,7 +2266,7 @@ export default function App() {
                   {!!selected.cast?.length && (
                     <div>
                       <dt>{t('Distribution')}</dt>
-                      <dd>{selected.cast.join(', ')}</dd>
+                      <dd><People key={playbackScope+selected.id} role="cast" names={selected.cast} account={token?email:'local'} current={selected} known={[...catalogue,...libraryMetas]} open={m=>void details(m)}/></dd>
                     </div>
                   )}
                 </dl>
@@ -2920,6 +2959,7 @@ export default function App() {
               {(tab === 'player' || tab === 'options' || tab === 'subtitles') && (
                 <Preferences
                   section={tab}
+                  editor={editor}
                   settings={state.settings}
                   onChange={(settings) => setState((s) => ({ ...s, settings }))}
                 />

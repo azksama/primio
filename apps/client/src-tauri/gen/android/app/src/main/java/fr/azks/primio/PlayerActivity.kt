@@ -34,6 +34,35 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    if(!player.isFinishing&&player.options.optString("mediaSession")==session)player.applyMediaUpdate(update)
   }
  }
+ private var chapters=JSONArray()
+ private var supplied:JSONArray?=null
+ private val recentLines=mutableListOf<Pair<Double,String>>()
+ private fun mergeSkips(){
+  val list=supplied?:JSONArray()
+  val merged=JSONArray()
+  for(i in 0 until list.length())merged.put(list.getJSONObject(i))
+  for(i in 0 until chapters.length()){
+   val c=chapters.getJSONObject(i)
+   if((0 until list.length()).none{j->
+      val s=list.getJSONObject(j)
+      s.optString("kind")==c.optString("kind") || (s.optDouble("start")<c.optDouble("end") && s.optDouble("end")>c.optDouble("start"))
+   })merged.put(c)
+  }
+  options.put("skipSegments",merged)
+ }
+ private var enhancer:android.media.audiofx.LoudnessEnhancer?=null
+ private fun prepareNightAudio(){
+  if(!options.optBoolean("nightAudio"))return
+  val session=(getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
+  if(session<=0)return
+  options.put("audioSession",session)
+  // Scope the dynamics processor to this AudioTrack, never the device output.
+  try{
+   enhancer=android.media.audiofx.LoudnessEnhancer(session)
+   enhancer?.setTargetGain(600)
+   enhancer?.enabled=true
+  }catch(_:RuntimeException){enhancer?.release();enhancer=null}
+ }
  private fun applyMediaUpdate(update:JSONObject){
   update.optJSONArray("skipSegments")?.let{segments->
    // Never auto-skip a segment that was already playing when the provider replied.
@@ -41,7 +70,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
     val start=segments.getJSONObject(i).optDouble("start")
     if(start<=position)cancelledSkips.add(start)
    }
-   options.put("skipSegments",segments)
+   supplied=segments;mergeSkips()
   }
   val incoming=update.optJSONArray("subtitles")?:return
   val subs=options.optJSONArray("subtitles")?:JSONArray()
@@ -231,6 +260,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   playerActions=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
   playerActions.addView(PrimioIconButton(this,"source",tr("Source")){requestEpisode(options.optString("currentVideoId"),false)},LinearLayout.LayoutParams(dp(48),dp(48)))
   playerActions.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+  playerActions.addView(button(tr("Infos"),tr("Informations du flux")){streamInfo()}.apply{textSize=12f},LinearLayout.LayoutParams(-2,dp(44)).apply{rightMargin=dp(8)})
   playerActions.addView(PrimioIconButton(this,"speed",tr("Vitesse")){val dialog=PrimioSheet(this,tr("Vitesse de lecture"));sheet=dialog;dialog.setOnDismissListener{sheet=null;showControls()};listOf(0.5,0.75,1.0,1.25,1.5,1.75,2.0).forEach{speed->dialog.option("${speed}×",false){options.put("playbackSpeed",speed);command("set","speed",speed.toString());dialog.dismiss()}};dialog.show()},LinearLayout.LayoutParams(dp(48),dp(48)).apply{rightMargin=dp(12)})
   playerActions.addView(PrimioIconButton(this,"subtitles",tr("Audio et sous-titres")){tracks()},LinearLayout.LayoutParams(dp(48),dp(48)))
   bottom.addView(playerActions)
@@ -372,7 +402,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   val file=File(filesDir,"system-ca.pem");val store=KeyStore.getInstance("AndroidCAStore").apply{load(null)}
   file.bufferedWriter().use{writer->val aliases=store.aliases();while(aliases.hasMoreElements()){val certificate=store.getCertificate(aliases.nextElement())?:continue;writer.write("-----BEGIN CERTIFICATE-----\n");writer.write(Base64.encodeToString(certificate.encoded,Base64.NO_WRAP).chunked(64).joinToString("\n"));writer.write("\n-----END CERTIFICATE-----\n")}};return file.absolutePath
  }
- override fun surfaceCreated(holder:SurfaceHolder){if(handle!=0L)return;try{loaded=false;reportedError=false;restoredPreferences.clear();openedAt=SystemClock.elapsedRealtime();stalledAt=openedAt;options.put("position",if(position>0)position else options.optDouble("position",0.0));handle=nativeCreate(holder.surface,applicationContext,options.toString());handler.post(timer);showControls()}catch(e:Exception){showError(tr("Le lecteur n’a pas pu démarrer."))}}
+ override fun surfaceCreated(holder:SurfaceHolder){if(handle!=0L)return;try{loaded=false;reportedError=false;restoredPreferences.clear();openedAt=SystemClock.elapsedRealtime();stalledAt=openedAt;options.put("position",if(position>0)position else options.optDouble("position",0.0));prepareNightAudio();handle=nativeCreate(holder.surface,applicationContext,options.toString());handler.post(timer);showControls()}catch(e:Exception){showError(tr("Le lecteur n’a pas pu démarrer."))}}
  override fun surfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int){
   // libmpv keeps its old EGL viewport until the embedding app supplies this size.
   // A PiP window otherwise scales the landscape frame, including its side bars.
@@ -383,6 +413,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   stopHold()
   handler.removeCallbacks(timer)
   pipSnapshot=null
+  enhancer?.release();enhancer=null
   if(handle==0L)return
   emit(isFinishing)
   val old=handle
@@ -404,17 +435,29 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   val wasPaused=last.optBoolean("paused")
   val state=JSONObject(nativeState(handle))
   if(state.isNull("tracks")&&loaded)state.put("tracks",last.optJSONArray("tracks"))
+  if(state.optLong("cueId")!=last.optLong("cueId"))recentLines.clear()
+  val line=state.optString("cue").trim()
+  val start=state.optDouble("cueStart")
+  if(start.isFinite()&&line.isNotEmpty()&&recentLines.firstOrNull()?.first!=start){
+   recentLines.add(0,Pair(start,line))
+   if(recentLines.size>6)recentLines.removeAt(6)
+  }
+  if(!state.isNull("alignment"))options.put("subtitleDelay",state.getDouble("alignment"))
+  state.optJSONArray("chapterSkips")?.let{
+   if(supplied==null)supplied=options.optJSONArray("skipSegments")?:JSONArray()
+   chapters=it;mergeSkips()
+  }
   last=state
   val nextPosition=last.optDouble("position",position);if(nextPosition!=position)stalledAt=SystemClock.elapsedRealtime();position=nextPosition;duration=last.optDouble("duration",duration)
   if(!loaded&&last.optBoolean("loaded")){loaded=true;showControls();if(options.optString("language")=="original"){val tracks=last.optJSONArray("tracks")?:JSONArray();val original=(0 until tracks.length()).map{tracks.getJSONObject(it)}.firstOrNull{it.optString("type")=="audio"&&Regex("(?i)\\boriginal\\b|\\bVO\\b").containsMatchIn(it.optString("title"))};original?.let{command("set","aid",it.optInt("id").toString())}};val subs=options.optJSONArray("subtitles")?:JSONArray();if(options.optBoolean("showSubtitles",true)&&options.optJSONObject("trackPreferences")?.optJSONObject("subtitle")==null){val preferred=options.optString("subtitleLanguage");val sub=(0 until subs.length()).map{subs.getJSONObject(it)}.firstOrNull{it.optString("lang")==preferred};if(sub!=null)selectExternalSubtitle(sub)};restoreTrackPreferences()}
   if(loaded)restoreTrackPreferences()
   preview.playbackState(duration,loaded,last.optBoolean("buffering"),position,last.optDouble("bufferedUntil",position))
   loading.visibility=if(!reportedError&&!loaded)View.VISIBLE else View.GONE;buffering.visibility=if(loaded&&!scrubbing&&!reportedError&&last.optBoolean("buffering"))View.VISIBLE else View.GONE;if(!loaded)overlay.visibility=View.GONE
-  if(!dragging){seek.fraction=if(duration>0)(position/duration).toFloat() else 0f;seek.buffered=if(duration>0)(last.optDouble("bufferedUntil",position)/duration).toFloat() else 0f;time.text=format(position)+" / "+format(duration);remaining.text=if(duration>position)"−"+format(duration-position) else ""}
+  if(!dragging){seek.fraction=if(duration>0)(position/duration).toFloat() else 0f;seek.buffered=if(duration>0)(last.optDouble("bufferedUntil",position)/duration).toFloat() else 0f;time.text=format(position)+" / "+format(duration);remaining.text=remainingTime()}
   if(!last.isNull("error")&&!reportedError){showError(last.getString("error"));return}
   if(reportedError)return
   if(last.optBoolean("eof")){if(duration>0)position=duration;if(!cancelledNext&&options.optBoolean("autoNextEpisode",true)&&options.optString("nextVideoId").isNotBlank())requestEpisode(options.getString("nextVideoId"),true)else{emit(true);finish()};return}
-  if(!inferredPrevious&&duration>0&&position/duration>0.5){
+  if(!options.optBoolean("shuffleEpisode")&&!inferredPrevious&&duration>0&&position/duration>0.5){
    inferredPrevious=true
    val queue=options.optJSONArray("episodes")?:JSONArray();val entries=(0 until queue.length()).map{queue.getJSONObject(it)}
    val current=entries.firstOrNull{it.optString("id")==options.optString("currentVideoId")}
@@ -685,6 +728,38 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    }
   }
  }
+ private fun remainingTime():String {
+  if(duration<=position)return ""
+  val remaining=duration-position
+  val end=System.currentTimeMillis()+(remaining*1000/last.optDouble("speed",1.0).coerceIn(.1,8.0)).toLong()
+  val clock=java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(java.util.Date(end))
+  return tr("Fin à")+" "+clock+"   ·   −"+format(remaining)
+ }
+ private fun streamInfo(){
+  sheet?.dismiss()
+  val dialog=PrimioSheet(this,tr("Informations du flux"),true)
+  val rows=listOf(tr("Vidéo"),"FPS","Audio",tr("Débit vidéo"),tr("Réseau"),tr("Tampon")).map{
+   dialog.section(it)
+   text("—",16f).also{v->dialog.content.addView(v)}
+  }
+  val refresh=object:Runnable {
+   override fun run(){
+    if(!dialog.isShowing)return
+    val info=last.optJSONObject("info")?:JSONObject()
+    fun field(key:String)=if(info.isNull(key))"—" else info.optString(key).take(100)
+    fun metric(key:String,scale:Double,unit:String)=if(info.isNull(key))"—" else String.format(Locale.getDefault(),"%.1f %s",info.optDouble(key)*scale,unit)
+    rows[0].text=field("video")+"   ·   "+field("width")+" × "+field("height")
+    rows[1].text=metric("fps",1.0,"")
+    rows[2].text=field("audio")+"   ·   "+field("channels")
+    rows[3].text=metric("bps",1e-6,"Mb/s")
+    rows[4].text=metric("rate",8e-6,"Mb/s")
+    rows[5].text=metric("buffer",1.0,"s")
+    handler.postDelayed(this,1000)
+   }
+  }
+  dialog.setOnDismissListener{handler.removeCallbacks(refresh);if(sheet===dialog)sheet=null;showControls()}
+  sheet=dialog;dialog.show();refresh.run()
+ }
  private fun tracks(){
   handler.removeCallbacks(hide);sheet?.dismiss()
   val dialog=PrimioSheet(this,tr("Audio et sous-titres"),resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)
@@ -719,6 +794,15 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   delayControls.addView(PrimioStyle.button(this,"+ 0.5 s",tr("Plus tard")){adjustDelay(0.5)},LinearLayout.LayoutParams(0,-2,1f))
   dialog.content.addView(delayControls)
   dialog.content.addView(text(tr("Un décalage positif affiche les sous-titres plus tard."),12f).apply{setPadding(0,dp(8),0,dp(12))})
+  if(recentLines.isNotEmpty()){
+   dialog.section(tr("Recaler sur une réplique"))
+   recentLines.toList().forEach{(start,line)->
+    if(abs(position-start)<=60)dialog.option(format(start)+"   "+line){
+     val delay=(position-start).coerceIn(-60.0,60.0)
+     options.put("subtitleDelay",delay);command("set","sub-delay",delay.toString());dialog.dismiss()
+    }
+   }
+  }
   dialog.section(tr("Style des sous-titres"))
   val styles=LinearLayout(this)
   styles.addView(button(tr("Style intégré")){forceSubtitleStyle=false;options.put("forceSubtitleStyle",false);command("set","sub-ass-override","no");dialog.dismiss()},LinearLayout.LayoutParams(0,-2,1f).apply{rightMargin=dp(12)})

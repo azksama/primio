@@ -22,6 +22,7 @@ export interface Addon {
   manifest: Manifest
 }
 export interface Meta {
+  shuffleEpisode?: boolean
   metadataStatus?: 'loaded' | 'partial' | 'unavailable'
   id: string
   type: string
@@ -98,6 +99,10 @@ export interface Progress extends Pick<Meta, 'id' | 'type' | 'name' | 'poster' |
   updatedAt: number
 }
 export interface Settings {
+  ratings?: import('./profile-media').PersonalRating[]
+  homeRows?: import('./home-layout').RowChoice[]
+  syncCues?: boolean
+  nightAudio?: boolean
   interfaceFont?: 'inter' | 'manrope' | 'nunito' | 'lora' | 'jetbrains'
   oledAccent?: string
   dismissedRecommendations?: string[]

@@ -435,8 +435,35 @@ async fn run(
         (8, "user-data/primio/inferred-watched"),
         (9, "user-data/primio/display"),
         (10, "pause"),
+        (11, "chapter-list"),
     ] {
         send(&mut pipe, json!(["observe_property", id, prop])).await?;
+    }
+    let options = decoded(&args["playerExtra"])?;
+    let auto = options["syncCues"] == true;
+    let mut alignment = crate::media_tools::Alignment::default();
+    let mut tracks = Vec::new();
+    let mut sid = 0;
+    let mut rows = Vec::new();
+    let mut chapter_duration = 0.;
+    if auto {
+        send(
+            &mut pipe,
+            json!(["set_property", "secondary-sub-visibility", false]),
+        )
+        .await?;
+        for (id, name) in [
+            "track-list",
+            "sid",
+            "sub-start",
+            "secondary-sub-start",
+            "user-data/primio/manual-delay",
+        ]
+        .iter()
+        .enumerate()
+        {
+            send(&mut pipe, json!(["observe_property", id + 12, name])).await?;
+        }
     }
     send(&mut pipe, json!(["loadfile", url])).await?;
     let (read, mut writer) = tokio::io::split(pipe);
@@ -478,8 +505,31 @@ async fn run(
             result=lines.next_line()=>{
                 let Some(line)=result.map_err(|e|e.to_string())? else {break};
                 let Ok(event)=serde_json::from_str::<Value>(&line) else {continue};
+                if !rows.is_empty() && *duration>0. && (chapter_duration-*duration).abs()>0.5 {
+                    chapter_duration=*duration;
+                    let segments=crate::media_tools::chapters(&rows,*duration,&options);
+                    send(&mut writer,json!(["script-message","primio-chapters",json!(segments).to_string()])).await?;
+                }
                 match event["event"].as_str().unwrap_or("") {
                     "property-change"=>match event["name"].as_str().unwrap_or("") {
+                        "chapter-list"=>{rows=event["data"].as_array().cloned().unwrap_or_default(); chapter_duration=0.;},
+                        "track-list"|"sid" if auto=>{
+                            if event["name"]=="sid" {sid=event["data"].as_i64().unwrap_or(0)}
+                            else {tracks=event["data"].as_array().cloned().unwrap_or_default()}
+                            let change=alignment.select(sid,&tracks);
+                            if let Some(id)=change.reference{
+                                send(&mut writer,json!(["set_property","secondary-sid",if id>0 {json!(id)}else{json!("no")}])).await?;
+                            }
+                            if let Some(delay)=change.delay{send(&mut writer,json!(["set_property","sub-delay",delay])).await?;}
+                        },
+                        "user-data/primio/manual-delay" if event["data"].is_number()=>alignment.manual(),
+                        "sub-start"|"secondary-sub-start" if auto=>{
+                            let time=event["data"].as_f64();
+                            let primary=event["name"]=="sub-start";
+                            if let Some(delay)=alignment.sample(if primary{time}else{None},if primary{None}else{time}){
+                                send(&mut writer,json!(["set_property","sub-delay",delay])).await?;
+                            }
+                        },
                         "user-data/primio/display"=>if let Some(name)=event["data"].as_str() {
                             if app.available_monitors().unwrap_or_default().iter().any(|monitor| monitor.name().is_some_and(|current| current == name)) {
                                 if let Ok(mut saved)=DISPLAY.lock() {*saved=Some(name.to_owned());}

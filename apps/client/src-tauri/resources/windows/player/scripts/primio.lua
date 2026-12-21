@@ -12,6 +12,7 @@ local requested, offered = false, false
 local handled = {}
 local cancelled_segments, watched_edits = {}, {}
 local cancelled_next, inferred_previous = false, false
+local supply_segments=dofile(mp.find_config_file('primio-chapters.lua'))(config)
 mp.register_script_message('primio-segments', function(raw)
     local segments=utils.parse_json(raw)
     if type(segments)~='table' then return end
@@ -19,7 +20,7 @@ mp.register_script_message('primio-segments', function(raw)
     for _,segment in ipairs(segments) do
         if segment.start<=pos then cancelled_segments[segment.start]=true end
     end
-    config.skipSegments=segments
+    supply_segments(segments)
 end)
 mp.register_script_message('cancel-skip', function(key)
     if key=='next' then cancelled_next=true
@@ -59,6 +60,9 @@ local forced = config.forceSubtitleStyle == true
 style(forced)
 mp.register_event('file-loaded', function()
     style(forced)
+    if config.nightAudio then
+        mp.set_property('af','lavfi=[acompressor=threshold=0.1:ratio=4:attack=10:release=250:makeup=2.5,alimiter=limit=0.93]')
+    end
     if config.audioLanguage == 'original' then
         for _, track in ipairs(mp.get_property_native('track-list', {})) do
             local title = (track.title or ''):lower()
@@ -81,7 +85,7 @@ end
 mp.observe_property('time-pos', 'number', function(_, pos)
     if not pos or requested then return end
     local duration=mp.get_property_number('duration',0)
-    if not inferred_previous and duration>0 and pos/duration>.5 then
+    if not config.shuffleEpisode and not inferred_previous and duration>0 and pos/duration>.5 then
         inferred_previous=true
         local current
         for _,ep in ipairs(config.episodes or {})do if ep.id==config.currentVideoId then current=ep;break end end
@@ -97,8 +101,8 @@ mp.observe_property('time-pos', 'number', function(_, pos)
         if #changes>0 then mp.set_property_native('user-data/primio/inferred-watched',changes);mp.commandv('script-message-to','primio_ui','inferred-watched',utils.format_json(changes))end
     end
     for i, segment in ipairs(config.skipSegments or {}) do
-        if not handled[i] and segment.start>=0 and segment['end']<=duration and pos >= segment.start and pos < segment['end'] and (not segment.episodeLength or segment.episodeLength==0 or math.abs(duration-segment.episodeLength)<math.max(10,duration*.03)) then
-            handled[i]=true
+        if not handled[segment.start] and segment.start>=0 and segment['end']<=duration and pos >= segment.start and pos < segment['end'] and (not segment.episodeLength or segment.episodeLength==0 or math.abs(duration-segment.episodeLength)<math.max(10,duration*.03)) then
+            handled[segment.start]=true
             if segment.kind=='outro' then
                 if not cancelled_next and not cancelled_segments[segment.start] and config.autoNextEpisode then episode(config.nextVideoId,true,true) else offer_next() end
             elseif not cancelled_segments[segment.start] and ((segment.kind=='intro' and config.autoSkipIntro) or (segment.kind=='recap' and config.autoSkipRecap)) then mp.commandv('seek',segment['end'],'absolute') end

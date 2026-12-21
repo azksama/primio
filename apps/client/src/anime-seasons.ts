@@ -8,6 +8,12 @@ import { discoveryPool } from './discovery'
 const siblings = new WeakMap<Meta, Meta[]>()
 const origins = new WeakMap<object, Map<string, Meta>>()
 export const episodeOrigin = <T extends object>(meta: T, id: string) => origins.get(meta)?.get(id) ?? meta
+export function forShuffle(meta:Meta){
+  const copy={...meta,shuffleEpisode:true}
+  const index=origins.get(meta)
+  if(index)origins.set(copy,index)
+  return copy
+}
 export const isGrouped = (meta: Meta) => origins.has(meta)
 
 function parts(m: Meta) {

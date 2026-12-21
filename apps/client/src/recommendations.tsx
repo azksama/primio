@@ -1,3 +1,4 @@
+import { ratedTitles, type PersonalRating } from './profile-media'
 import { ChatPicks } from './chatgpt'
 import { groupAnimeCards } from './anime-seasons'
 import { t } from './i18n'
@@ -10,6 +11,8 @@ import { Deferred } from './progressive'
 import { affinity, discoveryPool, enrichDiscovery } from './discovery'
 import type { Addon, Meta, Progress, UserState } from './types'
 type Props = {
+  ratings?: PersonalRating[]
+  heading?: string
   chatScope?: string
   configureChat?: () => void
   category: string
@@ -29,7 +32,7 @@ export function Recommendations(props: Props) {
   )
 }
 function RecommendationShelf({
-  chatScope, configureChat, category,
+  chatScope, configureChat, category, ratings, heading,
   addons,
   library,
   progress,
@@ -58,12 +61,16 @@ function RecommendationShelf({
             .map((p) => [p.id, p]),
         ).values(),
       ].slice(0, 4)
-      const selected = history.length
+      const ratingsByTitle=ratedTitles(ratings)
+      const favorites=ratingsByTitle.filter(r=>r.score>=7 && matchesCategory(r.meta,category)).map(r=>r.meta)
+      const low=new Set(ratingsByTitle.filter(r=>r.score<5).map(r=>collectionKey(r.meta)))
+      const usual = history.length
         ? history
         : library.filter((m) => matchesCategory(m, category)).slice(0, 4)
+      const selected = [...new Map([...favorites,...usual].filter(m=>!low.has(collectionKey(m))).map(m=>[collectionKey(m),m])).values()].slice(0,4)
       const display = (pool: Meta[]) => {
         if (!active) return
-        const seen = new Set([...selected, ...library].map(m => m.type + ':' + m.id))
+        const seen = new Set([...selected, ...library, ...ratingsByTitle.map(r=>r.meta)].map(m => m.type + ':' + m.id))
         setItems(pool.filter(m => {
           const key = m.type + ':' + m.id
           if (!(category === 'anime' ? isJapaneseAnimation(m) : matchesCategory(m, category)) || seen.has(key)) return false
@@ -92,7 +99,7 @@ function RecommendationShelf({
     return () => {
       active = false
     }
-  }, [category, addonKey, libraryKey, historyKey])
+  }, [category, addonKey, libraryKey, historyKey, ratings])
   const available = groupAnimeCards(items.filter(m => !dismissed.includes(m.type + ':' + m.id)))
   const sharedCast = available.some(m => m.cast?.some(actor => seeds.some(s => s.cast?.includes(actor))))
   const currentMood = mood === 'cast' && !sharedCast ? 'similar' : mood
@@ -106,7 +113,7 @@ function RecommendationShelf({
     <section className="shelf">
       <div className="section-head">
         <h2>
-          {t(
+          {heading || t(
             category === 'movie'
               ? 'Films pour vous'
               : category === 'anime'
@@ -118,7 +125,7 @@ function RecommendationShelf({
       </div>
       {!!seeds.length && (
         <p className="recommendation-hint">
-          {t(watched ? 'Parce que vous avez regardé' : 'Parce que vous avez ajouté')}
+          {t(ratings?.length ? 'Inspiré par' : watched ? 'Parce que vous avez regardé' : 'Parce que vous avez ajouté')}
           {' : '}
           {seeds.slice(0, 2).map((m) => m.name).join(', ')}
         </p>

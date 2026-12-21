@@ -49,6 +49,27 @@ if($LASTEXITCODE -ne 0){throw 'Multitrack fixture creation failed'}
 & $adb -s $DeviceSerial push $multi /sdcard/Android/data/fr.azks.primio/files/validation.mkv
 if($LASTEXITCODE -ne 0){throw 'Multitrack fixture transfer failed'}
 
+$cues=Join-Path $output 'timing.srt'
+$chapters=Join-Path $output 'timing.ffmeta'
+$timed=Join-Path $output 'timing.mkv'
+@(';FFMETADATA1','[CHAPTER]','TIMEBASE=1/1000','START=0','END=6000','title=OP','[CHAPTER]','TIMEBASE=1/1000','START=6000','END=30000','title=Story') | Set-Content -LiteralPath $chapters -Encoding ascii
+foreach($delay in 0,1300) {
+ $i=0
+ $lines=foreach($ms in 1700,3800,5400,8500,10000,12700,14400,16900,19500){
+  $i++
+  $start=[timespan]::FromMilliseconds($ms+$delay)
+  "$i"; $start.ToString('hh\:mm\:ss\,fff')+' --> '+$start.Add([timespan]::FromSeconds(1)).ToString('hh\:mm\:ss\,fff'); "Cue $i"; ""
+ }
+ $lines | Set-Content -LiteralPath $cues -Encoding ascii
+ if(!$delay){
+  & ffmpeg -loglevel error -y -i $fixture -i $cues -i $chapters -map 0:v -map 0:a -map 1:s -map_chapters 2 -c copy $timed
+  if($LASTEXITCODE){throw 'Timing fixture failed'}
+ }
+}
+& $adb -s $DeviceSerial push $timed /sdcard/Android/data/fr.azks.primio/files/validation-tools.mkv
+if($LASTEXITCODE){throw 'Timing transfer failed'}
+& $adb -s $DeviceSerial push $cues /sdcard/Android/data/fr.azks.primio/files/validation-offset.srt
+if($LASTEXITCODE){throw 'Caption transfer failed'}
 & $adb -s $DeviceSerial shell pm grant fr.azks.primio android.permission.POST_NOTIFICATIONS
 if($LASTEXITCODE -ne 0){throw 'Notification permission grant failed'}
 $restoreTutorial=$false
@@ -79,8 +100,8 @@ try {
  if($TestClass -eq 'fr.azks.primio.PlayerFlowTest'){
   $tests=@($result -match '^INSTRUMENTATION_STATUS: test=.+' | Sort-Object -Unique)
   $passed=@($result -match '^INSTRUMENTATION_STATUS_CODE: 0$')
-  if($result -notcontains 'OK (20 tests)' -or $tests.Count -ne 20 -or $passed.Count -ne 20){
-   throw 'Expected all 20 PlayerFlowTest cases to pass'
+  if($result -notcontains 'OK (22 tests)' -or $tests.Count -ne 22 -or $passed.Count -ne 22){
+   throw 'Expected all 22 PlayerFlowTest cases to pass'
   }
  }
 } finally {
@@ -98,6 +119,6 @@ try {
    if($LASTEXITCODE -ne 0 -or (Get-PrimioEmulatorSetting global $key) -cne 'null'){throw "Failed to restore emulator setting $key."}
   }
  } finally {
-  & $adb -s $DeviceSerial shell rm -f /sdcard/Android/data/fr.azks.primio/files/validation.mp4 /sdcard/Android/data/fr.azks.primio/files/validation.mkv /sdcard/Android/data/fr.azks.primio/files/validation-preview.mp4
+  & $adb -s $DeviceSerial shell rm -f /sdcard/Android/data/fr.azks.primio/files/validation-tools.mkv /sdcard/Android/data/fr.azks.primio/files/validation-offset.srt /sdcard/Android/data/fr.azks.primio/files/validation.mp4 /sdcard/Android/data/fr.azks.primio/files/validation.mkv /sdcard/Android/data/fr.azks.primio/files/validation-preview.mp4
  }
 }

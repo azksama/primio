@@ -1,0 +1,99 @@
+import { chromium, expect } from '../apps/client/node_modules/@playwright/test/index.mjs'
+import { prepareDiscoveryFixtures } from './fixtures/discovery.mjs'
+
+const browser = await chromium.launch()
+try {
+  for (const width of [1440, 390, 320]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width < 600 })
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.setDefaultTimeout(7500)
+    await prepareDiscoveryFixtures(page)
+    await page.addInitScript(() => {
+      const bridge = window.__TAURI_INTERNALS__
+      const invoke = bridge.invoke
+      bridge.invoke = async (command, args = {}) => {
+        if (command === 'secure_read' && args.key === 'metadataCredentials')
+          return JSON.stringify({ 'tmdb:local': 'fixture' })
+        if (command === 'provider_request' && args.operation === 'tmdb') {
+          if (args.body.path === 'search/person')
+            return { results: [{ name: args.body.params.query, id: 20 }] }
+          if (args.body.path === 'person/20')
+            return {
+              biography: 'Fixture biography',
+              combined_credits: {
+                cast: [
+                  {
+                    id: 2,
+                    media_type: 'movie',
+                    title: 'Fixture movie',
+                    release_date: '1991-04-04',
+                  },
+                ],
+              },
+            }
+        }
+        return invoke(command, args)
+      }
+    })
+    const check = async (name) => {
+      if (process.env.PRIMIO_QA_OUT)
+        await page.screenshot({
+          path: process.env.PRIMIO_QA_OUT + '/' + name + '-' + width + '.png',
+        })
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth <= innerWidth + 1 &&
+            [...document.querySelectorAll('dialog[open]')].every(
+              (d) => d.scrollWidth <= d.clientWidth + 1,
+            ),
+        ),
+      ).toBeTruthy()
+    }
+    await page.goto(process.env.PRIMIO_UI_URL ?? 'http://127.0.0.1:1420')
+    await page.locator('.home-customize-wrap button').click()
+    const editor = page.locator('dialog.home-editor')
+    const rows = editor.locator('.home-order-row')
+    await expect(rows).toHaveCount(9)
+    await rows.nth(1).locator('input[type=text]').fill('My picks')
+    await rows.nth(1).locator('button').first().click()
+    await expect(rows.first().locator('input[type=text]')).toHaveValue('My picks')
+    await rows.last().locator('input[type=checkbox]').first().check()
+    await rows.last().locator('label input').check()
+    await check('editor')
+    await editor.locator('.primary').click()
+    await expect(page.locator('.shelf:visible h2').first()).toHaveText('My picks')
+    await expect(page.locator('.hero h1')).toContainText('Anime')
+    await page.keyboard.press('Control+k')
+    const input = page.locator('dialog.quick-search input')
+    await input.fill('QA Anime 11')
+    await input.press('Enter')
+    await page.locator('.watch-controls .personal-score').click()
+    await page.locator('.score-values button').nth(8).click()
+    await expect(page.locator('.watch-controls .personal-score')).toHaveText('9/10')
+    await check('detail')
+    await page.locator('.shuffle-episode').click()
+    await expect(page.locator('.shuffle-dialog input')).toBeChecked()
+    await page.locator('.shuffle-dialog input').uncheck()
+    await check('shuffle')
+    await page.keyboard.press('Escape')
+    await page.locator('.episode-options').first().click()
+    await page.locator('dialog .personal-score').click()
+    await page.locator('.score-values button').nth(7).click()
+    await expect(page.locator('.episode-rating').first()).toContainText('8/10')
+    await page.locator('.person-link').first().click()
+    await expect(page.locator('dialog.person-sheet')).toContainText('Fixture biography')
+    await expect(page.locator('.credit-grid')).toContainText('Fixture movie')
+    await check('actor')
+    await page.keyboard.press('Escape')
+    expect(errors).toEqual([])
+    console.log(
+      'PASS profile customization, title and episode ratings, shuffle and filmography',
+      width,
+    )
+    await page.close()
+  }
+} finally {
+  await browser.close()
+}

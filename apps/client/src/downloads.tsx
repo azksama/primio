@@ -16,6 +16,11 @@ export interface OfflineItem {
 export async function playerOptions(s: Settings) {
   return {
     locale: s.uiLanguage,
+    syncCues: s.syncCues !== false,
+    nightAudio: !!s.nightAudio,
+    chapterIntros: s.skipIntro,
+    chapterRecaps: !!s.skipRecaps,
+    autoSkipIntro: s.autoSkipIntro,
     language: s.audioLanguage,
     subtitleLanguage: s.subtitleLanguage,
     showSubtitles: s.subtitles,

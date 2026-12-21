@@ -12,7 +12,7 @@ import { ChatSettings } from './chatgpt'
 import { Captcha } from './Captcha'
 import { useDiscord, DiscordSettings } from './discord'
 import { QuickSearch } from './quick-search'
-import { WatchParty, partyRequest, type Invitation, type Room } from './watch-party'
+import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room } from './watch-party'
 import { UsersRound, Layers3, FolderPlus } from 'lucide-react'
 import { Captions, ChevronLeft as Previous, ChevronRight as Next, Info as DetailsIcon, Ellipsis } from 'lucide-react'
 import { useFeatured, useFeaturedSwipe } from './featured'
@@ -861,6 +861,9 @@ export default function App() {
     forcePicker = false,
     party?: Room,
   ) {
+    if (party?.participants?.some(p => p.id === party.me && p.state !== "choosing")) {
+      void partyRequest(token,"choosing",{code:party.code}).catch(() => {})
+    }
     setSourceTarget({ meta, id: id ?? meta.id, party })
     setSourceList([])
     setSourceGroups([])
@@ -1088,11 +1091,11 @@ export default function App() {
       const { subs, segments, afterOpen } = extras.snapshot(stream.subtitles ?? [])
       const fingerprint = remembered.sourcePreferences?.find(p => p.contentId === target.meta.type + ':' + target.meta.id && p.videoId === target.id)?.fingerprint
       if (target.party) {
-        const status = await partyRequest(token,'status',{code:target.party.code})
+        const status = await partyRequest(token,'loading',{code:target.party.code})
         if (sequence !== sourceSequence.current) return
         target.party = {...status, advertise:target.party.advertise}
       }
-      const position = target.party && (!retry || !target.party.host) ? target.party.position : retry?.position ?? (
+      const position = target.party ? target.party.position : retry?.position ?? (
         sourceResume.current?.videoId === target.id
           ? sourceResume.current.position
           : state.settings.rememberPosition
@@ -1131,7 +1134,7 @@ export default function App() {
           playerExtra: JSON.stringify({
             theme: resolveTheme(plugins, state.settings.oledAccent),
             mediaSession,
-            party: target.party && {code:target.party.code,host:target.party.host},
+            party: target.party && {code:target.party.code,host:target.party.host,revision:target.party.revision,lastMessage:target.party.lastMessage},
             shuffleEpisode: target.meta.shuffleEpisode,
             ...queue,
             ...options,
@@ -1198,6 +1201,7 @@ export default function App() {
       if (sequence === sourceSequence.current) {
         setState(s => ({ ...s, settings: failSavedSource(s.settings, target.meta, target.id, currentPlayback.current?.fingerprint) }))
         setPlayback(null)
+        if (target.party) void partyRequest(token,'choosing',{code:target.party.code}).catch(() => {})
         if (retry) setSourceTarget(target)
         setSourceError(message(e))
       }
@@ -3208,6 +3212,7 @@ export default function App() {
             setSourceTarget(null)
           }}
         >
+          {sourceTarget.party && <PartyLobby key={sourceTarget.party.code} room={sourceTarget.party} token={token} active={!launching}/>}
           <div className="source-target-title">
             <MediaImage src={(!hideSpoilers && sourceEpisode?.thumbnail) || sourceTarget.meta.background || sourceTarget.meta.poster} />
             <div><strong>{playbackTitle(sourceTarget.meta, sourceTarget.id)}</strong>

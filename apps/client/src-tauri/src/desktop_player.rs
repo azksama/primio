@@ -125,6 +125,7 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
     );
     let config = desktop::data_dir(app)?.join(format!("player-{generation}.json"));
     let mut settings = extra.clone();
+    settings["party"] = json!(extra["party"].is_object());
     let monitors = app.available_monitors().unwrap_or_default();
     settings["displays"] = json!(monitors
         .iter()
@@ -261,6 +262,9 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
             extra["locale"].as_str().unwrap_or("en")
         ))
         .env("PRIMIO_PLAYER_CONFIG", player_path(&config));
+    if extra["party"]["revision"].as_u64().unwrap_or(0) > 0 {
+        command.arg("--pause=yes");
+    }
     let child = match command.spawn() {
         Ok(child) => Arc::new(Mutex::new(child)),
         Err(e) => {
@@ -437,6 +441,7 @@ async fn run(
         (10, "pause"),
         (11, "chapter-list"),
         (20, "speed"),
+        (21, "user-data/primio/party-command"),
     ] {
         send(&mut pipe, json!(["observe_property", id, prop])).await?;
     }
@@ -535,6 +540,7 @@ async fn run(
                                 send(&mut writer,json!(["set_property","sub-delay",delay])).await?;
                             }
                         },
+                        "user-data/primio/party-command"=>if let Some(p) = party.as_mut() { p.command(&event["data"]); },
                         "user-data/primio/display"=>if let Some(name)=event["data"].as_str() {
                             if app.available_monitors().unwrap_or_default().iter().any(|monitor| monitor.name().is_some_and(|current| current == name)) {
                                 if let Ok(mut saved)=DISPLAY.lock() {*saved=Some(name.to_owned());}
@@ -596,12 +602,15 @@ async fn run(
                     _=>{}
                 }
             },
-            _=party_timer.tick(), if party.is_some() && loaded && context["playbackReady"] == true =>{
+            _=party_timer.tick(), if party.is_some() && loaded =>{
                 let state = crate::party::State { position:*position, paused:paused || buffering, speed };
                 if let Some(change)=party.as_mut().and_then(|p|p.tick(app,state)){
                     if let Some(value)=change.seek{send(&mut writer,json!(["seek",value,"absolute+exact"])).await?;}
                     if let Some(value)=change.speed{send(&mut writer,json!(["set_property","speed",value])).await?;}
                     if let Some(value)=change.pause{send(&mut writer,json!(["set_property","pause",value])).await?;}
+                }
+                if let Some(view) = party.as_mut().and_then(|p|p.take_view()) {
+                    send(&mut writer,json!(["script-message","primio-party",view.to_string()])).await?;
                 }
             },
             _=timer.tick()=>{

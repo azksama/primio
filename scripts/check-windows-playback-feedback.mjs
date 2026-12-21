@@ -100,6 +100,43 @@ async function player(name, extra, inspect) {
     cases.push(name)
   } finally { socket?.destroy(); if (child.exitCode === null) child.kill() }
 }
+await player('party', {party:true,locale:'fr',theme:{material:'glass'}},async ({command,get,capture,click})=>{
+  const people=[{name:'Léna',host:true,control:true,eligible:true,state:'ready',id:'1234567890abcdef'},
+    {name:'Sam',host:false,control:false,eligible:true,state:'choosing',id:'0123456789abcdef'}]
+  const send=async(data)=>{await command('script-message','primio-party',JSON.stringify({host:true,me:people[0].id,
+    participants:people,count:2,waiting:false,readyCount:2,...data}));await delay(320)}
+  const ui=()=>get('user-data/primio/ui')
+  await send({waiting:true,readyCount:1,messages:[]})
+  assert.equal((await ui()).panel,'party')
+  await capture('loading')
+  people[1].state='ready'
+  await send({})
+  assert.equal((await ui()).panel,'')
+  const m={author:people[1].id,name:'Sam',text:'Vous êtes prêts ? On commence !'}
+  await send({messages:[m],notices:[m]})
+  await capture('bubble')
+  await delay(4100)
+  await capture('gone')
+  await command('keypress','t')
+  await delay(150)
+  assert.equal((await ui()).panel,'party')
+  for(const key of ['S','a','l','u','t','SPACE','é','BS','!'])await command('keypress',key)
+  await delay(250)
+  await capture('chat')
+  await command('keypress','ENTER')
+  await delay(250)
+  const sent=await get('user-data/primio/party-command')
+  assert.equal(sent.action,'chat')
+  assert.equal(sent.text,'Salut !')
+  await click(860,150)
+  await capture('roster')
+  await click(1050,290)
+  const transfer=await get('user-data/primio/party-command')
+  assert.equal(transfer.action,'control')
+  assert.equal(transfer.target,people[1].id)
+  await send({closed:true})
+  assert.equal((await ui()).panel,'')
+})
 await player('player-tools', {nightAudio:true,shuffleEpisode:true}, async ({command,get,capture,seek})=>{
   assert.match(JSON.stringify(await get('af')),/acompressor/)
   await command('keypress','i')

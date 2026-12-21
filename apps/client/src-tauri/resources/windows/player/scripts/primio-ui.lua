@@ -583,7 +583,17 @@ mp.add_forced_key_binding('MBTN_LEFT_DBL','primio-double',function()
     if panel or not loaded or scrub then return end
     local mx=mp.get_mouse_pos();double_up=true;jump(mx/scale>width/2)
 end)
+local party=config.party and dofile(mp.find_config_file('primio-party.lua'))({
+    tr=tr,rect=rect,label=label,button=button,icon=icon_button,wrap=wrap,shorten=shorten,
+    accent=accent,muted=muted,surface=surface,
+    hit=function(x,y,w,h,action)hits[#hits+1]={x=x,y=y,w=w,h=h,action=action}end,
+    opened=function()return panel=='party'end,
+    open=function()stop_hold();end_scrub(false);open('party')end,
+    close=function()if panel=='party' then panel=nil;last_move=mp.get_time()end end
+})
 local function render()
+    if party and party.waiting() and panel~='party' then open('party')end
+    if party and (panel~='party' or pip) then party.blur()end
     local rw,rh=mp.get_osd_size();if rw<=0 or rh<=0 then return end
     -- Keep desktop controls close to their physical size from 720p through
     -- 1080p. Increase them gently on large screens, with the same hit geometry.
@@ -605,6 +615,7 @@ local function render()
             icon_button(a,width-46,12,34,'expand',restore_player)
             icon_button(a,width/2-23,height/2-23,46,mp.get_property_native('pause') and 'play' or 'pause',function()mp.commandv('cycle','pause')end)
         end
+    elseif panel=='party' and party then hide_logo();party.draw(a,width,height)
     elseif buffering then loading(a)
     else
         hide_logo()
@@ -618,7 +629,12 @@ local function render()
                 local series=#(config.episodes or {})>0
                 local full=width>=680
                 local space=series and (full and 184 or 84) or 28
-                if width>360 then title(a,140,43,config.title or mp.get_property('media-title','Primio'),width-140-space,full and 23 or 17,false)end
+                if party and party.active() then
+                    local pw=full and 150 or 102
+                    button(a,width-space-pw,22,pw,42,party.title(),party.open,true)
+                    space=space+pw+16
+                end
+                if width>360 and width-140-space>65 then title(a,140,43,config.title or mp.get_property('media-title','Primio'),width-140-space,full and 23 or 17,false)end
                 if series then
                     if full then chip(a,width-162,22,134,42,'episodes',tr('Episodes','Épisodes'),function()open('episodes')end)
                     else icon_button(a,width-70,22,42,'episodes',function()open('episodes')end)end
@@ -732,6 +748,7 @@ local function render()
         button(a,width-248,y,220,48,segment.label or (segment.kind=='outro' and tr('Skip credits','Passer le générique') or segment.kind=='recap' and tr('Skip recap','Passer le récap') or tr('Skip intro','Passer l’intro')),function()skipped_segments[segment.start]=true;mp.commandv('seek',segment['end'],'absolute+exact')end)
     end
     mp.set_property_native('user-data/primio/countdown',{key=countdown_key,elapsed=countdown_elapsed,visible=warning,segment=segment and segment.kind or '',position=pos})
+    if party and not pip then party.bubbles(a,width,height) end
     local clip=#artwork_holes>0 and '{\\iclip(4,'..table.concat(artwork_holes,' ')..')}' or ''
     overlay.res_x=width;overlay.res_y=height;overlay.data=a.text:gsub('{PRIMIO_ARTWORK_CLIP}',function()return clip end);overlay:update()
 end
@@ -803,9 +820,9 @@ mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
         local hit=hit_at();if hit then hit.action(mx,my)elseif not panel and not pip and mp.get_time()-seek_feedback_at<.7 and (seek_feedback>0)==(mx>width/2)then jump(mx>width/2)end;last_move=mp.get_time();render()
     end
 end,{complex=true})
-mp.add_forced_key_binding('ESC','primio-close',function()if scrub then end_scrub(false)elseif panel then panel=nil else leave_player()end end)
-mp.add_forced_key_binding('WHEEL_UP','primio-wheel-up',function()if panel then scroll=math.max(0,scroll-1)else mp.commandv('add','volume',5)end end)
-mp.add_forced_key_binding('WHEEL_DOWN','primio-wheel-down',function()if panel then scroll=scroll+1 else mp.commandv('add','volume',-5)end end)
+mp.add_forced_key_binding('ESC','primio-close',function()if panel=='party' then party.escape() elseif scrub then end_scrub(false)elseif panel then panel=nil else leave_player()end end)
+mp.add_forced_key_binding('WHEEL_UP','primio-wheel-up',function()if panel=='party' then party.wheel(-1) elseif panel then scroll=math.max(0,scroll-1)else mp.commandv('add','volume',5)end end)
+mp.add_forced_key_binding('WHEEL_DOWN','primio-wheel-down',function()if panel=='party' then party.wheel(1) elseif panel then scroll=scroll+1 else mp.commandv('add','volume',-5)end end)
 mp.add_key_binding('i','primio-info',function()if panel=='info' then panel=nil else open('info')end end)
 mp.add_key_binding('a','primio-tracks',function()open('tracks')end)
 mp.register_script_message('close',function()panel=nil end)

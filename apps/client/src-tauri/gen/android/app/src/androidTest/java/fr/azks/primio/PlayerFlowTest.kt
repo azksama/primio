@@ -43,7 +43,7 @@ class PlayerFlowTest {
         context.getSharedPreferences("primio-settings",0).edit().putString("language",previousLanguage).commit()
     }
 
-    private fun start(position: Double = 0.0, automatic: Boolean = false, outro: Boolean = false, next: Boolean = true, multiTrack: Boolean = false, externalUrl: String = "", forceStyle: Boolean = false, previewFrame: Boolean = false, intro: Boolean = false, customFont: Boolean = false, segmentKind: String = "intro", secondSeason:Boolean=false, tools:Boolean=false) {
+    private fun start(position: Double = 0.0, automatic: Boolean = false, outro: Boolean = false, next: Boolean = true, multiTrack: Boolean = false, externalUrl: String = "", forceStyle: Boolean = false, previewFrame: Boolean = false, intro: Boolean = false, customFont: Boolean = false, segmentKind: String = "intro", secondSeason:Boolean=false, tools:Boolean=false, party:Boolean=false) {
         val file = File(context.getExternalFilesDir(null), if(tools) "validation-tools.mkv" else if(previewFrame) "validation-preview.mp4" else if(multiTrack) "validation.mkv" else "validation.mp4")
         assertTrue("Run scripts/test-android-player.ps1 to install the video fixture", file.isFile)
         val episodes = JSONArray().put(JSONObject().put("id", "qa:1").put("title", "Premier épisode").put("season", 1).put("episode", 1))
@@ -55,6 +55,7 @@ class PlayerFlowTest {
             .put("episodes", episodes).put("currentVideoId", "qa:1").put("nextVideoId", if (next) "qa:2" else "")
             .put("autoNextEpisode", automatic).put("forceSubtitleStyle", forceStyle)
             .put("context", JSONObject().put("videoId", "qa:1").put("profileId", "qa"))
+        if(party) options.put("party", JSONObject().put("revision",1))
         if(tools)options.put("syncCues",true).put("chapterIntros",true).put("nightAudio",true)
         if(externalUrl.isNotBlank()) options.put("subtitles",JSONArray().put(JSONObject().put("url",externalUrl).put("lang","jpn")))
         if(intro) options.put("skipSegments",JSONArray().put(JSONObject().put("start",10).put("end",20).put("kind",segmentKind)))
@@ -101,6 +102,54 @@ class PlayerFlowTest {
     }
     private fun journal() = JSONObject(PrimioStore.read(context, "playerProgress") ?: "{}")
     private fun waitForNext() = waitUntil("No next episode request") { journal().optString("requestedVideoId") == "qa:2" }
+
+    @Test fun watchPartyOverlay() {
+        // A local file with no account or invitation. Feed snapshots at the native UI boundary.
+        start(party = true)
+        waitUntil("Player not ready") { playerState().optBoolean("loaded") }
+        assertTrue("A party opens paused", playerState().optBoolean("paused"))
+        val overlay = PlayerActivity::class.java.getDeclaredField("party").apply {
+            isAccessible = true
+        }.get(activity) as PartyOverlay
+        val owner = JSONObject().put("id","a").put("name","Mina").put("host",true)
+            .put("control",true).put("state","ready").put("eligible",true)
+        val guest = JSONObject().put("id","b").put("name","Sam").put("state","choosing").put("eligible",true)
+        val state = JSONObject().put("participants",JSONArray().put(owner).put(guest)).put("host",true)
+            .put("me","a").put("count",2).put("readyCount",1).put("waiting",true)
+        instrumentation.runOnMainSync { overlay.update(state) }
+        waitUntil("No waiting panel") { find("En attente des participants") != null }
+        capture("party-wait")
+        guest.put("state","ready")
+        state.put("readyCount",2).put("waiting",false)
+        instrumentation.runOnMainSync { overlay.update(state) }
+        assertFalse(overlay.showing)
+        val title = find("Validation du lecteur")!!
+        val close = find("Fermer")!!
+        val left = IntArray(2)
+        val start = IntArray(2)
+        instrumentation.runOnMainSync { title.getLocationOnScreen(left); close.getLocationOnScreen(start) }
+        assertTrue("Header overlaps close", left[0] >= start[0]+close.width)
+        val line = JSONObject().put("name","Sam").put("text","Vous êtes prêts ?")
+        state.put("messages",JSONArray().put(line)).put("notices",JSONArray().put(line))
+        instrumentation.runOnMainSync { overlay.update(state) }
+        waitUntil("No bubble") { find("Vous êtes prêts ?") != null }
+        capture("party-bubble")
+        waitUntil("Bubble did not expire",6000) { find("Vous êtes prêts ?") == null }
+        instrumentation.runOnMainSync { overlay.toggle.performClick() }
+        waitUntil("Missing history") { find("Vous êtes prêts ?") != null }
+        val field = views().filterIsInstance<android.widget.EditText>().first()
+        instrumentation.runOnMainSync { field.setText("Salut !") }
+        capture("party-chat")
+        click("Envoyer")
+        assertTrue(field.text.isEmpty())
+        click("Participants")
+        waitUntil("No delegation control") { find("Donner le contrôle") != null }
+        capture("party-roster")
+        click("Retirer")
+        assertNotNull(find("Confirmer"))
+        instrumentation.runOnMainSync { overlay.update(JSONObject().put("closed",true)) }
+        assertFalse(overlay.showing)
+    }
 
     @Test fun timingAndStreamInfo(){
         start(next=false,tools=true)

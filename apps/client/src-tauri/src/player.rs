@@ -202,6 +202,9 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
             let _ = mpv.observe_property(name, libmpv2::Format::String, 10 + index as u64);
         }
         let url = o["url"].as_str().ok_or("URL manquante")?;
+        if o["party"]["revision"].as_u64().unwrap_or(0) > 0 {
+            mpv.set_property("pause", true).map_err(|e| e.to_string())?;
+        }
         mpv.command("loadfile", &[url]).map_err(|e| e.to_string())?;
         // Subtitles are added on file-loaded, when libmpv has an active file.
         let player = Box::new(Player {
@@ -245,6 +248,15 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCommand(
         let raw: String = env.get_string(&command).map_err(|e| e.to_string())?.into();
         let args: Vec<String> = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
         let name = args.first().ok_or("Commande vide")?;
+        if name == "primio-party" {
+            let p = unsafe { &mut *(handle as *mut Player) };
+            if let (Some(party), Some(raw)) = (&mut p.party, args.get(1)) {
+                if let Ok(data) = serde_json::from_str(raw) {
+                    party.command(&data);
+                }
+            }
+            return Ok(());
+        }
         if !["seek", "cycle", "set", "sub-add"].contains(&name.as_str()) {
             return Err("Commande refusée".into());
         }
@@ -420,7 +432,8 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
             .get_property::<f64>("video-out-params/aspect")
             .or_else(|_| p.mpv.get_property::<f64>("video-params/aspect"))
             .unwrap_or(16.0 / 9.0);
-        json!({"cueStart":p.mpv.get_property::<f64>("sub-start").ok(),"cue":p.mpv.get_property::<String>("sub-text").unwrap_or_default().chars().take(180).collect::<String>(),"cueId":p.mpv.get_property::<i64>("sid").unwrap_or(0),"chapterSkips":segments,"alignment":delay,"info":p.info,"speed":p.mpv.get_property::<f64>("speed").unwrap_or(1.0),"videoAspect":aspect,"subtitleFont":p.mpv.get_property::<String>("sub-font").unwrap_or_default(),"subtitleStyle":p.mpv.get_property::<String>("sub-ass-override").unwrap_or_default(),"cacheBytes":p.mpv.get_property::<i64>("demuxer-cache-state/file-cache-bytes").unwrap_or(0),"bufferedUntil":p.mpv.get_property::<f64>("demuxer-cache-time").unwrap_or(0.0),"position":p.position,"duration":p.duration,"paused":p.mpv.get_property::<bool>("pause").unwrap_or(false),"buffering":p.mpv.get_property::<bool>("paused-for-cache").unwrap_or(false),"eof":p.ended || p.mpv.get_property::<bool>("eof-reached").unwrap_or(false),"loaded":p.loaded,"tracks":tracks,"error":p.last_error})
+        let party = p.party.as_mut().and_then(|p| p.take_view());
+        json!({"party":party,"cueStart":p.mpv.get_property::<f64>("sub-start").ok(),"cue":p.mpv.get_property::<String>("sub-text").unwrap_or_default().chars().take(180).collect::<String>(),"cueId":p.mpv.get_property::<i64>("sid").unwrap_or(0),"chapterSkips":segments,"alignment":delay,"info":p.info,"speed":p.mpv.get_property::<f64>("speed").unwrap_or(1.0),"videoAspect":aspect,"subtitleFont":p.mpv.get_property::<String>("sub-font").unwrap_or_default(),"subtitleStyle":p.mpv.get_property::<String>("sub-ass-override").unwrap_or_default(),"cacheBytes":p.mpv.get_property::<i64>("demuxer-cache-state/file-cache-bytes").unwrap_or(0),"bufferedUntil":p.mpv.get_property::<f64>("demuxer-cache-time").unwrap_or(0.0),"position":p.position,"duration":p.duration,"paused":p.mpv.get_property::<bool>("pause").unwrap_or(false),"buffering":p.mpv.get_property::<bool>("paused-for-cache").unwrap_or(false),"eof":p.ended || p.mpv.get_property::<bool>("eof-reached").unwrap_or(false),"loaded":p.loaded,"tracks":tracks,"error":p.last_error})
     };
     env.new_string(result.to_string())
         .map(|s| s.into_raw())

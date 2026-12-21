@@ -167,6 +167,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private var loaded=false
  private var reportedError=false
  private var sheet:PrimioSheet?=null
+ private var party:PartyOverlay?=null
  private var cacheLimit=0L
  private var cacheActive=false
  private var nextProgress=0L
@@ -208,7 +209,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   active?.get()?.let{previous->previous.handler.removeCallbacksAndMessages(null);previous.emit(true);previous.release();previous.finish()}
   active=java.lang.ref.WeakReference(this)
   onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
-   override fun handleOnBackPressed(){if(sheet!=null){sheet?.dismiss();sheet=null}else leavePlayer()}
+   override fun handleOnBackPressed(){if(party?.back()==true)return;if(sheet!=null){sheet?.dismiss();sheet=null}else leavePlayer()}
   })
   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
   requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -236,8 +237,10 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   headerActions.addView(PrimioIconButton(this,"back",tr("Retour")){leavePlayer()},LinearLayout.LayoutParams(dp(48),dp(48)))
   headerActions.addView(PrimioIconButton(this,"close",tr("Fermer")){finish()},LinearLayout.LayoutParams(dp(48),dp(48)).apply{leftMargin=dp(10)})
   top.addView(headerActions,FrameLayout.LayoutParams(-2,dp(48),Gravity.START or Gravity.CENTER_VERTICAL))
-  top.addView(text(options.optString("title","Primio"),22f).apply{typeface=android.graphics.Typeface.DEFAULT_BOLD;gravity=Gravity.START or Gravity.CENTER_VERTICAL;includeFontPadding=false;setShadowLayer(dp(2).toFloat(),0f,dp(1).toFloat(),0xcc000000.toInt());maxLines=3;setAutoSizeTextTypeUniformWithConfiguration(12,22,1,android.util.TypedValue.COMPLEX_UNIT_SP)},FrameLayout.LayoutParams(-1,dp(48),Gravity.CENTER).apply{leftMargin=dp(140);rightMargin=dp(140)})
-  if((options.optJSONArray("episodes")?.length()?:0)>0)top.addView(button(tr("Épisodes"),tr("Choisir un épisode")){episodes()},FrameLayout.LayoutParams(dp(128),dp(48),Gravity.END or Gravity.CENTER_VERTICAL))
+  val partyActive=options.optJSONObject("party")!=null
+  val episodeMenu=(options.optJSONArray("episodes")?.length()?:0)>0
+  top.addView(text(options.optString("title","Primio"),22f).apply{typeface=android.graphics.Typeface.DEFAULT_BOLD;gravity=Gravity.START or Gravity.CENTER_VERTICAL;includeFontPadding=false;setShadowLayer(dp(2).toFloat(),0f,dp(1).toFloat(),0xcc000000.toInt());maxLines=3;setAutoSizeTextTypeUniformWithConfiguration(12,22,1,android.util.TypedValue.COMPLEX_UNIT_SP)},FrameLayout.LayoutParams(-1,dp(48),Gravity.START or Gravity.CENTER_VERTICAL).apply{leftMargin=dp(140);rightMargin=dp(if(partyActive && episodeMenu)268 else 140)})
+  if(episodeMenu)top.addView(button(tr("Épisodes"),tr("Choisir un épisode")){episodes()},FrameLayout.LayoutParams(dp(128),dp(48),Gravity.END or Gravity.CENTER_VERTICAL))
   overlay.addView(top,FrameLayout.LayoutParams(-1,dp(76),Gravity.TOP))
   center=LinearLayout(this).apply{gravity=Gravity.CENTER}
   center.addView(PrimioIconButton(this,"rewind",PrimioI18n.text(this,"Reculer de {n} secondes",mapOf("n" to rewind))){jump(false)},LinearLayout.LayoutParams(dp(56),dp(56)).apply{setMargins(dp(16),0,dp(16),0)})
@@ -293,6 +296,10 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    visibility=View.GONE;showControls()
   }}
   root.addView(skipCountdown,FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM or Gravity.END).apply{rightMargin=dp(28);bottomMargin=dp(144)})
+  if(partyActive){
+   party=PartyOverlay(this,root){command("primio-party",it.toString())}
+   top.addView(party!!.toggle,FrameLayout.LayoutParams(dp(124),dp(48),Gravity.END or Gravity.CENTER_VERTICAL).apply{rightMargin=if(episodeMenu)dp(136) else 0})
+  }
   setContentView(root)
   focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build()).setOnAudioFocusChangeListener{if(it<0)command("set","pause","yes")}.build()
   audio.requestAudioFocus(focus)
@@ -387,6 +394,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   handler.postDelayed(fadeSeekFeedback,500);handler.postDelayed(clearSeekFeedback,750)
  }
  override fun onKeyDown(keyCode:Int,event:KeyEvent):Boolean {
+  if(party?.showing==true)return super.onKeyDown(keyCode,event)
   if(sheet==null){when(keyCode){
    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,KeyEvent.KEYCODE_SPACE->{command("cycle","pause");showControls();return true}
    KeyEvent.KEYCODE_MEDIA_REWIND->{jump(false);return true}
@@ -434,6 +442,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private fun poll(){if(handle==0L)return;try{
   val wasPaused=last.optBoolean("paused")
   val state=JSONObject(nativeState(handle))
+  state.optJSONObject("party")?.let{party?.update(it)}
   if(state.isNull("tracks")&&loaded)state.put("tracks",last.optJSONArray("tracks"))
   if(state.optLong("cueId")!=last.optLong("cueId"))recentLines.clear()
   val line=state.optString("cue").trim()
@@ -878,6 +887,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  override fun onPictureInPictureModeChanged(inPip:Boolean,configuration:android.content.res.Configuration){
   stopHold()
   super.onPictureInPictureModeChanged(inPip,configuration)
+  party?.pictureInPicture(inPip)
   command("set","panscan",if(inPip)"0" else if(fillScreen)"1" else "0")
   if(::surface.isInitialized){surface.holder.setSizeFromLayout();surface.requestLayout()}
   if(inPip){skipCountdown.visibility=View.GONE;overlay.visibility=View.GONE;skipButton.visibility=View.GONE;nextEpisodeButton.visibility=View.GONE;gestureLabel.visibility=View.GONE;clearLevels.run();seekFeedback.visibility=View.GONE}else{if(lifecycleStopped){finish()}else showControls()}

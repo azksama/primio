@@ -161,7 +161,7 @@ export function durationLabel(seconds: number) {
 const normalizeOrigin = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[\s.'’_-]/g, '')
 const animeOrigins = new Set(['JP', 'JPN', 'Japan', 'Japon', '日本', 'KR', 'KOR', 'KP', 'PRK', 'Korea', 'South Korea', 'North Korea', 'Republic of Korea', 'Corée', 'Corée du Sud', 'Corée du Nord', '한국', '대한민국', 'CN', 'CHN', 'China', 'Chine', 'People’s Republic of China', 'PR China', 'Mainland China', '中国', '中國', '中华人民共和国', '中華人民共和國'].map(normalizeOrigin))
 function originsOf(meta: Partial<Meta>) {
-  return [meta.country].flat().concat(meta.origin_country ?? [], (meta.production_countries ?? []).flatMap(c => [c.iso_3166_1, c.name])).flatMap(c => typeof c === 'string' ? c.split(/[,;|]/) : [])
+  return [meta.country].flat().concat(meta.origin_country ?? [], (meta.production_countries ?? []).flatMap(c => [c.iso_3166_1, c.name])).flatMap(c => typeof c === 'string' ? c.split(/[,;|\/]/) : [])
 }
 
 export function needsAnimeMetadata(meta: Partial<Meta>) {
@@ -173,6 +173,23 @@ export function isJapaneseAnimation(meta: Partial<Meta>) {
   // A language, addon label or "Anime" alias is not a production country or an Animation tag.
   return originsOf(meta).some(country => japan.has(normalizeOrigin(country))) &&
     !!meta.genres?.some(genre => /^(animation|animación|animação|アニメーション|动画|動畫|动画片|動畫片|애니메이션)$/iu.test(genre.trim()))
+}
+
+const china = new Set(['cn','chn','china','chine','中国','中國','中华人民共和国','中華人民共和國','mainlandchina','prchina','peoplesrepublicofchina','china mainland'].map(normalizeOrigin))
+const korea = new Set(['kr','kor','korea','south korea','republic of korea','corée','corée du sud','한국','대한민국','corea del sur','coreia do sul','韓国','韩国'].map(normalizeOrigin))
+
+export function isRelatedAnime(meta: Partial<Meta>) {
+  // Co-productions need an explicit Japanese credit. Never infer it from the audio language.
+  if (!isJapaneseAnimation(meta)) return false
+  let partner = ''
+  for (const country of originsOf(meta)) {
+    const value = normalizeOrigin(country)
+    if (!value || japan.has(value)) continue
+    const code = china.has(value) ? 'CN' : korea.has(value) ? 'KR' : ''
+    if (!code || (partner && partner !== code)) return false
+    partner = code
+  }
+  return true
 }
 
 export function isAnime(meta: Pick<Meta, 'id' | 'type' | 'category'> & Partial<Meta>) {

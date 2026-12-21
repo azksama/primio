@@ -21,13 +21,13 @@ function preferences(value?: Config): Config {
 
 // Keep native calls ordered when the active profile changes during playback.
 let pending = Promise.resolve()
-function presence(enabled: boolean, title: string | null) {
-  const command = pending.then(() => invoke<void>('discord_presence', { enabled, title }))
+function presence(enabled: boolean, title: string | null, invite?: string) {
+  const command = pending.then(() => invoke<void>('discord_presence', { enabled, title, ...(invite ? {invite} : {}) }))
   pending = command.catch(() => {})
   return command
 }
 
-export function useDiscord(scope: string, token: string, active: boolean, playback: {meta: Meta; videoId: string} | null) {
+export function useDiscord(scope: string, token: string, active: boolean, playback: {meta: Meta; videoId: string; party?: {advertise?:boolean; code:string; host:boolean}} | null) {
   const [stored, set] = useState<{ scope: string; config: Config }>()
   const [remote, setRemote] = useState<{ scope: string; title: string }>()
   const [failed, setFailed] = useState(false)
@@ -61,17 +61,18 @@ export function useDiscord(scope: string, token: string, active: boolean, playba
   const title = playback ? playbackTitle(playback.meta, playback.videoId)
     : listen && remote?.scope === scope ? remote.title : undefined
   const sharing = enabled && desktop && title !== undefined
+  const invite = playback?.party?.advertise && playback.party.host ? playback.party.code : undefined
   const shared = config.mode === 'title' && title ? title : null
   useEffect(() => {
     if (!sharing) return
     let current = true
-    void presence(true, shared).then(() => { if (current) setFailed(false) })
+    void presence(true, shared, invite).then(() => { if (current) setFailed(false) })
       .catch(() => { if (current) setFailed(true) })
     return () => {
       current = false
       void presence(false, null)
     }
-  }, [sharing, shared, scope])
+  }, [sharing, shared, scope, invite])
   const save = async (value: Config) => {
     const all = await configs()
     await writeSecure(storage, JSON.stringify({ ...all, [scope]:value }))

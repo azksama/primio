@@ -54,9 +54,10 @@ class PrimioNotificationWorker(context:Context,params:WorkerParameters):Worker(c
     if(post(id,item.optString("title"),item.optString("body"),"episodes"))seen.edit().putLong(id,now).apply()
    }
    if(config.optBoolean("updates")){
-    val connection=URL("https://primio-api.azks.fr/api/v1/app-release").openConnection() as HttpsURLConnection
+    val channel=if(PrimioStore.read(applicationContext,"updateChannel")=="preview")"?channel=preview" else ""
+    val connection=URL("https://primio-api.azks.fr/api/v1/app-release"+channel).openConnection() as HttpsURLConnection
     try{connection.connectTimeout=10000;connection.readTimeout=10000;connection.instanceFollowRedirects=false
-     if(connection.responseCode==200){val bytes=connection.inputStream.use{stream->val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(1024);while(true){val count=stream.read(buffer);if(count<0)break;require(out.size()+count<=8192);out.write(buffer,0,count)};out.toByteArray()};require(bytes.size<=8192);val release=JSONObject(String(bytes,Charsets.UTF_8));val candidate=release.optString("version");val a=candidate.split('.').mapNotNull{it.toIntOrNull()};val b=BuildConfig.VERSION_NAME.split('.').mapNotNull{it.toIntOrNull()};val newer=a.size==3&&b.size==3&&(a.zip(b).firstOrNull{it.first!=it.second}?.let{it.first>it.second}?:false);val id="update:$candidate"
+     if(connection.responseCode==200){val bytes=connection.inputStream.use{stream->val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(1024);while(true){val count=stream.read(buffer);if(count<0)break;require(out.size()+count<=98304);out.write(buffer,0,count)};out.toByteArray()};require(bytes.size<=98304);val release=JSONObject(String(bytes,Charsets.UTF_8));val candidate=release.optString("version");val a=candidate.split('.').mapNotNull{it.toIntOrNull()};val b=BuildConfig.VERSION_NAME.split('.').mapNotNull{it.toIntOrNull()};val newer=a.size==3&&b.size==3&&(a.zip(b).firstOrNull{it.first!=it.second}?.let{it.first>it.second}?:false);val id="update:$candidate"
       if(newer&&!seen.contains(id)&&post(id,"Primio $candidate",PrimioI18n.text(applicationContext,"Mise à jour disponible"),"updates"))seen.edit().putLong(id,now).apply()
      }
     }finally{connection.disconnect()}

@@ -187,10 +187,14 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
         setCatalogLoadedKey(catalogKey)
       }
     })
-    void api<{ version: string; url: string }>('/app-release')
+    setUpdate(null)
+    void readSecure('updateChannel')
+      .then(channel => api<{ version: string; url: string }>(
+        channel === 'preview' ? '/app-release?channel=preview' : '/app-release',
+      ))
       .then((r) => {
         if (
-          active &&
+          active && !!r &&
           newerVersion(r.version, version) &&
           /^https:\/\/github.com\/azksama\/primio\/releases\//.test(r.url)
         )

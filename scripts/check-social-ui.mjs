@@ -1,0 +1,118 @@
+import { chromium, expect } from '../apps/client/node_modules/@playwright/test/index.mjs'
+import { prepareDiscoveryFixtures } from './fixtures/discovery.mjs'
+
+const browser=await chromium.launch()
+try {
+ for(const width of [390,1440]) {
+  const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<600,...(width<600?{userAgent:'Mozilla/5.0 (Linux; Android 16) Mobile'}:{})})
+  page.setDefaultTimeout(5800)
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await prepareDiscoveryFixtures(page)
+  await page.addInitScript(()=>{
+    const bridge=window.__TAURI_INTERNALS__
+    const invoke=bridge.invoke
+    const account='demo@example.invalid'
+    let mine, hidden=false
+    window.actions=[]
+    window.lookups=[]
+    const entry={id:'review',body:'Une réussite !',created_at:'2026-03-03'}
+    const room={name:'QA movie',type:'movie',id:'tt1234567',videoId:'tt1234567',code:'ABCDEFGHIJKLMNOP',count:1,capacity:8,paused:true,position:72}
+    bridge.invoke=async(command,args={})=>{
+      if(command==='secure_read'){
+        if(args.key==='session')return JSON.stringify({token:'fixture',email:account,version:1})
+        if(args.key==='startupProfile')return JSON.stringify({account,profileId:'main'})
+        if(args.key==='state'){
+          const state=JSON.parse(await invoke(command,args))
+          for(const profile of [state,...state.profiles])profile.settings.uiLanguage='fr'
+          return JSON.stringify(state)
+        }
+      }
+      if(command==='update_check')return {version:'1.4.1',channel:'stable',size:4000000,notes:'# Primio 1.4.1\n- Amélioration du lecteur\n- <img src=x onerror=alert(1)>'}
+      if(command==='fetch_json' && args.url.includes('/stream/'))window.lookups.push(args.url)
+      if(command==='copy_text'){window.copied=args.text;return}
+      if(command==='api_request') {
+        const {path,body}=args
+        if(path==='/account/sync')return {version:1,state:JSON.parse(await bridge.invoke('secure_read',{key:'state'}))}
+        if(path==='/account/sync/version')return {version:1}
+        if(path==='/account/sync/changes')return new Promise(()=>{})
+        if(path==='/account/reviews'){
+          window.actions.push(body.action)
+          switch(body.action){
+            case 'score': return {votes:1,average:7}
+            case 'vote': return {votes:2,average:(body.score+7)/2}
+            case 'list':return {mine,items:hidden?[]:[entry],total:hidden?0:1,perPage:12,page:1}
+            case 'publish': mine={...entry,id:'mine',body:body.body};return {}
+            case 'report':hidden=true;return {}
+            case 'delete':mine=null;return {}
+          }
+        }
+        if(path==='/account/party'){
+          window.actions.push(body.action)
+          return {...room,host:body.action==='create'||body.action==='status'}
+        }
+      }
+      return invoke(command,args)
+    }
+  })
+  const capture=async name=>{
+    if(process.env.PRIMIO_QA_OUT)await page.screenshot({path:process.env.PRIMIO_QA_OUT+'/'+name+'-'+width+'.png'})
+    expect(await page.evaluate(()=>[...document.querySelectorAll('dialog[open]')].every(d=>d.scrollWidth<=d.clientWidth+1))).toBeTruthy()
+  }
+  await page.goto(process.env.PRIMIO_UI_URL??'http://127.0.0.1:1420')
+  await expect(page.locator('.update-notes')).toContainText('Amélioration du lecteur')
+  await expect(page.locator('.update-notes img')).toHaveCount(0)
+  await capture('notes')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+k')
+  const input=page.locator('dialog.quick-search input')
+  await input.fill('QA Anime 11')
+  await input.press('Enter')
+  await expect(page.locator('.primio-average')).toContainText('7/10')
+  await expect.poll(()=>page.evaluate(()=>window.lookups.length)).toBeGreaterThan(0)
+  await page.locator('.watch-controls .personal-score:not(.reviews-toggle)').click()
+  await page.locator('.score-values button').nth(7).click()
+  await expect(page.locator('.primio-average')).toContainText(/7[.,]5\/10 · 2 votes/)
+  expect(await page.evaluate(()=>window.actions)).toEqual(['score','vote'])
+  await capture('social')
+  await page.locator('.reviews-toggle').click()
+  const modal=page.locator('dialog.reviews-dialog')
+  await expect(modal).toContainText('Une réussite')
+  await modal.locator('textarea').fill('Magnifique.')
+  expect(await page.evaluate(()=>window.actions)).not.toContain('publish')
+  await capture('reviews')
+  await modal.locator('form button').click()
+  await expect(modal.locator('article')).toHaveCount(2)
+  await modal.locator('article').last().locator('button').first().click()
+  await modal.locator('article').last().locator('button').first().click()
+  await expect(modal.locator('article')).toHaveCount(1)
+  await expect(modal.locator('article')).toContainText('Magnifique.')
+  await page.keyboard.press('Escape')
+  await page.locator('.detail-more').click()
+  await page.locator('.detail-action').filter({hasText:'Watch Party'}).click()
+  const party=page.locator('.party-dialog')
+  await party.locator('.primary').click()
+  await expect(party.locator('input[readonly]')).toHaveValue('https://primio.azks.fr/watch#ABCDEFGHIJKLMNOP')
+  await party.locator('.party-share button').first().click()
+  expect(await page.evaluate(()=>window.copied)).toBe('https://primio.azks.fr/watch#ABCDEFGHIJKLMNOP')
+  await capture('party')
+  await page.keyboard.press('Escape')
+  if(width>600){
+    await page.locator('.nav-back').click()
+    await page.locator('.nav-profile').click()
+    await page.locator('[data-destination=party]').click()
+    await party.locator('input').fill('https://example.invalid/watch#ABCDEFGHIJKLMNOP')
+    await expect(party.locator('.primary')).toBeDisabled()
+    await party.locator('input').fill('https://primio.azks.fr/watch#ABCDEFGHIJKLMNOP')
+    await party.locator('.primary').click()
+    await expect(party).toContainText('QA movie')
+    expect(await page.evaluate(()=>window.actions)).not.toContain('join')
+    await party.locator('.primary').click()
+    await expect(page.locator('.source-target-title')).toContainText('QA movie')
+    expect(await page.evaluate(()=>window.actions)).toContain('join')
+  }
+  expect(errors).toEqual([])
+  console.log('PASS changelog, prefetch, average, reviews and party',width)
+  await page.close()
+ }
+} finally { await browser.close() }

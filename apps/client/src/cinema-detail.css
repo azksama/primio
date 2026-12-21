@@ -149,9 +149,10 @@ dialog:has(.source-target-title) .dialog-head button {background:#ffffff14}
   .detail-copy .watch-controls {grid-area:5/1/6/-1}
   .detail-body {padding:28px var(--gutter);display:block}
   .detail-about {margin-top:32px}
-  .episodes-heading {justify-content:space-between;margin-bottom:4px;gap:8px}
+  .episodes-heading {justify-content:space-between;margin-bottom:18px;gap:8px}
   .episodes-heading small,.episode-copy p.episode-synopsis {display:none}
-  .episodes .episode-entry {padding-block:7px;gap:0}
+  .episodes .episode-list {gap:8px}
+  .episodes .episode-entry {padding-block:12px;gap:0}
   .episode-entry .episode-card {grid-template-columns:min(28vw,150px) minmax(0,1fr);gap:12px}
   .episode-copy strong {font-size:1rem}
   .episode-copy small {font-size:.87rem}

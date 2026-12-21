@@ -58,7 +58,7 @@ try {
   await page.keyboard.press('Escape')
   await expect(page.locator('.copy-title')).toHaveText('QA Movie 0')
   await page.screenshot({path:output+'/detail-logo.png'})
-  await page.locator('.detail-toolbar').getByRole('button',{name:'Back',exact:true}).click()
+  await page.locator(':is(.detail-toolbar,.cinema-nav[data-page=detail])').getByRole('button',{name:'Back',exact:true}).click()
   await page.locator('.random-pick').scrollIntoViewIfNeeded()
   await page.screenshot({ path: output + '/mobile-random.png' })
   await page.locator('.search-filter-toggle').click()

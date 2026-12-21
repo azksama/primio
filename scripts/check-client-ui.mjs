@@ -138,7 +138,7 @@ try {
   for (const width of [320, 390, 600]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(nav).toBeHidden()
-    const box = await page.locator('.detail-toolbar').boundingBox()
+    const box = await page.locator('.detail-toolbar, .nav-back').boundingBox()
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(width + 1)
     expect(box.y + box.height).toBeLessThanOrEqual(844)

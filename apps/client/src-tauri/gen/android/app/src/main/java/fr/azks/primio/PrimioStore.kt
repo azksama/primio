@@ -23,6 +23,19 @@ object PrimioStore {
  private fun preferences(context:Context,name:String) =
   context.getSharedPreferences(if(name.startsWith("detailCache_")) "primio-$name" else "primio-vault",0)
 
+ @Synchronized fun detailCache(context:Context,clear:Boolean):Long {
+  var size=0L
+  for (i in 0..15) {
+   val key="detailCache_"+i.toString(16)
+   val name="primio-"+key
+   val file=java.io.File(context.dataDir,"shared_prefs/"+name+".xml")
+   if(clear){
+    if(file.exists()||preferences(context,key).contains(key))check(context.deleteSharedPreferences(name))
+   }else size+=file.length()
+  }
+  return size
+ }
+
  @Synchronized fun read(context:Context,name:String):String? {
   val encoded=preferences(context,name).getString(name,null)?:return null
   val bytes=Base64.decode(encoded,Base64.NO_WRAP)

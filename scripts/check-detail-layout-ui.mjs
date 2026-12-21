@@ -37,7 +37,8 @@ try {
     const detail = page.locator('.detail-copy')
     await expect(detail.locator('.description-toggle')).toBeVisible()
     await expect(detail.locator('.detail-more')).toBeVisible()
-    await expect(page.locator('.detail-download')).toHaveCount(1)
+    await expect(page.locator('.detail-download')).toHaveCount(mobile ? 1 : 0)
+    await expect(page.locator('.nav-back')).toHaveCount(mobile ? 0 : 1)
     expect(await page.locator('.detail-download').isVisible()).toBe(mobile)
     await page.evaluate(() => document.fonts.ready)
     const box = async (selector) => detail.locator(selector).boundingBox()
@@ -71,7 +72,7 @@ try {
       await detail.locator('.description-toggle').click()
     }
     if (mobile) await page.evaluate(() => window.dispatchEvent(new Event('primio:back')))
-    else await page.locator('.detail-toolbar .back-button').click()
+    else await page.locator('.detail-toolbar .back-button:visible, .nav-back:visible').click()
     await expect(page.locator('main:visible .hero')).toBeInViewport()
     await expect.poll(scrollTop).toBe(0)
     expect(errors).toEqual([])

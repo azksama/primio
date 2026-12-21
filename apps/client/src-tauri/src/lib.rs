@@ -13,6 +13,7 @@ mod discord;
 mod extensions;
 mod media_tools;
 mod network;
+mod party;
 mod playback_sync;
 #[cfg(target_os = "android")]
 mod player;
@@ -237,6 +238,7 @@ fn writable_storage_key(key: &str) -> bool {
         "downloadPolicy",
         "metadataCredentials",
         "discordConfig",
+        "updateChannel",
     ]
     .contains(&key)
 }
@@ -257,6 +259,17 @@ fn limits_secure_write_keys() {
     }
 }
 
+#[tauri::command]
+async fn detail_cache(app: tauri::AppHandle, clear: bool) -> Result<u64, String> {
+    #[cfg(target_os = "android")]
+    return mobile_call(&app, "detailCache", json!({"value":clear.to_string()}))?["size"]
+        .as_u64()
+        .ok_or_else(|| "Cache unavailable".into());
+    #[cfg(target_os = "windows")]
+    return desktop::detail_cache(&app, clear);
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
+    Ok(0)
+}
 #[tauri::command]
 async fn secure_read(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
     if key != "playerProgress" && !writable_storage_key(&key) {
@@ -504,6 +517,7 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             discord::discord_presence,
             chatgpt::chatgpt,
+            detail_cache,
             secure_read,
             secure_write,
             play_media,

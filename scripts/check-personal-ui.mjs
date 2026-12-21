@@ -20,7 +20,7 @@ try {
             return { results: [{ name: args.body.params.query, id: 20 }] }
           if (args.body.path === 'person/20')
             return {
-              biography: 'Fixture biography',
+              biography: 'Fixture biography '.repeat(28) + 'Conclusion',
               combined_credits: {
                 cast: [
                   {
@@ -73,10 +73,15 @@ try {
     const input = page.locator('dialog.quick-search input')
     await input.fill('QA Anime 11')
     await input.press('Enter')
-    await page.locator('.watch-controls .personal-score').click()
+    await page.locator('.watch-controls .personal-score:not(.reviews-toggle)').click()
+    await check('rating')
     await page.locator('.score-values button').nth(8).click()
-    await expect(page.locator('.watch-controls .personal-score')).toHaveText('9/10')
+    await expect(page.locator('.watch-controls .personal-score:not(.reviews-toggle)')).toHaveText('9/10')
     await check('detail')
+    await expect(page.locator('.reviews-dialog')).toHaveCount(0)
+    await page.locator('.reviews-toggle').click()
+    await expect(page.locator('.reviews-dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
     await page.locator('.shuffle-episode').click()
     await expect(page.locator('.shuffle-dialog input')).toBeChecked()
     await page.locator('.shuffle-dialog input').uncheck()
@@ -89,7 +94,10 @@ try {
     await page.locator('.person-link').first().click()
     await expect(page.locator('dialog.person-sheet')).toContainText('Fixture biography')
     await expect(page.locator('.credit-grid')).toContainText('Fixture movie')
+    await expect(page.locator('dialog.person-sheet')).not.toContainText('Conclusion')
     await check('actor')
+    await page.locator('dialog.person-sheet button[aria-expanded]').click()
+    await expect(page.locator('dialog.person-sheet')).toContainText('Conclusion')
     await page.keyboard.press('Escape')
     expect(errors).toEqual([])
     console.log(

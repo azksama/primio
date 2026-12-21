@@ -72,10 +72,22 @@ try {
     await expect(hero).toHaveAttribute('data-category', selected)
     const shelf = page.locator('.shelf').filter({ has: page.getByRole('heading', { name: 'Continue watching', exact: true }) })
     await expect(shelf.locator('.continue-card')).toHaveCount(10)
+    const swipeAtEdge = async locator => {
+      await locator.evaluate(el => {el.scrollIntoView({block:'center',behavior:'instant'});el.scrollLeft=el.scrollWidth})
+      const bounds=await locator.boundingBox()
+      await swipe(page,width*.78,width*.18,bounds.y+bounds.height/2)
+      await page.clock.fastForward(380)
+      await expect(locator).toBeVisible()
+    }
+    if(width === 390) {
+      await swipeAtEdge(page.locator('.poster-rail:visible').first())
+      await swipeAtEdge(shelf.locator('.continue-grid'))
+    }
     await shelf.getByRole('button', { name: 'See all', exact: true }).click()
     await expect(page.locator('.continue-all .continue-card')).toHaveCount(12)
     await page.screenshot({ path: `${output}/${width}-continue-all.png` })
     await goTo(page, 'Explore')
+    if(width === 390) await swipeAtEdge(page.locator('.type-chips'))
     await page.locator('.type-chips').getByRole('button', { name: 'Anime', exact: true }).click()
     await page.getByRole('textbox', { name: 'Search for a title', exact: true }).fill('QA')
     await expect(page.locator('.search-section .poster')).toHaveCount(6)

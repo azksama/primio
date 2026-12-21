@@ -30,6 +30,17 @@ fn activity(title: Option<String>) -> Value {
         .collect::<String>();
     json!({"type":3,"details":details})
 }
+fn with_invite(mut activity: Value, invite: Option<&str>) -> Value {
+    if let Some(code) = invite.filter(|code| {
+        code.len() == 16
+            && code
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    }) {
+        activity["buttons"] = json!([{"label":"Rejoindre sur Primio", "url":format!("https://primio.azks.fr/watch#{code}")}]);
+    }
+    activity
+}
 fn payload(value: Value) -> Value {
     json!({"cmd":"SET_ACTIVITY","args":{"pid":std::process::id(),"activity":value},"nonce":Uuid::new_v4().to_string()})
 }
@@ -119,7 +130,7 @@ async fn maintain(
 }
 
 #[tauri::command]
-pub async fn discord_presence(enabled: bool, title: Option<String>) {
+pub async fn discord_presence(enabled: bool, title: Option<String>, invite: Option<String>) {
     let mut current = ACTIVE.lock().await;
     if let Some(previous) = current.take() {
         let _ = previous.stop.send(());
@@ -130,7 +141,7 @@ pub async fn discord_presence(enabled: bool, title: Option<String>) {
         let (stop, cancel) = oneshot::channel();
         let task = tauri::async_runtime::spawn(maintain(
             open_discord,
-            activity(title),
+            with_invite(activity(title), invite.as_deref()),
             cancel,
             Duration::from_secs(10),
         ));
@@ -227,6 +238,14 @@ mod tests {
 
     #[test]
     fn private_activity_has_no_content_or_stream() {
+        assert!(with_invite(activity(None), None)["buttons"].is_null());
+        assert!(with_invite(activity(None), Some("bad/link"))["buttons"].is_null());
+        let party = with_invite(activity(None), Some("test_session_123"));
+        assert_eq!(
+            party["buttons"][0]["url"],
+            "https://primio.azks.fr/watch#test_session_123"
+        );
+        assert_eq!(party["details"], "Primio");
         assert_eq!(activity(None), json!({"type":3,"details":"Primio"}));
         assert_eq!(activity(Some("https://example.org".into())), activity(None));
         assert_eq!(

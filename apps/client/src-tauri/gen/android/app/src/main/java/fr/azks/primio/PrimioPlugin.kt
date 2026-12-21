@@ -45,6 +45,14 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
  @Command fun notificationPermission(invoke:Invoke){val request=invoke.parseArgs(NotificationArgs::class.java).request;activity.runOnUiThread{if(request&&!PrimioNotifications.allowed(activity)){val preferences=activity.getSharedPreferences("primio-notification-permission",0);if(android.os.Build.VERSION.SDK_INT>=33&&activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED&&(!preferences.getBoolean("asked",false)||activity.shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS))){preferences.edit().putBoolean("asked",true).apply();activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),904)}else activity.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,activity.packageName))};invoke.resolve(JSObject().put("enabled",PrimioNotifications.allowed(activity)) as JSObject)}}
  @Command fun authForm(invoke:Invoke){val args=invoke.parseArgs(AuthArgs::class.java);activity.runOnUiThread{val dialog=auth?.takeIf{it.isShowing}?:PrimioAuth(activity,args.register).also{auth=it;it.show()};dialog.awaitSubmission(invoke)}}
  @Command fun authComplete(invoke:Invoke){val args=invoke.parseArgs(AuthArgs::class.java);activity.runOnUiThread{auth?.complete(args.success,args.message);if(args.success)auth=null;invoke.resolve()}}
+ @Command fun detailCache(invoke:Invoke) {
+  try {
+   val args=invoke.parseArgs(StoreArgs::class.java)
+   val result=JSObject()
+   result.put("size", PrimioStore.detailCache(activity,args.value=="true"))
+   invoke.resolve(result)
+  } catch(_:Exception){invoke.reject("Cache unavailable")}
+ }
  @Command fun secureRead(invoke:Invoke) {try{val args=invoke.parseArgs(StoreArgs::class.java);val result=JSObject();PrimioStore.read(activity,args.key)?.let{result.put("value",it)};invoke.resolve(result)}catch(e:Exception){invoke.reject("Impossible de lire le coffre local.")}}
  @Command fun secureWrite(invoke:Invoke) {try{val args=invoke.parseArgs(StoreArgs::class.java);PrimioStore.write(activity,args.key,args.value);if(args.key=="downloadPolicy")DownloadStore(activity).configure(args.value);if(args.key=="state"){val language=org.json.JSONObject(args.value).optJSONObject("settings")?.optString("uiLanguage","en")?:"en";activity.getSharedPreferences("primio-settings",0).edit().putString("language",language).apply()};invoke.resolve()}catch(e:Exception){invoke.reject(tr("Impossible d’enregistrer les données locales."))}}
  @Command fun openLink(invoke:Invoke){
@@ -85,7 +93,7 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
       .put("headers",org.json.JSONObject(args.headers)).put("subtitles",org.json.JSONArray(args.subtitles))
     val extra=org.json.JSONObject(args.playerExtra)
     PlayerActivity.openingSession(extra.optString("mediaSession"))
-    for(key in listOf("mediaSession","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
+    for(key in listOf("mediaSession","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
     activity.startActivity(Intent(activity,PlayerActivity::class.java).putExtra("options",options.toString()))
    }
    invoke.resolve()

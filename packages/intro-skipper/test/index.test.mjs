@@ -88,3 +88,21 @@ test('conflicting exact MAL mappings never select an arbitrary episode', async (
   assert.deepEqual(await skipper.resolve({ id: 'kitsu:1', type: 'anime' }, 'kitsu:1:1', { aniSkip: true, skipIntro: false }), [])
   assert.equal(calls, 1)
 })
+
+test('fills missing AniSkip segments without duplicates, overlaps or invalid intervals', async () => {
+  const skipper = createIntroSkipper(async url => url.includes('aniskip.com') ? {
+    found: true, results:[null, {skipType:'op'}, {skipType:'ed',interval:{startTime:1250,endTime:1350}}]
+  } : {
+    intro:{start_sec:22,end_sec:110},recap:{start_sec:1210,end_sec:1260},outro:{start_sec:1150,end_sec:1190}
+  })
+  const result = await skipper.resolve({...media,malId:1}, 'tt123:1:1', {...settings,aniSkip:true})
+  assert.deepEqual(result.map(s=>[s.kind,s.provider]), [['intro','IntroDB'],['outro','AniSkip']])
+})
+test('keeps AniSkip results during an IntroDB outage', async () => {
+  const skipper = createIntroSkipper(async url => {
+    if(url.includes('introdb')) throw Error('unavailable')
+    return {results:[{skipType:'op',interval:{startTime:10,endTime:94}}]}
+  })
+  const result=await skipper.resolve({...media,malId:1},'tt123:1:1',{...settings,aniSkip:true})
+  assert.equal(result[0].end,94)
+})

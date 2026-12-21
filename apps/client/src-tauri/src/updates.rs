@@ -17,6 +17,8 @@ pub struct UpdateStatus {
     #[serde(flatten)]
     update: Update,
     downloaded: bool,
+    notes: String,
+    channel: String,
 }
 fn version(value: &str) -> Option<Vec<u32>> {
     let parts: Vec<_> = value.split('.').collect();
@@ -62,15 +64,35 @@ fn valid(update: &Update, current: &str) -> bool {
             .starts_with("https://github.com/azksama/primio/releases/download/")
         && update.url.ends_with(&format!(".{}", extension()))
 }
+async fn release_manifest(app: &tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let preview = crate::secure_read(app.clone(), "updateChannel".into())
+        .await?
+        .as_deref()
+        == Some("preview");
+    let url = if preview {
+        "https://primio-api.azks.fr/api/v1/app-release?channel=preview"
+    } else {
+        "https://primio-api.azks.fr/api/v1/app-release"
+    };
+    let manifest = crate::network::fetch_json(url).await?;
+    if manifest["channel"] == "preview" && !preview {
+        return Err("Unexpected beta update".into());
+    }
+    Ok(manifest)
+}
 async fn latest_update(app: &tauri::AppHandle) -> Result<Option<Update>, String> {
-    let manifest =
-        crate::network::fetch_json("https://primio-api.azks.fr/api/v1/app-release").await?;
+    candidate(app, &release_manifest(app).await?)
+}
+fn candidate(
+    app: &tauri::AppHandle,
+    manifest: &serde_json::Value,
+) -> Result<Option<Update>, String> {
     let platform = if cfg!(target_os = "android") {
         "android"
     } else {
         "windows"
     };
-    parse_update(&manifest, platform, &app.package_info().version.to_string())
+    parse_update(manifest, platform, &app.package_info().version.to_string())
 }
 fn parse_update(
     manifest: &serde_json::Value,
@@ -157,14 +179,30 @@ pub async fn update_check(app: tauri::AppHandle) -> Result<Option<UpdateStatus>,
         .try_lock()
         .map_err(|_| "Update already downloading")?;
     cleanup(&app);
-    let next = latest_update(&app).await?;
+    let manifest = release_manifest(&app).await?;
+    let next = candidate(&app, &manifest)?;
     let downloaded = cached_ready(
         &directory(&app)?,
         &app.package_info().version.to_string(),
         next.as_ref(),
     )
     .await;
-    Ok(next.map(|update| UpdateStatus { update, downloaded }))
+    Ok(next.map(|update| UpdateStatus {
+        update,
+        downloaded,
+        notes: manifest["notes"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(20000)
+            .collect(),
+        channel: if manifest["channel"] == "preview" {
+            "preview"
+        } else {
+            "stable"
+        }
+        .into(),
+    }))
 }
 async fn verify(path: &std::path::Path, update: &Update) -> Result<(), String> {
     use tokio::io::AsyncReadExt;
@@ -199,11 +237,14 @@ async fn verify(path: &std::path::Path, update: &Update) -> Result<(), String> {
     Ok(())
 }
 #[tauri::command]
-pub async fn update_download(app: tauri::AppHandle) -> Result<String, String> {
+pub async fn update_download(app: tauri::AppHandle, version: String) -> Result<String, String> {
     let _guard = DOWNLOAD
         .try_lock()
         .map_err(|_| "Update already downloading")?;
     let update = latest_update(&app).await?.ok_or("No update available")?;
+    if version != update.version {
+        return Err("Update changed. Check for updates again.".into());
+    }
     let directory = directory(&app)?;
     if cached_ready(
         &directory,

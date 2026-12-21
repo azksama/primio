@@ -75,7 +75,7 @@ try {
     await detailsMenu(page)
     const menu=page.locator('dialog.detail-options')
     await expect(menu.locator('select')).toHaveCount(0)
-    await expect(menu.locator('.detail-action')).toHaveCount(3)
+    await expect(menu.locator('.detail-action')).toHaveCount(5)
     await snap('actions')
     await page.keyboard.press('Escape')
     await goTo(page,'Home')

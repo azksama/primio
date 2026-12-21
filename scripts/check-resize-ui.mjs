@@ -59,7 +59,7 @@ try {
     }
     await heading.press('Enter')
     await expect.poll(() => page.evaluate(() => window.copiedTitle)).toBe(title)
-    await page.locator('.detail-toolbar button:visible').first().click()
+    await page.locator('.detail-toolbar .back-button:visible, .nav-back:visible').first().click()
     await expect(heading).toHaveCount(0)
     await frames(page)
     const errors = await page.evaluate(() => window.resizeFailures)

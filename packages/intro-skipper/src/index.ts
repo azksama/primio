@@ -93,7 +93,10 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
         .filter(m => m.attributes.externalSite === 'myanimelist/anime' && /^\d+$/.test(m.attributes.externalId))
         .map(m => m.attributes.externalId))]
       return ids.length === 1 ? ids[0] : undefined
-    })().catch(() => undefined)
+    })().catch(() => {
+      if (mappings.get(key)?.promise === promise) mappings.delete(key)
+      return undefined
+    })
     if (mappings.size >= 200) mappings.clear()
     mappings.set(key, { at: Date.now(), promise })
     return promise
@@ -106,16 +109,17 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
     const key = JSON.stringify([meta.id, meta.type, meta.category, meta.name, meta.releaseInfo, meta.malId, meta.idMal,
       meta.videos?.find(v => v.id === videoId), videoId, settings.aniSkip, settings.skipIntro, settings.skipRecaps]),
       cached = cache.get(key)
-    if (cached && Date.now() - cached.at < (cached.segments.length ? 600000 : 120000)) return cached.segments
+    if (cached && Date.now() - cached.at < (cached.segments.length ? 600000 : 30000)) return cached.segments
     const running = pending.get(key)
     if (running) return running
     const requestGeneration = generation
     const request = async () => {
+      let primary: SkipSegment[] = []
       const video = meta.videos?.find((v) => v.id === videoId),
         parts = videoId.split(':')
       const episode = video?.episode ?? Number(parts.at(-1)),
         season = video?.season ?? (parts.length >= 3 ? Number(parts.at(-2)) : 1)
-      if (settings.aniSkip && episode > 0) {
+      if (settings.aniSkip && Number.isInteger(episode) && episode > 0 && meta.type !== 'movie') {
         const malId = await resolveMal(meta, season)
         if (malId && /^\d+$/.test(malId)) {
           try {
@@ -131,7 +135,7 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
             )
             const segments = validSegments(
               (data.found === false ? [] : (data.results ?? []))
-                .filter((s) => ['op', 'ed', 'recap'].includes(s.skipType))
+                .filter((s) => s?.interval && ['op', 'ed', 'recap'].includes(s.skipType))
                 .map((s) => ({
                   start: s.interval.startTime,
                   end: s.interval.endTime,
@@ -146,7 +150,9 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
                   episodeLength: s.episodeLength,
                 })),
             )
-            if (segments.length) return segments
+            primary = segments
+            const wanted = settings.skipRecaps === false ? ['intro','outro'] : ['intro','outro','recap']
+            if (wanted.every(kind => primary.some(s => s.kind === kind))) return primary
           } catch { /* An unavailable AniSkip episode can still have IntroDB segments. */ }
         }
       }
@@ -161,10 +167,16 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
             ? { is_movie: 'true' }
             : { season: String(season), episode: String(episode) }),
         })
-        const data = await json<Record<string, { start_sec: number; end_sec: number } | null>>(
-          'https://api.introdb.app/segments?' + params,
-        )
-        return validSegments(
+        // A missing intro or recap must not discard an existing AniSkip ending.
+        // Bound the extra wait if some segments are already available.
+        type Data = Record<string, { start_sec: number; end_sec: number } | null>
+        const lookup = json<Data>('https://api.introdb.app/segments?' + params).catch(() => null)
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const data = primary.length ? await Promise.race([
+          lookup, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 1500) }),
+        ]).finally(() => clearTimeout(timer)) : await lookup
+        if (!data) return primary
+        const extra = validSegments(
           (['intro', 'recap', 'outro'] as const).flatMap((kind) =>
             data[kind]
               ? [
@@ -184,8 +196,11 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
               : [],
           ),
         )
+        return [...primary, ...extra.filter(s => !primary.some(p =>
+          p.kind === s.kind || (s.start < p.end && p.start < s.end),
+        ))]
       }
-      return []
+      return primary
     }
     const result = (async () => {
       const contributions = await Promise.allSettled([

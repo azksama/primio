@@ -16,6 +16,7 @@ struct Player {
     loaded: bool,
     ended: bool,
     streamed: bool,
+    party: Option<crate::party::Party>,
     tracks_due: std::time::Instant,
     position: f64,
     duration: f64,
@@ -209,6 +210,7 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
             last_error: None,
             loaded: false,
             ended: false,
+            party: crate::party::Party::new(&o, &o["context"]),
             streamed: o["context"]["sessionId"].is_string(),
             tracks_due: std::time::Instant::now(),
             position,
@@ -315,6 +317,31 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
             if value.is_finite() && value >= 0.0 {
                 p.position = value;
                 p.loaded = true;
+            }
+        }
+        if p.loaded && !p.ended {
+            if let (Some(party), Some(app)) = (&mut p.party, APP.get()) {
+                let state = crate::party::State {
+                    position: p.position,
+                    paused: p.mpv.get_property::<bool>("pause").unwrap_or(false)
+                        || p.mpv
+                            .get_property::<bool>("paused-for-cache")
+                            .unwrap_or(false),
+                    speed: p.mpv.get_property::<f64>("speed").unwrap_or(1.0),
+                };
+                if let Some(change) = party.tick(app, state) {
+                    if let Some(value) = change.seek {
+                        let _ = p
+                            .mpv
+                            .command("seek", &[&value.to_string(), "absolute+exact"]);
+                    }
+                    if let Some(value) = change.speed {
+                        let _ = p.mpv.set_property("speed", value);
+                    }
+                    if let Some(value) = change.pause {
+                        let _ = p.mpv.set_property("pause", value);
+                    }
+                }
             }
         }
         if p.ended || p.mpv.get_property::<bool>("eof-reached").unwrap_or(false) {

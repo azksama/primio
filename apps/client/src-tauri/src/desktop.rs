@@ -121,6 +121,25 @@ pub fn write(app: &tauri::AppHandle, key: &str, value: &str) -> Result<(), Strin
     }
     Ok(())
 }
+pub fn detail_cache(app: &tauri::AppHandle, clear: bool) -> Result<u64, String> {
+    let _lock = STORAGE_LOCK.lock().map_err(|e| e.to_string())?;
+    let mut total = 0;
+    for i in 0..16 {
+        let path = store_path(app, &format!("detailCache_{i:x}"))?;
+        match fs::symlink_metadata(&path) {
+            Ok(info) if info.is_file() => {
+                if clear {
+                    fs::remove_file(path).map_err(|e| e.to_string())?;
+                } else {
+                    total += info.len();
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err("Cache unavailable".into()),
+        }
+    }
+    Ok(total)
+}
 pub fn resource(app: &tauri::AppHandle, relative: &str) -> Result<PathBuf, String> {
     let root = app
         .path()

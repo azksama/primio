@@ -4,7 +4,7 @@ export async function goTo(page, label) {
   await page.locator('.cinema-nav').waitFor({state:'attached'})
   if (label === 'Settings' || label === 'Paramètres') {
     if (!await page.locator('.nav-profile').isVisible())
-      await page.locator('.detail-toolbar button').first().click()
+      await page.locator('.detail-toolbar button:visible, .nav-back:visible').first().click()
     await page.locator('.nav-profile').click()
     await page.locator('.profile-menu [data-destination=settings]').click()
     return

@@ -6,7 +6,7 @@ import { ThumbsDown } from './icons'
 import { useEffect, useState, type ReactNode } from 'react'
 import { collectionKey } from './library-key'
 import { metadata } from './addons'
-import { isAnimation, isAnime, isJapaneseAnimation, needsAnimeMetadata, matchesCategory } from './preferences'
+import { isAnimation, isAnime, isJapaneseAnimation, isRelatedAnime, needsAnimeMetadata, matchesCategory } from './preferences'
 import { Deferred } from './progressive'
 import { affinity, discoveryPool, enrichDiscovery } from './discovery'
 import type { Addon, Meta, Progress, UserState } from './types'
@@ -191,13 +191,13 @@ export function RelatedTitles({ meta, addons, movies, poster }: {
       if (!active) return
       const candidates = pool.filter(m => collectionKey(m) !== key)
         .sort((a, b) => Number(isAnime(b)) - Number(isAnime(a)))
-      const matches = candidates.filter(isJapaneseAnimation)
+      const matches = candidates.filter(isRelatedAnime)
       setVerified(matches)
       if (matches.length >= limit) return
       // Only verified entries can reach the screen, including while details load.
       const missing = candidates.filter(m => needsAnimeMetadata(m) && (isAnime(m) || !m.genres?.length || isAnimation(m)))
       const full = await enrichDiscovery(addons, missing, 16, () => active, true)
-      if (active) setVerified([...matches, ...full.filter(isJapaneseAnimation)])
+      if (active) setVerified([...matches, ...full.filter(isRelatedAnime)])
     })().catch(() => {})
     return () => { active = false }
   }, [anime, key, addons, movies, limit])

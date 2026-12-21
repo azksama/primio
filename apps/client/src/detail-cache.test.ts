@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { detailSlot, DETAIL_TTL } from './detail-cache'
+import { detailSlot, DETAIL_TTL, clearDetailCache, detailCacheSize } from './detail-cache'
 import { episodeOrigin, mergeSeasons } from './anime-seasons'
 import { usableDetail } from './addons'
 import { readSecure, writeSecure } from './platform'
@@ -104,4 +104,21 @@ it('serializes overlapping saves in a shared file', async () => {
   const slots = await Promise.all(seeds.map((m) => detailSlot([a], m, 'one')))
   await Promise.all(slots.map((slot, i) => slot.save(seeds[i])))
   for (const [i, slot] of slots.entries()) expect((await slot.read())?.detail.id).toBe('id' + i)
+})
+
+it('clears only detail pages, including pending saves, and rejects stale network responses', async () => {
+  files.set('state', 'profiles')
+  const slot = await detailSlot([a], series, 'one/fr')
+  await slot.save(series)
+  expect(await detailCacheSize()).toBeGreaterThan(0)
+  const pending = slot.save({ ...series, name: 'Pending' })
+  await clearDetailCache()
+  await pending
+  await slot.save(series)
+  expect(await detailCacheSize()).toBe(0)
+  expect(files.get('state')).toBe('profiles')
+  const next = await detailSlot([a], series, 'one/fr')
+  expect(await next.read()).toBeUndefined()
+  await next.save(series)
+  expect((await next.read())?.fresh).toBe(true)
 })

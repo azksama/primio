@@ -4,11 +4,58 @@ import { listen } from '@tauri-apps/api/event'
 import { Download, RefreshCw } from './icons'
 import { DialogShell } from './dialog-shell'
 import { t } from './i18n'
+import { readSecure, writeSecure } from './platform'
 interface Update {
   version: string
   size: number
   downloaded: boolean
+  channel: string
+  notes?: string
 }
+export function UpdateChannel({ onChange }: { onChange: () => void }) {
+  const [channel, setChannel] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    void readSecure('updateChannel')
+      .then(value => setChannel(value === 'preview' ? 'preview' : 'stable'))
+      .catch(() => setError(true))
+  }, [])
+  return <div className="update-channel">
+    <label>{t('Canal de mise à jour')}
+      <select value={channel || 'stable'} disabled={!channel || busy} onChange={async event => {
+        const value = event.target.value
+        setBusy(true)
+        setError(false)
+        try {
+          await writeSecure('updateChannel', value)
+          setChannel(value)
+          onChange()
+          window.dispatchEvent(new Event('primio-check-update'))
+        } catch { setError(true) } finally { setBusy(false) }
+      }}>
+        <option value="stable">{t('Stable')}</option>
+        <option value="preview">{t('Bêta')}</option>
+      </select>
+    </label>
+    <small>{t('La bêta inclut les versions de test. Revenir au canal stable conserve la version installée jusqu’à la prochaine mise à jour stable plus récente.')}</small>
+    {error && <small role="alert">{t('Impossible d’enregistrer')}</small>}
+  </div>
+}
+
+function Changelog({ notes }: { notes: string }) {
+  // Render the subset used in release notes as React text. No raw HTML or remote images.
+  const lines = notes.split(/\r?\n/).filter(line => line.trim() && !/^# Primio [0-9]/.test(line))
+  if (!lines.length) return null
+  return <section tabIndex={0} className="update-notes" aria-label={t('Nouveautés')}>
+    <h3>{t('Nouveautés')}</h3>
+    {lines.map((line, i) => {
+      const text = line.replace(/^#{1,4}\s+/, '').replace(/\*\*/g, '').replace(/^[-*] /, '• ')
+      return line.startsWith('#') ? <h4 key={i}>{text}</h4> : <p key={i}>{text}</p>
+    })}
+  </section>
+}
+
 export function UpdatePanel({ ready }: { ready: boolean }) {
   const [update, setUpdate] = useState<Update | null>(null),
     [open, setOpen] = useState(false),
@@ -26,6 +73,7 @@ export function UpdatePanel({ ready }: { ready: boolean }) {
       if (next || manual) setOpen(true)
     } catch (e) {
       if (manual) {
+        setUpdate(null)
         setError(String(e))
         setOpen(true)
       }
@@ -51,7 +99,7 @@ export function UpdatePanel({ ready }: { ready: boolean }) {
   }, [])
   if (!open) return null
   return (
-    <DialogShell
+    <DialogShell className="update-dialog"
       title={t('Mises à jour')}
       onClose={() => {
         if (!busy) setOpen(false)
@@ -60,11 +108,12 @@ export function UpdatePanel({ ready }: { ready: boolean }) {
       <h2>{t(update ? 'Mise à jour disponible' : 'Mises à jour')}</h2>
       <p>
         {update
-          ? `Primio ${update.version} · ${Math.ceil(update.size / 1e6)} MB`
+          ? `Primio ${update.version} · ${update.channel === 'preview' ? t('Bêta') : t('Stable')} · ${Math.ceil(update.size / 1e6)} MB`
           : error
             ? ''
             : t('Votre application est à jour.')}
       </p>
+      {update?.notes && <Changelog notes={update.notes} />}
       {update && (busy || downloaded) && <div className="update-transfer" role="status">
         <div className="update-transfer-label"><strong>{t(downloaded ? 'Prête à installer' : 'Téléchargement…')}</strong><span>{Math.round(progress * 100)} %</span></div>
         <progress value={progress} max={1} aria-label={t('Téléchargement')} />
@@ -81,7 +130,7 @@ export function UpdatePanel({ ready }: { ready: boolean }) {
             try {
               if (downloaded) await invoke('update_install')
               else {
-                await invoke('update_download')
+                await invoke('update_download', { version: update.version })
                 setDownloaded(true)
               }
             } catch (e) {

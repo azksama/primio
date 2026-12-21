@@ -63,6 +63,7 @@ function PersonSheet({
   const [person, setPerson] = useState<Person>()
   const [status, setStatus] = useState('loading')
   const [retry, setRetry] = useState(0)
+  const [expanded, setExpanded] = useState(false)
   const [opening, setOpening] = useState(false)
   const [request] = useState(() => ({ live: true }))
   const local = known.filter(
@@ -195,17 +196,22 @@ function PersonSheet({
       {person && (
         <div className="person-bio">
           {person.photo && <MediaImage src={person.photo} poster />}
-          <p>{person.bio}</p>
+          {person.bio && <div className="bio-copy">
+            <p>{expanded || person.bio.length <= 280 ? person.bio : person.bio.slice(0,280).replace(/\s+\S*$/, '') + '…'}</p>
+            {person.bio.length > 280 && <button className="text-button" aria-expanded={expanded} onClick={() => setExpanded(v=>!v)}>
+              {expanded ? t('Voir moins') : t('Voir plus')}
+            </button>}
+          </div>}
         </div>
       )}
       {entries.length > 0 && <h3>{t('Filmographie')}</h3>}
       <div className="credit-grid">
         {entries.slice(0, 120).map((m) => (
           <button key={collectionKey(m)} disabled={opening} onClick={() => void select(m)}>
-            <MediaImage src={m.poster} poster />
-            <strong>{m.name}</strong>
+            <MediaImage src={m.poster ?? m.background} poster />
+            <strong title={m.name}>{m.name}</strong>
             <small>
-              {m.type === 'movie' ? t('Film') : t('Série')} {m.releaseInfo}
+              {m.type === 'movie' ? t('Film') : t('Série')} {m.releaseInfo?.slice(0,4)}
             </small>
           </button>
         ))}

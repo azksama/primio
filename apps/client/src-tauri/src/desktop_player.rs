@@ -436,6 +436,7 @@ async fn run(
         (9, "user-data/primio/display"),
         (10, "pause"),
         (11, "chapter-list"),
+        (20, "speed"),
     ] {
         send(&mut pipe, json!(["observe_property", id, prop])).await?;
     }
@@ -475,6 +476,10 @@ async fn run(
     let mut last_advance = opened_at;
     let mut buffering = false;
     let extra = decoded(&args["playerExtra"])?;
+    let mut party = crate::party::Party::new(&extra, context);
+    let mut party_timer = tokio::time::interval(Duration::from_millis(240));
+    let mut paused = false;
+    let mut speed = 1.0;
     let mut image_jobs = tokio::task::JoinSet::new();
     let image_limit = Arc::new(tokio::sync::Semaphore::new(2));
     let mut requested_images = HashSet::new();
@@ -546,10 +551,11 @@ async fn run(
                             changes.retain(|item| item["videoId"] != change["videoId"]);changes.push(change);
                             context["watchedChanges"]=json!(changes);publish(app,context,*position,*duration,false,None);
                         },
-                        "pause"=>if event["data"] == true && *duration > 0.0 && context["playbackReady"] == true && last_sent != Some(*position) {
+                        "speed"=>speed=event["data"].as_f64().unwrap_or(1.0),
+                        "pause"=>{ paused=event["data"].as_bool().unwrap_or(false); if paused && *duration > 0.0 && context["playbackReady"] == true && last_sent != Some(*position) {
                             publish(app,context,*position,*duration,false,None);
                             last_sent = Some(*position);
-                        },
+                        }},
                         "paused-for-cache"=>{buffering=event["data"].as_bool().unwrap_or(false);last_advance=std::time::Instant::now();},
                         "user-data/primio/episode-images"=>{
                             let w=event["data"]["width"].as_u64().unwrap_or(0);
@@ -588,6 +594,14 @@ async fn run(
                         if loaded {break}},
                     "shutdown"=>break,
                     _=>{}
+                }
+            },
+            _=party_timer.tick(), if party.is_some() && loaded && context["playbackReady"] == true =>{
+                let state = crate::party::State { position:*position, paused:paused || buffering, speed };
+                if let Some(change)=party.as_mut().and_then(|p|p.tick(app,state)){
+                    if let Some(value)=change.seek{send(&mut writer,json!(["seek",value,"absolute+exact"])).await?;}
+                    if let Some(value)=change.speed{send(&mut writer,json!(["set_property","speed",value])).await?;}
+                    if let Some(value)=change.pause{send(&mut writer,json!(["set_property","pause",value])).await?;}
                 }
             },
             _=timer.tick()=>{

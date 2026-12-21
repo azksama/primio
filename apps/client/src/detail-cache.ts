@@ -1,12 +1,39 @@
 import { parseAddonMeta } from './addon-responses'
-import { metadataKey, usableDetail } from './addons'
+import { clearMetadataCache, metadataKey, usableDetail } from './addons'
 import { detailMembers, mergeSeasons } from './anime-seasons'
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { readSecure, writeSecure } from './platform'
 import type { Addon, Meta } from './types'
 
 export const DETAIL_TTL = 3 * 24 * 60 * 60 * 1000
 const encoder = new TextEncoder()
 const pending = new Map<string, Promise<void>>()
+let generation = 0
+let clearing: Promise<void> | undefined
+
+export async function detailCacheSize() {
+  await clearing
+  await Promise.all(pending.values())
+  if (isTauri()) return invoke<number>('detail_cache', { clear: false })
+  let size = 0
+  for (const suffix of '0123456789abcdef') {
+    size += encoder.encode(await readSecure('detailCache_' + suffix) ?? '').length
+  }
+  return size
+}
+
+export function clearDetailCache() {
+  if (clearing) return clearing
+  generation++
+  clearMetadataCache()
+  clearing = (async () => {
+    await Promise.all(pending.values())
+    if (isTauri()) await invoke('detail_cache', { clear: true })
+    else for (const suffix of '0123456789abcdef') await writeSecure('detailCache_' + suffix, '')
+  })().finally(() => { clearing = undefined })
+  return clearing
+}
+
 type Page = { key: string; at: number; members: Meta[] }
 
 // Native storage is encrypted and limited to 2 MB per value. Split by key to
@@ -33,6 +60,8 @@ async function pages(file: string): Promise<Page[]> {
 }
 
 export async function detailSlot(addons: Addon[], seed: Meta, scope: string) {
+  const epoch = generation
+  await clearing
   const input = JSON.stringify([1, scope, metadataKey(addons, seed)])
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(input))
   const key = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
@@ -40,6 +69,7 @@ export async function detailSlot(addons: Addon[], seed: Meta, scope: string) {
   return {
     async read() {
       await pending.get(file)
+      if (epoch !== generation) return
       const page = (await pages(file)).find((p) => p.key === key)
       if (!page) return
       const members = page.members.flatMap((m) => {
@@ -52,6 +82,7 @@ export async function detailSlot(addons: Addon[], seed: Meta, scope: string) {
       if (detail) return { detail, fresh: Date.now() - page.at < DETAIL_TTL }
     },
     async save(detail: Meta) {
+      if (epoch !== generation) return
       if (detail.metadataStatus === 'unavailable' || !usableDetail(detail)) return
       const originals = detailMembers(detail)
       const members = originals.flatMap((m) => {

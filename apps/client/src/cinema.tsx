@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, Bookmark, CalendarDays, ChevronDown, ChevronRight, Compass,
+import { ArrowLeft, UsersRound, Bell, Bookmark, CalendarDays, ChevronDown, ChevronRight, Compass,
   Download, History, House, Puzzle, Search, Settings, Users, X } from 'lucide-react'
 import { t } from './i18n'
 import { avatarUrl, durationLabel } from './preferences'
@@ -18,9 +18,11 @@ interface NavigationProps {
   tab: string
   profile: {name: string; avatar?: string}
   navigate: (next: Destination) => void
+  back?: () => void
+  party: () => void
   profiles: () => void
 }
-export function Navigation({ page, tab, profile, navigate, profiles }: NavigationProps) {
+export function Navigation({ page, tab, profile, navigate, profiles, party, back }: NavigationProps) {
   const [open, setOpen] = useState(false)
   const search = () => {
     navigate('explore')
@@ -31,7 +33,8 @@ export function Navigation({ page, tab, profile, navigate, profiles }: Navigatio
   return (
     <>
       <header className={'cinema-nav' + (main ? ' nav-main' : '')} data-page={page}>
-        <button className="brand-link" aria-label="Primio" onClick={() => navigate('home')}><Brand /></button>
+        {back ? <button className="icon glass back-button nav-back" aria-label={t('Retour')} title={t('Retour')} onClick={back}><ArrowLeft /></button>
+          : <button className="brand-link" aria-label="Primio" onClick={() => navigate('home')}><Brand /></button>}
         <nav className="bottom-nav" aria-label={t('Navigation principale')}>
           {([
             [House, 'home', t('Accueil')], [Compass, 'explore', t('Explorer')],
@@ -53,6 +56,7 @@ export function Navigation({ page, tab, profile, navigate, profiles }: Navigatio
       {open && <DialogShell title={profile.name} className="profile-menu" onClose={() => setOpen(false)}>
         <div className="dialog-head">{avatar}<strong>{profile.name}</strong><button className="icon" aria-label={t('Fermer')} onClick={() => setOpen(false)}><X /></button></div>
         <button className="row" onClick={() => { setOpen(false); profiles() }}><Users />{t('Changer de profil')}<ChevronRight /></button>
+        <button className="row" data-destination="party" onClick={() => {setOpen(false); party()}}><UsersRound />Watch Party<ChevronRight /></button>
         {([
           [Settings, 'settings', t('Réglages')], [Bell, 'notifications', t('Notifications')],
           [History, 'history', t('Historique')], [Puzzle, 'plugins', t('Plugins')],

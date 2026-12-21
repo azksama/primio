@@ -73,7 +73,14 @@ try {
     await expect.poll(() => page.evaluate(() => Number(sessionStorage.calls))).toBe(calls)
     await expect.poll(() => page.evaluate(() => Number(sessionStorage.saved))).toBe(saved)
     await expect(page.locator('.metadata-status')).toHaveCount(0)
-    await page.locator('.detail-toolbar .back-button').click()
+    if (offset === ttl + 2) {
+      await page.locator('.detail-more').click()
+      await page.locator('.detail-action').filter({ hasText:/Refresh details|Actualiser les informations/ }).click()
+      await expect.poll(() => page.evaluate(() => Number(sessionStorage.calls))).toBe(calls + 2)
+      await expect(page.locator('.detail-copy .synopsis')).toContainText('Synopsis ' + offset)
+      await expect.poll(() => page.evaluate(() => Number(sessionStorage.saved))).toBe(saved + 1)
+    }
+    await page.locator('.detail-toolbar .back-button:visible, .nav-back:visible').click()
   }
   expect(errors).toEqual([])
   console.log(

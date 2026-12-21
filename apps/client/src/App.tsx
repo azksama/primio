@@ -4,13 +4,15 @@ import { useSwipeNavigation } from './swipe-navigation'
 import { Brand, Navigation, Remaining, episodeCode, seasonLabel } from './cinema'
 import { resolveNumbering } from './screen-credits'
 import { CatalogShelf, HomeEditor, useHomeRows } from './home-layout'
-import { RateButton } from './profile-actions'
+import { Reviews } from './reviews'
+import { RateButton, useTitleVotes } from './profile-actions'
 import { ratingKey, rate } from './profile-media'
 import { forShuffle, expandSeasons, groupAnimeCards, isGrouped } from './anime-seasons'
 import { ChatSettings } from './chatgpt'
 import { useDiscord, DiscordSettings } from './discord'
 import { QuickSearch } from './quick-search'
-import { Layers3, FolderPlus } from 'lucide-react'
+import { WatchParty, partyRequest, type Invitation, type Room } from './watch-party'
+import { UsersRound, Layers3, FolderPlus } from 'lucide-react'
 import { Captions, ChevronLeft as Previous, ChevronRight as Next, Info as DetailsIcon, Ellipsis } from 'lucide-react'
 import { useFeatured, useFeaturedSwipe } from './featured'
 import { genreLabel } from './genres'
@@ -140,9 +142,12 @@ import {
   type NativeProgress,
 } from './progress'
 import { CatalogFeed, ProgressiveList, useDebounced } from './progressive'
+import { UpdateChannel } from './update-panel'
+import { DetailStorage } from './detail-storage'
+import { sourcePreloader, shouldPrepare } from './source-prefetch'
 import { detailSlot } from './detail-cache'
-import { catalog, inspectAddon, cachedMetadata, clearMetadataCache, usableDetail, metadata, streams, subtitles, playbackUrl, type StreamResults } from './addons'
-import { api, openLink, readSecure, writeSecure, isAndroid, scrollToTop } from './platform'
+import { catalog, inspectAddon, cachedMetadata, clearMetadataCache, usableDetail, metadata, subtitles, playbackUrl, type StreamResults } from './addons'
+import { api, openLink, readSecure, writeSecure, isAndroid, isDesktop, scrollToTop } from './platform'
 import type { Addon, Meta, Stream, UserState, Subtitle } from './types'
 
 // A slow panel must never hide the navigation, the active page or a playing video.
@@ -193,7 +198,8 @@ type Tab =
   | 'options'
   | 'history'
   | 'downloads'
-type Playback = { sessionId?: string; recovery?: Recovery; lastEvent?: number; closed?: boolean; meta: Meta; videoId: string; stream: Stream; subs: Subtitle[]; url: string; fingerprint?: string; startedAt: number; profileId: string; accountId: string }
+type SourceTarget = { meta: Meta; id: string; party?: Room }
+type Playback = { party?: Room; sessionId?: string; recovery?: Recovery; lastEvent?: number; closed?: boolean; meta: Meta; videoId: string; stream: Stream; subs: Subtitle[]; url: string; fingerprint?: string; startedAt: number; profileId: string; accountId: string }
 const message = (e: unknown) =>
   e instanceof Error
     ? e.message
@@ -279,13 +285,15 @@ export default function App() {
     [kind, setKind] = useState('all')
   const animeFilter = tab === 'anime' || kind === 'anime'
   const addonHealth = useAddonHealth(state.addons, ready && online && tab === 'addons', providers.recovered)
+  const [refreshingDetail, setRefreshingDetail] = useState(false)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailActions, setDetailActions] = useState(false)
   const [selected, setSelected] = useState<Meta | null>(null),
-    [sourceTarget, setSourceTarget] = useState<{ meta: Meta; id: string } | null>(null)
+    [sourceTarget, setSourceTarget] = useState<SourceTarget | null>(null)
+  const [invitation, setInvitation] = useState<Invitation | null>(null)
   const sourceEpisode = sourceTarget?.meta.videos?.find(v => v.id === sourceTarget.id)
   const sourceProgress = sourceTarget && findProgress(state.progress, sourceTarget.meta.type, sourceTarget.id)
-  const resumeAt = sourceProgress && !isWatched(sourceProgress) && state.settings.rememberPosition ? Math.floor(sourceProgress.position) : 0
+  const resumeAt = sourceTarget?.party ? Math.floor(sourceTarget.party.position) : sourceProgress && !isWatched(sourceProgress) && state.settings.rememberPosition ? Math.floor(sourceProgress.position) : 0
   const [sourceList, setSourceList] = useState<Stream[]>([]),
     [sourceLoading, setSourceLoading] = useState(false),
     [sourceGroups, setSourceGroups] = useState<StreamResults['groups']>([]),
@@ -328,10 +336,12 @@ export default function App() {
   const playbackScope = JSON.stringify([token ? email : 'local', state.activeProfileId])
   const warmed = useRef<{ key: string; at: number; extras: ReturnType<typeof prepareExtras> } | null>(null)
   const warmNext = useRef<((event: NativeProgress) => void) | null>(null)
+  const preloader = useMemo(() => sourcePreloader(catalogAddons), [catalogAddons, playbackScope])
   const previousPlaybackScope = useRef(playbackScope)
   useLayoutEffect(() => {
     if (previousPlaybackScope.current === playbackScope) return
     previousPlaybackScope.current = playbackScope
+    setInvitation(invite => invite?.code ? {code:invite.code} : null)
     clearMetadataCache()
     warmNext.current = null
     warmed.current = null
@@ -588,7 +598,9 @@ export default function App() {
       const link = parseDeepLink(pendingLink)
       if (link.kind === 'meta' && addonsLoading) return
       setPendingLink('')
-      if (link.kind === 'addon') {
+      if (link.kind === 'party') {
+        setInvitation({code:link.code})
+      } else if (link.kind === 'addon') {
         setAddonInput(link.url)
         setCandidate(null)
         setAddOpen(true)
@@ -607,6 +619,15 @@ export default function App() {
       fail(e)
     }
   }, [pendingLink, ready, addons, addonsLoading])
+  useEffect(() => {
+    if (!isTauri()) return
+    const off = listen<string>('party-closed', event => {
+      if (currentPlayback.current?.party?.code !== event.payload) return
+      setPlayback(p => p?.party?.code === event.payload ? { ...p, party: undefined } : p)
+      notify(t('La séance est terminée.'))
+    })
+    return () => { void off.then(stop => stop()) }
+  }, [])
   const [castTarget, setCastTarget] = useState<CastTarget | null>(null)
   function saveProgress(p: Playback, position: number, duration: number) {
     if (p.accountId !== (token ? email : 'local')) return
@@ -723,6 +744,7 @@ export default function App() {
     },
   )
   async function details(meta: Meta, refresh = false) {
+    setRefreshingDetail(refresh)
     savePageScroll()
     const seq = ++detailSequence.current
     const active = () => seq === detailSequence.current
@@ -748,7 +770,10 @@ export default function App() {
         },
       })
       if (!active()) return
-      if (cached && (detail.metadataStatus === 'unavailable' || !usableDetail(detail))) return
+      if (detail.metadataStatus === 'unavailable' || !usableDetail(detail)) {
+        if (refresh) notify(t('Actualisation impossible. Les informations disponibles sont conservées.'))
+        if (cached || (refresh && usableDetail(meta))) return
+      } else if (refresh) notify(t('Fiche actualisée'))
       setSelected(detail)
       setDetailLoading(false)
       let result = detail
@@ -761,9 +786,10 @@ export default function App() {
       if (result !== detail) setSelected(result)
       if (detail.metadataStatus !== 'unavailable') void slot?.save(result)
     } catch {
-      if (active() && !cached) setSelected({ ...meta, metadataStatus: 'unavailable' })
+      if (active() && refresh) notify(t('Actualisation impossible. Les informations disponibles sont conservées.'))
+      if (active() && !cached && !(refresh && usableDetail(meta))) setSelected({ ...meta, metadataStatus: 'unavailable' })
     } finally {
-      if (active()) setDetailLoading(false)
+      if (active()) { setDetailLoading(false); setRefreshingDetail(false) }
     }
   }
 
@@ -831,8 +857,9 @@ export default function App() {
     id?: string,
     preferredAddon?: string,
     forcePicker = false,
+    party?: Room,
   ) {
-    setSourceTarget({ meta, id: id ?? meta.id })
+    setSourceTarget({ meta, id: id ?? meta.id, party })
     setSourceList([])
     setSourceGroups([])
     setSourceError('')
@@ -844,7 +871,7 @@ export default function App() {
         if (seq !== sourceSequence.current) return
         id = watchVideoId(meta, state.progress)
         if (!id) throw Error(t('Aucun épisode disponible pour ce contenu.'))
-        setSourceTarget({ meta, id })
+        setSourceTarget({ meta, id, party })
       }
       const videoId = id
       const saved = state.settings.sourcePreferences?.find(p =>
@@ -852,7 +879,7 @@ export default function App() {
       let early: Promise<boolean> | undefined
       const pool = { items: [] as Stream[], completed: Promise.resolve([] as Stream[]) }
       sourcePool.current = pool
-      const request = streams(catalogAddons, meta.type, videoId, (result) => {
+      const request = preloader.consume(meta.type, videoId, (result) => {
         pool.items = result.items
         if (seq !== sourceSequence.current) return
         setSourceGroups(result.groups)
@@ -878,7 +905,7 @@ export default function App() {
       if (early && await early) return
       if (seq !== sourceSequence.current || launchLock.current) return
       meta = fullMeta
-      setSourceTarget({ meta, id })
+      setSourceTarget({ meta, id, party })
       void skipSegments(meta, id, state.settings).catch(() => {})
       const matching = equivalentSources(rankSources(r.items, plugins), state.settings, meta)
       const ranked = r.groups.flatMap(group => matching.items.filter(s => s.addonKey === group.key))
@@ -970,6 +997,7 @@ export default function App() {
       return
     }
     current.closed = true
+    if (current.party && !event.context.sourceError) void partyRequest(token, 'leave', {code:current.party.code}).catch(() => {})
     setPlayback(null)
     if (event.context.sourceError && current.recovery) {
       recordDiagnostic('player', 'Stream unavailable')
@@ -986,10 +1014,10 @@ export default function App() {
     if (sequence !== sourceSequence.current || playbackScope !== previousPlaybackScope.current || launchLock.current) return
     if (next && navigator.onLine) {
       notify(t('Préparation de la source…'))
-      await play(next, { meta: previous.meta, id: previous.videoId }, recovery)
+      await play(next, { meta: previous.meta, id: previous.videoId, party:previous.party }, recovery)
     } else {
       notify(t('La source ne répond pas. Essayez une autre source.'))
-      void chooseSources(previous.meta, previous.videoId, undefined, true)
+      void chooseSources(previous.meta, previous.videoId, undefined, true, previous.party)
     }
   }
   episodeRequest.current = (event) => {
@@ -1004,6 +1032,7 @@ export default function App() {
       return
     handledEpisode.current = event.actionId
     const current = playback
+    if (current.party && event.requestedVideoId !== current.videoId) void partyRequest(token,'leave',{code:current.party.code}).catch(() => {})
     sourceResume.current =
       event.requestedVideoId === current.videoId
         ? { videoId: current.videoId, position: event.position }
@@ -1014,9 +1043,10 @@ export default function App() {
       event.requestedVideoId,
       event.autoPlay ? current.stream.addonName : undefined,
       !event.autoPlay,
+      event.requestedVideoId === current.videoId ? current.party : undefined,
     )
   }
-  async function play(stream: Stream, override?: { meta: Meta; id: string }, retry?: Recovery) {
+  async function play(stream: Stream, override?: SourceTarget, retry?: Recovery) {
     if ((!sourceTarget && !override) || launchLock.current) return
     launchLock.current = true
     setLaunching(true)
@@ -1030,6 +1060,7 @@ export default function App() {
         if (sequence !== sourceSequence.current) return
       }
       const url = playbackUrl(stream)
+      if (target.party && (stream.externalUrl && !stream.url || (isAndroid() && state.settings.player === 'external'))) throw Error(t('Watch Party nécessite le lecteur intégré.'))
       if (stream.externalUrl && !stream.url) {
         await openLink(url)
         return
@@ -1054,7 +1085,12 @@ export default function App() {
       if (sequence !== sourceSequence.current) return
       const { subs, segments, afterOpen } = extras.snapshot(stream.subtitles ?? [])
       const fingerprint = remembered.sourcePreferences?.find(p => p.contentId === target.meta.type + ':' + target.meta.id && p.videoId === target.id)?.fingerprint
-      const position = retry?.position ?? (
+      if (target.party) {
+        const status = await partyRequest(token,'status',{code:target.party.code})
+        if (sequence !== sourceSequence.current) return
+        target.party = {...status, advertise:target.party.advertise}
+      }
+      const position = target.party && (!retry || !target.party.host) ? target.party.position : retry?.position ?? (
         sourceResume.current?.videoId === target.id
           ? sourceResume.current.position
           : state.settings.rememberPosition
@@ -1066,7 +1102,7 @@ export default function App() {
       const recovery = native && !external && pool
         ? retry ?? sourceRecovery(stream, position, () => rank(pool.items), pool.completed.then(rank))
         : undefined
-      const p: Playback = { meta: target.meta, videoId: target.id, stream, url, subs, fingerprint,
+      const p: Playback = { meta: target.meta, videoId: target.id, stream, url, subs, fingerprint, party:target.party,
         sessionId: recovery ? mediaSession : undefined, recovery,
         startedAt: Date.now(), profileId: state.activeProfileId, accountId: token ? email : 'local' }
       setState(s => ({ ...s, settings: { ...s.settings, sourcePreferences: remembered.sourcePreferences } }))
@@ -1075,13 +1111,14 @@ export default function App() {
       if (native) {
         const queue = episodeQueue(target.meta, target.id, Date.now(), hideSpoilers, state.progress)
         const current = () => currentPlayback.current === p && previousPlaybackScope.current === playbackScope
-        warmNext.current = autoNextEpisode && queue.nextVideoId && !external ? event => {
+        warmNext.current = autoNextEpisode && queue.nextVideoId && !external && !target.party ? event => {
           if (!current() || event.updatedAt < p.startedAt || event.context?.videoId !== p.videoId ||
               event.context.profileId !== p.profileId || (event.context.accountId ?? 'local') !== p.accountId ||
               !nearEnd(event.position, event.duration) || !navigator.onLine ||
               (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
           warmNext.current = null
           // The queue already contains episode metadata. Never open a stream or download video here.
+          preloader.prepare(target.meta.type, queue.nextVideoId)
           warmed.current = { key: extrasKey(queue.nextVideoId), at: Date.now(), extras: prepare(queue.nextVideoId) }
         } : null
         await invoke('play_media', {
@@ -1092,10 +1129,11 @@ export default function App() {
           playerExtra: JSON.stringify({
             theme: resolveTheme(plugins, state.settings.oledAccent),
             mediaSession,
+            party: target.party && {code:target.party.code,host:target.party.host},
             shuffleEpisode: target.meta.shuffleEpisode,
             ...queue,
             ...options,
-            autoNextEpisode: !target.meta.shuffleEpisode && autoNextEpisode,
+            autoNextEpisode: !target.party && !target.meta.shuffleEpisode && autoNextEpisode,
             trackPreferences: state.settings.trackPreferences?.find(
               (p) => p.contentId === target.meta.id,
             ),
@@ -1481,6 +1519,17 @@ export default function App() {
   const detailsId = useMemo(() => selected && watchVideoId(selected, state.progress), [selected, state.progress])
   const detailsProgress = selected && detailsId ? findProgress(state.progress, selected.type, detailsId) : undefined
   const currentEpisode = selected?.videos?.find(v => v.id === detailsId)
+  const community = useTitleVotes(selected, token, playbackScope, notify)
+  const preload = selected && detailsId && !detailLoading && !refreshingDetail && online &&
+    !profileGate && !profileLocked && !playback && !sourceTarget && !addonsLoading &&
+    shouldPrepare(selected, state.library, state.progress) ? selected.type : null
+  useEffect(() => {
+    if (!preload || !detailsId) return
+    const connection = (navigator as Navigator & {connection?: {saveData?:boolean}}).connection
+    if (connection?.saveData) return
+    const timer = setTimeout(() => preloader.prepare(preload, detailsId), 180)
+    return () => { clearTimeout(timer); preloader.clear() }
+  }, [preload, detailsId, preloader])
   const poster = (m: Meta) => (
     <button
       key={m.type + ':' + m.id}
@@ -2107,12 +2156,12 @@ export default function App() {
           <main className="detail">
             <div className="detail-art">
               <MediaImage key={screenKey} src={selected.background ?? selected.poster} fallback={selected.poster} eager retain />
-              <div className="detail-toolbar">
+              {!isDesktop() && <div className="detail-toolbar">
                 <button className="icon glass back-button" aria-label={t('Retour')} title={t('Retour')} onClick={goBack}>
                   <ArrowLeft />
                 </button>
                 <button className="icon glass detail-download" aria-label={t('Télécharger')} onClick={() => chooseSources(selected, undefined, undefined, true)}><Download /></button>
-              </div>
+              </div>}
             </div>
             <section className="detail-copy">
               <MediaImage className="detail-poster" src={selected.poster ?? selected.background} eager poster />
@@ -2143,6 +2192,7 @@ export default function App() {
                 </div>
               )}
 
+                {community.badge}
                 {selected.imdbRating && <span className="imdb-rating">IMDb · ★ {selected.imdbRating}/10</span>}
               </div>
               {detailLoading ? (
@@ -2209,7 +2259,8 @@ export default function App() {
                   }
                 />
                 <RateButton value={state.settings.ratings?.find(r=>r.id===ratingKey(selected))?.score}
-                  onRate={n=>setState(s=>rate(s,selected,n))}/>
+                  community={!!token} onRate={n=>{setState(s=>rate(s,selected,n));void community.vote(n)}}/>
+                <Reviews key={playbackScope+collectionKey(selected)} meta={selected} token={token} login={()=>setAuthOpen(true)}/>
               </div>
             </section>
               {!detailLoading &&
@@ -2239,6 +2290,15 @@ export default function App() {
                 setDetailActions(false)
                 void chooseSources(selected, undefined, undefined, true)
               }}><span><Layers3 /></span>{t('Choisir une source')}<ChevronRight /></button>
+              {detailsId && <button className="detail-action" onClick={() => {
+                setDetailActions(false)
+                setInvitation({seed:{meta:selected, videoId:detailsId,
+                  position:resumePosition(state.progress, selected.type, detailsId)}})
+              }}><span><UsersRound /></span>Watch Party<ChevronRight /></button>}
+              <button className="detail-action" disabled={refreshingDetail} onClick={() => {
+                setDetailActions(false)
+                void details(selected, true)
+              }}><span><RefreshCw /></span>{t('Actualiser les informations')}<ChevronRight /></button>
               {saved(selected) && <button className="detail-action" onClick={() => {
                 setDetailActions(false)
                 setQuickAdd({ meta: selected, open: true })
@@ -2861,6 +2921,8 @@ export default function App() {
                     {t('Revoir le guide de bienvenue')}
                     <ChevronRight />
                   </button>
+                  <DetailStorage />
+                  {isTauri() && <UpdateChannel onChange={releases.refresh} />}
                   <div className="about">
                     <Brand />
                     {isTauri() && (
@@ -3019,7 +3081,7 @@ export default function App() {
         )}
       </div>
       {ready && !onboarding && !profileGate && !profileLocked && (
-        <Navigation page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
+        <Navigation back={selected && isDesktop() ? goBack : undefined} party={() => setInvitation({})} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
       {ready && expired && !reminderHidden && !onboarding && !profileGate && !profileLocked && !authOpen && !selected &&
         !['account', 'history', 'library'].includes(tab) && <div className="reconnect-float">{reconnectNotice}</div>}
@@ -3133,8 +3195,9 @@ export default function App() {
       )}
       {sourceTarget && (
         <Dialog
-          title={t('Choisir une source')}
+          title={sourceTarget.party ? 'Watch Party · '+t('Choisir une source') : t('Choisir une source')}
           onClose={() => {
+            if (sourceTarget.party) void partyRequest(token,'leave',{code:sourceTarget.party.code}).catch(() => {})
             ++sourceSequence.current
             sourceResume.current = null
             setSourceTarget(null)
@@ -3170,7 +3233,12 @@ export default function App() {
                   key={sourceTarget.id}
                   items={sourceList}
                   resume={resumeAt > 0}
-                  onCancel={() => { ++sourceSequence.current; sourceResume.current = null; setSourceTarget(null) }}
+                  onCancel={() => {
+                    if (sourceTarget.party) void partyRequest(token,'leave',{code:sourceTarget.party.code}).catch(() => {})
+                    ++sourceSequence.current
+                    sourceResume.current = null
+                    setSourceTarget(null)
+                  }}
                   groups={sourceGroups}
                   loading={sourceLoading}
                   filters={state.settings.sourceFilters}
@@ -3181,7 +3249,7 @@ export default function App() {
                   onPlay={play}
                   onDownload={downloadSource}
                   onCast={
-                    isTauri()
+                    !sourceTarget.party && isTauri()
                       ? (stream) => {
                           ++sourceSequence.current
                           setSourceLoading(false)
@@ -3297,6 +3365,14 @@ export default function App() {
       )}
       {profilePins.dialog}
       <CrashConsent ready={ready && !onboarding && !profileGate} token={token} onPending={setCrashPending} />
+      {invitation && ready && !onboarding && !profileGate && !profileLocked && !authOpen && !playback &&
+        <WatchParty key={playbackScope+(invitation.code ?? '')} invite={invitation} token={token}
+          presence={discord.config.mode !== 'off'} close={() => setInvitation(null)}
+          login={() => setAuthOpen(true)}
+          start={(party, original) => {
+            setInvitation(null)
+            void chooseSources(original ?? {id:party.id,type:party.type,name:party.name},party.videoId,undefined,true,party)
+          }}/>}
       <UpdatePanel ready={ready && !onboarding && !profileGate && !crashPending} />
       {importOpen && (
         <Dialog title={t('Importer une bibliothèque')} onClose={() => setImportOpen(false)}>

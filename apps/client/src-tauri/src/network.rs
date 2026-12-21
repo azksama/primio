@@ -216,6 +216,9 @@ pub async fn api_request(
         "/auth/resend-code",
         "/account",
         "/app-release",
+        "/app-release?channel=preview",
+        "/account/party",
+        "/account/reviews",
     ]
     .contains(&path)
         && !marketplace_query

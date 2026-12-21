@@ -6,12 +6,25 @@ import { playbackTitle } from './episodes'
 import type { Meta } from './types'
 
 type Privacy = 'off' | 'app' | 'title'
-type Config = { mode: Privacy; clientId: string; relay: boolean }
-const defaults: Config = { mode: 'off', clientId: '', relay: false }
+type Config = { mode: Privacy; relay: boolean }
+const defaults: Config = { mode: 'off', relay: false }
 const storage = 'discordConfig'
-const valid = (id: string) => /^[1-9]\d{16,19}$/.test(id) && BigInt(id) <= 18446744073709551615n
 async function configs(): Promise<Record<string,Config>> {
   return JSON.parse(await readSecure(storage) || '{}')
+}
+
+// Older profiles also stored a custom clientId. Only carry consent and relay forward.
+function preferences(value?: Config): Config {
+  const mode = value?.mode
+  return { mode: mode === 'app' || mode === 'title' ? mode : 'off', relay: value?.relay === true }
+}
+
+// Keep native calls ordered when the active profile changes during playback.
+let pending = Promise.resolve()
+function presence(enabled: boolean, title: string | null) {
+  const command = pending.then(() => invoke<void>('discord_presence', { enabled, title }))
+  pending = command.catch(() => {})
+  return command
 }
 
 export function useDiscord(scope: string, token: string, active: boolean, playback: {meta: Meta; videoId: string} | null) {
@@ -23,13 +36,13 @@ export function useDiscord(scope: string, token: string, active: boolean, playba
   useEffect(() => {
     let current = true
     void configs().then(all => {
-      if (current) set({ scope, config: all[scope] ?? defaults })
+      if (current) set({ scope, config: preferences(all[scope]) })
     }).catch(() => { if (current) setFailed(true) })
     return () => { current = false }
   }, [scope])
   const enabled = active && config.mode !== 'off'
   const relay = enabled && isAndroid() && token ? config.mode : undefined
-  const listen = enabled && desktop && config.relay && !!token && !playback && valid(config.clientId)
+  const listen = enabled && desktop && config.relay && !!token && !playback
   useEffect(() => {
     setRemote(undefined)
     if (!listen) return
@@ -47,18 +60,18 @@ export function useDiscord(scope: string, token: string, active: boolean, playba
   }, [listen, scope, token])
   const title = playback ? playbackTitle(playback.meta, playback.videoId)
     : listen && remote?.scope === scope ? remote.title : undefined
-  const id = enabled && desktop && title !== undefined && valid(config.clientId) ? config.clientId : ''
-  const shared = config.mode === 'title' ? title : undefined
+  const sharing = enabled && desktop && title !== undefined
+  const shared = config.mode === 'title' && title ? title : null
   useEffect(() => {
-    if (!id) return
+    if (!sharing) return
     let current = true
-    void invoke<boolean>('discord_presence', { clientId: id, title: shared || null })
-      .then(ok => { if (current) setFailed(!ok) }).catch(() => { if (current) setFailed(true) })
+    void presence(true, shared).then(() => { if (current) setFailed(false) })
+      .catch(() => { if (current) setFailed(true) })
     return () => {
       current = false
-      void invoke('discord_presence', { clientId: null, title: null }).catch(() => {})
+      void presence(false, null)
     }
-  }, [id, shared, scope])
+  }, [sharing, shared, scope])
   const save = async (value: Config) => {
     const all = await configs()
     await writeSecure(storage, JSON.stringify({ ...all, [scope]:value }))
@@ -73,19 +86,16 @@ export function DiscordSettings({ service }: {service: ReturnType<typeof useDisc
   const [draft, setDraft] = useState(config)
   const [result, setResult] = useState('')
   useEffect(() => { setDraft(config) }, [config])
-  const invalid = draft.mode !== 'off' && (desktop ? !valid(draft.clientId) : !account)
+  const invalid = draft.mode !== 'off' && !desktop && !account
   return <section className="metadata-settings integration-card connected-service">
     <h2>Discord Rich Presence</h2>
-    <p className="muted">{t('Le relais Android nécessite Primio et Discord ouverts sur Windows avec le même profil Primio.')}</p>
+    {desktop && <p className="muted">{t('Une fois le partage activé, Primio se connecte automatiquement à Discord sur ce PC pendant la lecture.')}</p>}
+    {(!desktop || draft.relay) && <p className="muted">{t('Le relais Android nécessite Primio et Discord ouverts sur Windows avec le même profil Primio.')}</p>}
     <form onSubmit={async e => {
       e.preventDefault()
       if (invalid) return
       try { await save(draft); setResult(t('Enregistré')) } catch { setResult(t('Impossible d’enregistrer')) }
     }} onChange={() => setResult('')}>
-      {desktop && <label>Discord Application ID
-        <input inputMode="numeric" autoComplete="off" maxLength={20} value={draft.clientId}
-          placeholder={t('Identifiant public de l’application')} onChange={e => setDraft({...draft, clientId:e.target.value.trim()})} />
-      </label>}
       <label>{t('Activité partagée')}
         <select value={draft.mode} onChange={e => setDraft({...draft,mode:e.target.value as Privacy})}>
           <option value="off">{t('Désactivé')}</option>
@@ -96,7 +106,6 @@ export function DiscordSettings({ service }: {service: ReturnType<typeof useDisc
       {desktop && <label className="relay-option"><input type="checkbox" checked={draft.relay} disabled={!account}
         onChange={e => setDraft({...draft,relay:e.target.checked})}/>{t('Relayer mes lectures Android')}</label>}
       {!account && <small>{t('Connectez-vous pour utiliser le relais Android.')}</small>}
-      {invalid && desktop && <small>{t('Identifiant Discord invalide')}</small>}
       <div className="metadata-actions"><button className="primary" disabled={!service.ready || invalid}>{t('Enregistrer')}</button>
       {result && <span role="status">{result}</span>}</div>
     </form>

@@ -5,11 +5,17 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::windows::named_pipe::{ClientOptions, NamedPipeClient},
     sync::{oneshot, Mutex},
-    time::timeout,
+    time::{sleep, timeout},
 };
 use uuid::Uuid;
 
-static ACTIVE: Mutex<Option<oneshot::Sender<()>>> = Mutex::const_new(None);
+// Public Discord application ID. All profiles use the Primio application.
+const APPLICATION_ID: &str = "1584535422359568416";
+struct Presence {
+    stop: oneshot::Sender<()>,
+    task: tauri::async_runtime::JoinHandle<()>,
+}
+static ACTIVE: Mutex<Option<Presence>> = Mutex::const_new(None);
 type Result<T> = std::result::Result<T, ()>;
 
 fn activity(title: Option<String>) -> Value {
@@ -53,59 +59,172 @@ async fn next(pipe: &mut NamedPipeClient) -> Result<Value> {
         }
     }
 }
-async fn connect(id: &str, title: Option<String>) -> Result<NamedPipeClient> {
-    let mut pipe = (0..10)
-        .find_map(|i| {
-            ClientOptions::new()
-                .open(format!(r"\\.\pipe\discord-ipc-{i}"))
-                .ok()
-        })
-        .ok_or(())?;
-    packet(&mut pipe, 0, &json!({"v":1,"client_id":id})).await?;
-    if next(&mut pipe).await?["evt"] != "READY" {
+fn open_discord() -> Option<NamedPipeClient> {
+    (0..10).find_map(|i| {
+        ClientOptions::new()
+            .open(format!(r"\\.\pipe\discord-ipc-{i}"))
+            .ok()
+    })
+}
+
+async fn publish(pipe: &mut NamedPipeClient, activity: &Value) -> Result<()> {
+    packet(pipe, 0, &json!({"v":1,"client_id":APPLICATION_ID})).await?;
+    if next(pipe).await?["evt"] != "READY" {
         return Err(());
     }
-    let request = payload(activity(title));
-    packet(&mut pipe, 1, &request).await?;
-    while next(&mut pipe).await?["nonce"] != request["nonce"] {}
-    Ok(pipe)
+    set_activity(pipe, activity.clone()).await
+}
+
+async fn set_activity(pipe: &mut NamedPipeClient, activity: Value) -> Result<()> {
+    let request = payload(activity);
+    packet(pipe, 1, &request).await?;
+    while next(pipe).await?["nonce"] != request["nonce"] {}
+    Ok(())
+}
+
+// Keep a single connection for the current playback. Discord can start late
+// or restart. Stopping must interrupt both the handshake and the retry delay.
+async fn maintain(
+    open: impl Fn() -> Option<NamedPipeClient>,
+    activity: Value,
+    mut stop: oneshot::Receiver<()>,
+    retry: Duration,
+) {
+    loop {
+        if let Some(mut pipe) = open() {
+            let started = tokio::select! {
+                biased;
+                _ = &mut stop => return,
+                result = timeout(Duration::from_secs(5), publish(&mut pipe, &activity)) => result,
+            };
+            if let Ok(Ok(())) = started {
+                loop {
+                    tokio::select! {
+                        biased;
+                        _ = &mut stop => {
+                            let _ = timeout(Duration::from_secs(1), set_activity(&mut pipe, Value::Null)).await;
+                            return;
+                        }
+                        event = next(&mut pipe) => if event.is_err() { break }
+                    }
+                }
+            }
+        }
+        tokio::select! {
+            biased;
+            _ = &mut stop => return,
+            _ = sleep(retry) => {}
+        }
+    }
 }
 
 #[tauri::command]
-pub async fn discord_presence(client_id: Option<String>, title: Option<String>) -> bool {
+pub async fn discord_presence(enabled: bool, title: Option<String>) {
     let mut current = ACTIVE.lock().await;
-    if let Some(done) = current.take() {
-        let _ = done.send(());
+    if let Some(previous) = current.take() {
+        let _ = previous.stop.send(());
+        // Clear the previous activity before another profile can publish.
+        let _ = previous.task.await;
     }
-    let Some(id) = client_id else { return true };
-    if !(17..=20).contains(&id.len())
-        || !id.bytes().all(|c| c.is_ascii_digit())
-        || id.parse::<u64>().is_err()
-    {
-        return false;
+    if enabled {
+        let (stop, cancel) = oneshot::channel();
+        let task = tauri::async_runtime::spawn(maintain(
+            open_discord,
+            activity(title),
+            cancel,
+            Duration::from_secs(10),
+        ));
+        *current = Some(Presence { stop, task });
     }
-    let Ok(Ok(mut pipe)) = timeout(Duration::from_secs(5), connect(&id, title)).await else {
-        return false;
-    };
-    let (end, mut cancel) = oneshot::channel::<()>();
-    *current = Some(end);
-    tauri::async_runtime::spawn(async move {
-        loop {
-            tokio::select! {
-                _=&mut cancel=>{
-                    let _=timeout(Duration::from_secs(1),packet(&mut pipe,1,&payload(Value::Null))).await;
-                    break
-                }
-                event=next(&mut pipe)=>if event.is_err(){break}
-            }
-        }
-    });
-    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
+
+    async fn receive(server: &mut NamedPipeServer, code: u32) -> Value {
+        assert_eq!(server.read_u32_le().await.unwrap(), code);
+        let mut bytes = vec![0; server.read_u32_le().await.unwrap() as usize];
+        server.read_exact(&mut bytes).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    async fn reply(server: &mut NamedPipeServer, code: u32, data: Value) {
+        let bytes = serde_json::to_vec(&data).unwrap();
+        server.write_u32_le(code).await.unwrap();
+        server.write_u32_le(bytes.len() as u32).await.unwrap();
+        server.write_all(&bytes).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn late_start_restart_and_clear_use_only_the_primio_application() {
+        // Use an isolated pipe, never the Discord session on this computer.
+        let name = format!(r"\\.\pipe\primio-test-{}", Uuid::new_v4());
+        let mut server = ServerOptions::new().create(&name).unwrap();
+        let attempts = AtomicUsize::new(0);
+        let open = || {
+            if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                return None;
+            }
+            ClientOptions::new().open(&name).ok()
+        };
+        let (stop, cancel) = oneshot::channel();
+        let peer = async {
+            for pass in 0..2 {
+                server.connect().await.unwrap();
+                assert_eq!(
+                    receive(&mut server, 0).await,
+                    json!({"v":1, "client_id":"1584535422359568416"})
+                );
+                reply(&mut server, 1, json!({"evt":"READY"})).await;
+                let request = receive(&mut server, 1).await;
+                assert_eq!(request["cmd"], "SET_ACTIVITY");
+                assert_eq!(request["args"]["activity"], activity(None));
+                reply(&mut server, 1, json!({"nonce":request["nonce"]})).await;
+                reply(&mut server, 3, json!({"ping":pass})).await;
+                assert_eq!(receive(&mut server, 4).await["ping"], pass);
+                if pass == 0 {
+                    server = ServerOptions::new().create(&name).unwrap();
+                }
+            }
+            stop.send(()).unwrap();
+            let clear = receive(&mut server, 1).await;
+            assert_eq!(clear["cmd"], "SET_ACTIVITY");
+            assert_eq!(clear["args"]["activity"], Value::Null);
+            reply(&mut server, 1, json!({"nonce":clear["nonce"]})).await;
+        };
+        timeout(Duration::from_secs(5), async {
+            tokio::join!(
+                maintain(open, activity(None), cancel, Duration::from_millis(10)),
+                peer
+            );
+        })
+        .await
+        .unwrap();
+        assert!(attempts.load(Ordering::SeqCst) >= 3);
+    }
+
+    #[tokio::test]
+    async fn stopping_while_offline_cancels_the_retry() {
+        let (stop, cancel) = oneshot::channel();
+        let attempts = AtomicUsize::new(0);
+        let open = || {
+            attempts.fetch_add(1, Ordering::SeqCst);
+            None
+        };
+        timeout(Duration::from_secs(1), async {
+            tokio::join!(
+                maintain(open, activity(None), cancel, Duration::from_secs(10)),
+                async { stop.send(()).unwrap() }
+            );
+        })
+        .await
+        .unwrap();
+        assert!(attempts.load(Ordering::SeqCst) <= 1);
+    }
+
     #[test]
     fn private_activity_has_no_content_or_stream() {
         assert_eq!(activity(None), json!({"type":3,"details":"Primio"}));

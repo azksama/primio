@@ -95,17 +95,68 @@ try {
     const discord=page.locator('.connected-service').filter({hasText:'Discord Rich Presence'})
     await expect(discord.locator('select')).toHaveValue('off')
     await discord.locator('select').selectOption('app')
-    await expect(discord.locator('.primary')).toBeDisabled()
-    if (!mobile) {
-      await discord.locator('input[inputmode=numeric]').fill('123456789012345678')
+    await expect(discord.locator('input[inputmode=numeric]')).toHaveCount(0)
+    if (mobile) {
+      await expect(discord.locator('.primary')).toBeDisabled()
+    } else {
+      await expect(discord.locator('.primary')).toBeEnabled()
       await discord.locator('.primary').click()
       await expect(discord.getByRole('status')).toHaveText('Saved')
-      expect(await page.evaluate(()=>window.saved.discordConfig)).toContain('"mode":"app"')
+      const saved = await page.evaluate(() => JSON.parse(window.saved.discordConfig))
+      expect(saved[JSON.stringify(['local','main'])]).toEqual({mode:'app',relay:false})
     }
     await discord.scrollIntoViewIfNeeded()
     await snap('connected')
     expect(errors).toEqual([])
     console.log('PASS',width,'palette, grouped anime, countdown, status, collection creation, menu, AI opt-in and Discord privacy (mock services)')
     await page.close()
+  }
+
+  for (const mode of ['off', 'app', 'title']) {
+    const page = await browser.newPage({ viewport: {width: 1440, height: 900} })
+    page.setDefaultTimeout(7500)
+    await prepareDiscoveryFixtures(page)
+    await page.addInitScript(mode => {
+      const bridge = window.__TAURI_INTERNALS__
+      const invoke = bridge.invoke
+      const scope = JSON.stringify(['local', 'main'])
+      window.presenceCalls = []
+      bridge.invoke = async (command, args = {}) => {
+        if (command === 'secure_read' && args.key === 'discordConfig') {
+          return JSON.stringify({[scope]: {mode, clientId:'123456789012345678', relay:false}})
+        }
+        if (command === 'discord_presence') {
+          window.presenceCalls.push(args)
+          return
+        }
+        if (command === 'play_media') {
+          window.played = args.title
+          return {}
+        }
+        return invoke(command, args)
+      }
+    }, mode)
+    await page.goto(origin)
+    await goTo(page, 'My list')
+    await page.locator('main:visible').getByRole('button', {name:'QA Movie 0', exact:true}).first().click()
+    await page.locator('.detail-play:visible').first().click()
+    await page.locator('.source-play').first().click()
+    await page.locator('.source-confirm .primary').click()
+    await expect.poll(() => page.evaluate(() => window.played)).toContain('QA Movie 0')
+    const expected = mode === 'off' ? [] : [{enabled:true, title:mode === 'title' ? 'QA Movie 0' : null}]
+    const calls = () => page.evaluate(() => window.presenceCalls)
+    await expect.poll(calls).toEqual(expected)
+    await goTo(page,'Settings')
+    await page.getByRole('button',{name:/Connected services/}).first().click()
+    const discord = page.locator('.connected-service').filter({hasText:'Discord Rich Presence'})
+    await expect(discord.locator('select')).toHaveValue(mode)
+    expect(await calls()).toEqual(expected)
+    if (mode !== 'off') {
+      await discord.locator('select').selectOption('off')
+      await discord.locator('.primary').click()
+      await expect.poll(calls).toEqual([...expected, {enabled:false, title:null}])
+    }
+    await page.close()
+    console.log('PASS Discord retained preference, playback and privacy:', mode)
   }
 } finally { await browser.close() }

@@ -140,7 +140,8 @@ import {
   type NativeProgress,
 } from './progress'
 import { CatalogFeed, ProgressiveList, useDebounced } from './progressive'
-import { catalog, inspectAddon, cachedMetadata, metadata, streams, subtitles, playbackUrl, type StreamResults } from './addons'
+import { detailSlot } from './detail-cache'
+import { catalog, inspectAddon, cachedMetadata, clearMetadataCache, usableDetail, metadata, streams, subtitles, playbackUrl, type StreamResults } from './addons'
 import { api, openLink, readSecure, writeSecure, isAndroid, scrollToTop } from './platform'
 import type { Addon, Meta, Stream, UserState, Subtitle } from './types'
 
@@ -331,6 +332,7 @@ export default function App() {
   useLayoutEffect(() => {
     if (previousPlaybackScope.current === playbackScope) return
     previousPlaybackScope.current = playbackScope
+    clearMetadataCache()
     warmNext.current = null
     warmed.current = null
     ++sourceSequence.current
@@ -723,32 +725,45 @@ export default function App() {
   async function details(meta: Meta, refresh = false) {
     savePageScroll()
     const seq = ++detailSequence.current
-    const cached = !refresh && cachedMetadata(catalogAddons, meta)
-    setSelected(cached || meta)
-    setDetailLoading(!cached)
-    const group = (detail: Meta) => {
-      const active = () => seq === detailSequence.current
-      void expandSeasons(catalogAddons, meta, detail, [...catalogue, ...state.library], active)
-        .then(async m => {
-          if(!active())return
-          if(m){setSelected(m);return}
-          const mapped=await resolveNumbering(detail,token?email:'local',active)
-          if(mapped!==detail&&active())setSelected(mapped)
-        }).catch(() => { /* Keep the standalone page. */ })
+    const active = () => seq === detailSequence.current
+    const preview = !refresh && cachedMetadata(catalogAddons, meta)
+    setSelected(preview || meta)
+    setDetailLoading(!preview)
+    const scope = JSON.stringify([playbackScope, language])
+    const slot = await detailSlot(catalogAddons, meta, scope).catch(() => undefined)
+    const cached = await slot?.read().catch(() => undefined)
+    if (!active()) return
+    if (cached) {
+      setSelected(cached.detail)
+      setDetailLoading(false)
+      if (!refresh && cached.fresh) return
     }
-    if (cached) { group(cached); return }
     try {
-      const m = await metadata(catalogAddons, meta, {
-        refresh,
+      // Only a visit after expiry or an explicit retry bypasses the short
+      // metadata cache used by the home screen and the release calendar.
+      const detail = await metadata(catalogAddons, meta, {
+        refresh: refresh || !!cached,
         onUpdate: (m) => {
-          if (seq === detailSequence.current) setSelected(m)
+          if (active() && !cached) setSelected(m)
         },
       })
-      if (seq === detailSequence.current) { setSelected(m); group(m) }
+      if (!active()) return
+      if (cached && (detail.metadataStatus === 'unavailable' || !usableDetail(detail))) return
+      setSelected(detail)
+      setDetailLoading(false)
+      let result = detail
+      try {
+        const grouped = await expandSeasons(catalogAddons, meta, detail, [...catalogue, ...state.library], active)
+        if (!active()) return
+        result = grouped ?? await resolveNumbering(detail, token ? email : 'local', active)
+      } catch { /* The ungrouped title is still usable. */ }
+      if (!active()) return
+      if (result !== detail) setSelected(result)
+      if (detail.metadataStatus !== 'unavailable') void slot?.save(result)
     } catch {
-      if (seq === detailSequence.current) setSelected({ ...meta, metadataStatus: 'unavailable' })
+      if (active() && !cached) setSelected({ ...meta, metadataStatus: 'unavailable' })
     } finally {
-      if (seq === detailSequence.current) setDetailLoading(false)
+      if (active()) setDetailLoading(false)
     }
   }
 
@@ -1561,6 +1576,7 @@ export default function App() {
   const page = selected ? 'detail' : pluginPage ? 'plugin' : tab
   const visitedPages = useRef(new Set<string>())
   const pageScroll = useRef(new Map<string, number>())
+  const previousPage = useRef(page)
   const screenKey =
     state.activeProfileId +
     ':' +
@@ -1573,7 +1589,9 @@ export default function App() {
   }
   useLayoutEffect(() => {
     const scroller = document.querySelector<HTMLElement>('.desktop .page-slide')
-    const top = pageScroll.current.get(screenKey) ?? 0
+    const backToHome = page === 'home' && previousPage.current === 'detail'
+    previousPage.current = page
+    const top = backToHome ? 0 : (pageScroll.current.get(screenKey) ?? 0)
     const restore = () => {
       if (scroller) scroller.scrollTop = top
       else window.scrollTo({ top, behavior: 'instant' })
@@ -1592,7 +1610,7 @@ export default function App() {
       cancelAnimationFrame(frame)
       target.removeEventListener('scroll', remember)
     }
-  }, [screenKey])
+  }, [screenKey, page])
   useLayoutEffect(() => {
     const from = posterOrigin.current
     posterOrigin.current = null
@@ -2093,7 +2111,7 @@ export default function App() {
                 <button className="icon glass back-button" aria-label={t('Retour')} title={t('Retour')} onClick={goBack}>
                   <ArrowLeft />
                 </button>
-                <button className="icon glass mobile-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
+                <button className="icon glass detail-download" aria-label={t('Télécharger')} onClick={() => chooseSources(selected, undefined, undefined, true)}><Download /></button>
               </div>
             </div>
             <section className="detail-copy">
@@ -2143,60 +2161,66 @@ export default function App() {
                 )
               )}
 
-              <Remaining item={detailsProgress} />
-              <button className="primary detail-play" onClick={() => chooseSources(selected)}>
-                <Play />{detailsProgress?.position && !isWatched(detailsProgress) ? t('Reprendre') : t('Regarder')}
-                {episodeCode(currentEpisode) && ' · ' + episodeCode(currentEpisode)}
-              </button>
-              <button className="secondary detail-save" aria-label={saved(selected) ? t('Retirer de ma liste') : t('Ajouter à ma liste')}
-                aria-pressed={saved(selected)} onClick={() => bookmark(selected)}>
-                {saved(selected) ? <Check /> : <Plus />}{t(saved(selected) ? 'Dans ma liste' : 'Ma liste')}
-              </button>
-              <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
-              <button className="icon detail-download" aria-label={t('Télécharger')} onClick={() => chooseSources(selected, undefined, undefined, true)}><Download /></button>
+              <div className="detail-actions">
+                <button className="primary detail-play" onClick={() => chooseSources(selected)}>
+                  <Play />
+                  <span>{detailsProgress?.position && !isWatched(detailsProgress) ? t('Reprendre') : t('Regarder')}
+                    {episodeCode(currentEpisode) && ' · ' + episodeCode(currentEpisode)}
+                  </span>
+                </button>
+                <button className="secondary detail-save" aria-label={saved(selected) ? t('Retirer de ma liste') : t('Ajouter à ma liste')}
+                  title={t(saved(selected) ? 'Retirer de ma liste' : 'Ajouter à ma liste')}
+                  aria-pressed={saved(selected)} onClick={() => bookmark(selected)}>
+                  {saved(selected) ? <Check /> : <Plus />}
+                  <span>{t(saved(selected) ? 'Dans ma liste' : 'Ma liste')}</span>
+                  {saved(selected) && <span className="compact-label">{t('Ma liste')}</span>}
+                </button>
+                <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
+                <Remaining item={detailsProgress} />
+              </div>
               <div className="watch-controls">
-              <StatusChoice
-                meta={selected}
-                progress={state.progress}
-                settings={state.settings}
-                metas={releases.metas}
-                onChange={(status) =>
-                  setState((s) => ({
-                    ...s,
-                    settings: {
-                      ...s.settings,
-                      titleStates: [
-                        ...(s.settings.titleStates ?? []).filter(
-                          (x) => x.id !== collectionKey(selected),
-                        ),
-                        {
-                          id: collectionKey(selected),
-                          status,
-                          updatedAt: Date.now(),
-                          progressSignature: progressSignature(
-                            s.progress.filter(
-                              (p) => p.id === selected.id && p.type === selected.type,
-                            ),
+                <StatusChoice
+                  meta={selected}
+                  progress={state.progress}
+                  settings={state.settings}
+                  metas={releases.metas}
+                  onChange={(status) =>
+                    setState((s) => ({
+                      ...s,
+                      settings: {
+                        ...s.settings,
+                        titleStates: [
+                          ...(s.settings.titleStates ?? []).filter(
+                            (x) => x.id !== collectionKey(selected),
                           ),
-                        },
-                      ].slice(-2000),
-                    },
-                  }))
-                }
-              />
-              <RateButton value={state.settings.ratings?.find(r=>r.id===ratingKey(selected))?.score}
-                onRate={n=>setState(s=>rate(s,selected,n))}/>
+                          {
+                            id: collectionKey(selected),
+                            status,
+                            updatedAt: Date.now(),
+                            progressSignature: progressSignature(
+                              s.progress.filter(
+                                (p) => p.id === selected.id && p.type === selected.type,
+                              ),
+                            ),
+                          },
+                        ].slice(-2000),
+                      },
+                    }))
+                  }
+                />
+                <RateButton value={state.settings.ratings?.find(r=>r.id===ratingKey(selected))?.score}
+                  onRate={n=>setState(s=>rate(s,selected,n))}/>
               </div>
             </section>
               {!detailLoading &&
                 selected.metadataStatus &&
-                selected.metadataStatus !== 'loaded' && (
+                !usableDetail(selected) && (
                   <div className="metadata-status" role="status">
                     <p>
                       {t(
-                        selected.metadataStatus === 'unavailable'
-                          ? 'La fiche détaillée est indisponible pour le moment.'
-                          : 'Certaines informations ne sont pas fournies par vos addons.',
+                        selected.type === 'series' || selected.type === 'anime'
+                          ? 'Aucun épisode disponible pour ce contenu.'
+                          : 'La fiche détaillée est indisponible pour le moment.',
                       )}
                     </p>
                     <button className="secondary" onClick={() => void details(selected, true)}>

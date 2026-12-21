@@ -19,8 +19,12 @@ object PrimioStore {
   }.generateKey()
  }
 
+ // Keep cached pages out of the preferences file rewritten by playback and account sync.
+ private fun preferences(context:Context,name:String) =
+  context.getSharedPreferences(if(name.startsWith("detailCache_")) "primio-$name" else "primio-vault",0)
+
  @Synchronized fun read(context:Context,name:String):String? {
-  val encoded=context.getSharedPreferences("primio-vault",0).getString(name,null)?:return null
+  val encoded=preferences(context,name).getString(name,null)?:return null
   val bytes=Base64.decode(encoded,Base64.NO_WRAP)
   val cipher=Cipher.getInstance("AES/GCM/NoPadding")
   cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
@@ -31,6 +35,6 @@ object PrimioStore {
   val cipher=Cipher.getInstance("AES/GCM/NoPadding")
   cipher.init(Cipher.ENCRYPT_MODE,key());cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
   val bytes=cipher.iv+cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-  check(context.getSharedPreferences("primio-vault",0).edit().putString(name,Base64.encodeToString(bytes,Base64.NO_WRAP)).commit())
+  check(preferences(context,name).edit().putString(name,Base64.encodeToString(bytes,Base64.NO_WRAP)).commit())
  }
 }

@@ -4,7 +4,7 @@ import { compareEpisodes } from './episode-order'
 import { metadata } from './addons'
 import { discoveryPool } from './discovery'
 
-// References stay in memory, never in the profile or the metadata cache.
+// Episode references are rebuilt from the individual seasons when opening a cached page.
 const siblings = new WeakMap<Meta, Meta[]>()
 const origins = new WeakMap<object, Map<string, Meta>>()
 export const episodeOrigin = <T extends object>(meta: T, id: string) => origins.get(meta)?.get(id) ?? meta
@@ -15,6 +15,7 @@ export function forShuffle(meta:Meta){
   return copy
 }
 export const isGrouped = (meta: Meta) => origins.has(meta)
+export const detailMembers = (meta: Meta) => (isGrouped(meta) ? siblings.get(meta) : undefined) ?? [meta]
 
 function parts(m: Meta) {
   if (!['anime', 'series'].includes(m.type) || !isAnime(m)) return

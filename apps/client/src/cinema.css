@@ -93,7 +93,7 @@ dialog.profile-menu {width:min(360px,calc(100vw - 32px));margin:0;position:fixed
 .hero-copy p:empty {display:none}
 .hero-actions {display:flex;align-items:center;gap:12px;margin:29px 0 0;width:100%;flex-wrap:wrap}
 .hero-actions .primary,.hero-details {width:auto;min-width:164px;min-height:52px;font-size:1.125rem}
-.hero-details,.detail-save {min-width:126px;background:#ffffff20;border-color:#ffffff3b;color:#f7f9fa}
+.hero-details {min-width:126px;background:#ffffff20;border-color:#ffffff3b;color:#f7f9fa}
 .hero-bookmark {opacity:0}
 .hero-actions:is(:hover,:focus-within) .hero-bookmark {opacity:1;background:#0005}
 .remaining {display:inline-flex;align-items:center;gap:14px;font-size:.95rem;font-weight:500;white-space:nowrap}
@@ -254,9 +254,7 @@ progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
 .shelf .continue-grid {margin-bottom:0}
 .episodes .choice .choice-value,.episodes .choice .choice-value > span {max-width:none;min-width:0;overflow:visible;width:auto;flex:none}
 .episodes .choice {min-width:118px}
-.detail-copy .detail-save {width:auto;max-width:100%}
-@media(min-width:800px){.detail-copy .detail-download {display:none}}
-@media(max-width:799px){.detail-copy .detail-save{max-width:calc(100% - 10px)}.library-header-actions {display:none}}
+@media(max-width:799px){.library-header-actions {display:none}}
 @media(max-height:730px){.onboarding.welcome {justify-content:flex-start}.welcome .welcome-posters {height:160px;margin:6px 0}.welcome .onboarding-body p{margin-block:2px}.welcome .onboarding-top{padding:14px 0}.welcome .onboarding-body {gap:8px}}
 .hero-actions :is(.primary,.secondary),.source-confirm :is(.primary,.secondary) {margin:0;width:auto;flex:none}
 .source-confirm .secondary {min-width:120px}
@@ -267,7 +265,6 @@ progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
 .hero+.shelf {padding-top:2px}
 .shelf .continue-grid {padding-bottom:6px}
 .episode-entry[data-current=true] {border-bottom:none;padding-inline:12px}
-.detail-copy .detail-play {margin-block:0}
 .episodes .choice>.row {width:100%;justify-content:center}
 .episodes .choice .choice-value svg {width:16px;color:var(--caption)}
 .chips .selected {box-shadow:none}
@@ -280,8 +277,6 @@ progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
 @media(max-width:799px){
   .source-confirm .primary {width:100%}
   .hero {min-height:clamp(442px,60svh,510px);margin-bottom:6px}
-  .detail-copy .detail-play {min-width:0;font-size:1.04rem}
-  .detail-copy .detail-line {font-size:.93rem}
   .detail-copy .detail-line .imdb-rating {font-size:.82rem}
   .settings-hub .settings-link {border-radius:8px}
   .welcome .onboarding-body .choice {max-width:100%}
@@ -302,7 +297,7 @@ dialog.detail-options .detail-action {
 .detail-action > svg {width:18px;color:var(--muted)}
 dialog.detail-options .detail-action:is(:hover,:focus-visible) {background:var(--raised);border-color:var(--accent)}
 dialog.detail-options .watched-toggle {margin:16px auto 0;width:100%}
-.detail-copy .status-choice {grid-area:6/2/7/-1;gap:12px;color:var(--caption);font-size:.94rem;margin-block:0}
+.detail-copy .status-choice {gap:12px;color:var(--caption);font-size:.94rem;margin-block:0}
 .detail-copy .status-choice select {font-weight:600;background-color:var(--control);padding:8px 12px}
 .detail-copy .status-choice select:focus-visible {outline:2px solid var(--accent)}
 .quick-add {position:fixed;inset:auto var(--gutter) calc(28px + var(--bottom)) auto;z-index:75;
@@ -325,7 +320,7 @@ dialog.quick-search {width:min(calc(100vw - 32px),590px);padding:12px;max-height
 .quick-search small {display:block;margin-top:3px;color:var(--muted)}
 .next-air {display:flex;align-items:center;gap:8px;color:var(--accent);font-variant-numeric:tabular-nums;font-size:.95rem;margin:6px 0 14px}
 @media(max-width:799px){
-  .detail-copy .status-choice {grid-column:1/-1;gap:8px;margin-top:6px;justify-content:space-between}
+  .detail-copy .status-choice {gap:8px;justify-content:space-between}
   .detail-copy .status-choice select {min-height:44px}
   .quick-add {bottom:calc(88px + var(--bottom));right:16px}
 }
@@ -393,7 +388,7 @@ label.relay-option {display:flex;align-items:center;gap:12px;min-height:44px;ove
 @media(max-width:480px){.chat-results {grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* Profile controls share the surfaces and focus states of the detail view. */
-.watch-controls {grid-area:6/2/7/-1;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.watch-controls {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .personal-score,.shuffle-episode.icon {display:inline-flex;align-items:center;justify-content:center;gap:8px;
   min-height:42px;padding:8px 14px;border:1px solid var(--line);border-radius:var(--radius);
   background:var(--control);font-size:.94rem;color:var(--text);font-weight:600}
@@ -503,9 +498,9 @@ dialog.person-sheet {width:min(780px,94vw)}
 .credit-grid small {font-size:.84rem;color:var(--caption)}
 .credit-grid button:hover strong {color:var(--accent)}
 @media(max-width:799px){
-  .detail-copy .watch-controls {grid-column:1/-1;justify-content:space-between;gap:8px}
-  .watch-controls .status-choice {margin-top:0;font-size:.86rem;min-width:0;flex-wrap:wrap}
+  .detail-copy .watch-controls {justify-content:space-between;align-items:flex-end;flex-wrap:nowrap;gap:8px}
+  .watch-controls .status-choice {justify-content:flex-start;font-size:.86rem;min-width:0;flex-wrap:wrap}
   .watch-controls .status-choice select {padding:7px;max-width:132px}
-  .personal-score {padding:8px 10px;gap:6px;font-size:.88rem}
+  .personal-score {padding:8px 10px;gap:6px;min-height:44px;font-size:.88rem;flex:none}
   .home-save button {font-size:.9rem;padding-inline:12px}
 }

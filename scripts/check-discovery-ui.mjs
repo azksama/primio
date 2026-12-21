@@ -124,7 +124,7 @@ try {
 
   await firstResult.click()
   await page.evaluate(()=>window.__holdFirstStreams=true)
-  await page.getByRole('button',{name:'Continue watching',exact:true}).click()
+  await page.getByRole('button',{name:'Resume',exact:true}).click()
   const sources=page.locator('.sources')
   await sources.locator('.source-adjust').click()
   await expect(sources.locator('.compact-source')).toHaveCount(3)

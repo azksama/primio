@@ -1,0 +1,86 @@
+import { parseAddonMeta } from './addon-responses'
+import { metadataKey, usableDetail } from './addons'
+import { detailMembers, mergeSeasons } from './anime-seasons'
+import { readSecure, writeSecure } from './platform'
+import type { Addon, Meta } from './types'
+
+export const DETAIL_TTL = 3 * 24 * 60 * 60 * 1000
+const encoder = new TextEncoder()
+const pending = new Map<string, Promise<void>>()
+type Page = { key: string; at: number; members: Meta[] }
+
+// Native storage is encrypted and limited to 2 MB per value. Split by key to
+// avoid rewriting the entire cache whenever one title is opened.
+async function pages(file: string): Promise<Page[]> {
+  const raw = await readSecure(file)
+  if (!raw) return []
+  try {
+    const data: unknown = JSON.parse(raw)
+    if (Array.isArray(data))
+      return data.filter(
+        (p) =>
+          typeof p?.key === 'string' &&
+          Number.isFinite(p.at) &&
+          p.at <= Date.now() &&
+          Array.isArray(p.members) &&
+          p.members.length > 0 &&
+          p.members.length <= 16,
+      )
+  } catch {
+    /* An unreadable snapshot is a cache miss. */
+  }
+  return []
+}
+
+export async function detailSlot(addons: Addon[], seed: Meta, scope: string) {
+  const input = JSON.stringify([1, scope, metadataKey(addons, seed)])
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(input))
+  const key = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+  const file = 'detailCache_' + key[0]
+  return {
+    async read() {
+      await pending.get(file)
+      const page = (await pages(file)).find((p) => p.key === key)
+      if (!page) return
+      const members = page.members.flatMap((m) => {
+        const parsed = parseAddonMeta(m)
+        return parsed && usableDetail(parsed) ? [parsed] : []
+      })
+      if (members.length !== page.members.length) return
+      // Reconstruct each episode's original title and ID for playback.
+      const detail = members.length === 1 ? members[0] : mergeSeasons(members)
+      if (detail) return { detail, fresh: Date.now() - page.at < DETAIL_TTL }
+    },
+    async save(detail: Meta) {
+      if (detail.metadataStatus === 'unavailable' || !usableDetail(detail)) return
+      const originals = detailMembers(detail)
+      const members = originals.flatMap((m) => {
+        const parsed = parseAddonMeta(m)
+        return parsed && usableDetail(parsed) ? [parsed] : []
+      })
+      if (members.length !== originals.length) return
+      const snapshot: Page = { key, at: Date.now(), members }
+      // Serialize read-modify-write per file, including simultaneous selections.
+      const job = (pending.get(file) ?? Promise.resolve())
+        .then(async () => {
+          const retained = (await pages(file)).filter(
+            (p) => p.key !== key && Date.now() - p.at < DETAIL_TTL,
+          )
+          const list = [snapshot, ...retained.slice(0, 11)]
+          let data = JSON.stringify(list)
+          while (encoder.encode(data).byteLength > 1_900_000) {
+            if (list.length === 1) return
+            list.pop()
+            data = JSON.stringify(list)
+          }
+          await writeSecure(file, data)
+        })
+        .catch(() => {
+          /* Storage failures must not interrupt playback. */
+        })
+      pending.set(file, job)
+      await job
+      if (pending.get(file) === job) pending.delete(file)
+    },
+  }
+}

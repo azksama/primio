@@ -175,16 +175,25 @@ export function mergeMetadata(primary: Meta, secondary: Meta): Meta {
   }
   return result
 }
+// Presentation and provider completeness are different. Missing optional fields
+// can justify consulting the next provider without blocking a usable page.
+export function usableDetail(meta: Meta) {
+  return meta.type === 'series' || meta.type === 'anime'
+    ? !!meta.videos?.length
+    : !!(meta.description?.trim() || (meta.runtime && meta.imdbRating) || meta.cast?.length)
+}
 const sufficientMetadata = (m: Meta) =>
-  !!m.description && !!m.genres?.length && (m.type === 'movie' || !!m.videos?.length)
+  !!m.description?.trim() && !!m.genres?.length && (m.type === 'movie' || !!m.videos?.length)
 export function clearMetadataCache() {
   metadataCache.clear()
 }
-function metadataKey(addons: Addon[], meta: Meta) {
+export function metadataKey(addons: Addon[], meta: Meta) {
   return JSON.stringify([
     meta.type,
     meta.id,
-    addons.filter((a) => a.enabled).map((a) => [a.url, a.manifest.version, a.manifest.resources]),
+    addons.filter((a) => a.enabled).map(({ url, manifest: m }) =>
+      [url, m.id, m.version, m.types, m.idPrefixes, m.resources],
+    ),
   ])
 }
 

@@ -220,15 +220,17 @@ async fn native_auth(app: tauri::AppHandle, register: bool) -> Result<Value, Str
         }
     }
 }
-#[tauri::command]
-async fn secure_read(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
-    if ![
+fn writable_storage_key(key: &str) -> bool {
+    // Limit local detail pages to sixteen cache files regardless of addon input.
+    matches!(
+        key.strip_prefix("detailCache_").map(str::as_bytes),
+        Some([b'0'..=b'9' | b'a'..=b'f'])
+    ) || [
         "state",
         "session",
         "plugins",
         "accountSync",
         "profilePinAttempts",
-        "playerProgress",
         "notifications",
         "onboarding",
         "startupProfile",
@@ -236,8 +238,28 @@ async fn secure_read(app: tauri::AppHandle, key: String) -> Result<Option<String
         "metadataCredentials",
         "discordConfig",
     ]
-    .contains(&key.as_str())
-    {
+    .contains(&key)
+}
+
+#[test]
+fn limits_secure_write_keys() {
+    for key in ["detailCache_0", "detailCache_f", "state", "session"] {
+        assert!(writable_storage_key(key));
+    }
+    for key in [
+        "detailCache_",
+        "detailCache_10",
+        "detailCache_g",
+        "detailCache_../",
+        "playerProgress",
+    ] {
+        assert!(!writable_storage_key(key));
+    }
+}
+
+#[tauri::command]
+async fn secure_read(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
+    if key != "playerProgress" && !writable_storage_key(&key) {
         return Err("Clé invalide".into());
     }
     #[cfg(target_os = "android")]
@@ -257,22 +279,7 @@ async fn secure_read(app: tauri::AppHandle, key: String) -> Result<Option<String
 }
 #[tauri::command]
 async fn secure_write(app: tauri::AppHandle, key: String, value: String) -> Result<(), String> {
-    if ![
-        "state",
-        "session",
-        "plugins",
-        "accountSync",
-        "profilePinAttempts",
-        "notifications",
-        "onboarding",
-        "startupProfile",
-        "downloadPolicy",
-        "metadataCredentials",
-        "discordConfig",
-    ]
-    .contains(&key.as_str())
-        || value.len() > 2_000_000
-    {
+    if !writable_storage_key(&key) || value.len() > 2_000_000 {
         return Err("Données invalides".into());
     }
     #[cfg(target_os = "android")]

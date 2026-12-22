@@ -20,7 +20,9 @@ Copy-Item -LiteralPath "$resourceRoot/mpv/mpv.exe" -Destination "$resourceRoot/m
 Expand-Archive -LiteralPath $uosc -DestinationPath "$resourceRoot/player" -Force
 Write-Host 'Verified Windows player resources are ready.'
 
-Copy-Item -LiteralPath "$projectRoot/apps/client/src-tauri/gen/android/app/src/main/assets/fonts/cormorant-garamond.ttf" -Destination "$resourceRoot/player/fonts/cormorant-garamond.ttf" -Force
+foreach ($font in @('cormorant-garamond.ttf','dm-sans.ttf','barlow-condensed.ttf','dm-sans-OFL.txt','barlow-condensed-OFL.txt')) {
+  Copy-Item -LiteralPath "$projectRoot/apps/client/src-tauri/gen/android/app/src/main/assets/fonts/$font" -Destination "$resourceRoot/player/fonts/$font" -Force
+}
 
 New-Item -ItemType Directory -Force -Path "$resourceRoot/player/locales" | Out-Null
 Copy-Item -Path "$projectRoot/apps/client/src/locales/*.json" -Destination "$resourceRoot/player/locales" -Force

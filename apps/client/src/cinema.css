@@ -519,12 +519,6 @@ dialog.person-sheet {width:min(780px,94vw)}
 .update-notes h4 {margin:14px 0 5px}
 .update-notes p {margin:6px 0;font-size:.95rem;line-height:1.52;color:var(--muted)}
 
-.party-dialog {width:min(480px,94vw);text-align:left}
-.party-dialog .dialog-head {display:flex;align-items:center;gap:12px}
-.party-dialog .dialog-head>svg,.party-count>svg {color:var(--accent-ui)}
-.party-dialog .dialog-head .icon {margin-left:auto}
-.party-dialog h2 {margin:8px 0;overflow-wrap:anywhere;line-height:1.2}
-.party-dialog .muted,.party-dialog small {line-height:1.5;color:var(--muted)}
 .party-dialog .party-count,.party-opt {display:flex;align-items:center;gap:10px}
 .party-dialog .party-share {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:10px}
 .party-dialog .secondary {padding:8px 10px;display:flex;gap:8px;font-size:.92rem}
@@ -595,5 +589,5 @@ dialog.reviews-dialog {width:min(560px,94vw);text-align:left}
 .party-lobby .party-compose button:enabled {color:#121418;background:var(--accent-ui);font-weight:650}
 .party-lobby .party-log {max-height:140px;overflow:auto;overscroll-behavior:contain}
 .party-lobby .party-log p {margin:8px 0;overflow-wrap:anywhere;font-size:.9rem;line-height:1.45}
-.party-lobby .party-compose input {min-width:0;flex:1;margin:8px 0 0;padding:12px;border-radius:12px;background:#ffffff08;border:1px solid var(--line);color:inherit}
+.party-lobby .party-compose input {min-width:0;flex:1;margin:0;padding:12px;border-radius:12px;background:#ffffff08;border:1px solid var(--line);color:inherit}
 @media(max-width:390px){.party-lobby .party-toggle {font-size:.77rem}.party-toggle svg:first-child {display:none}}

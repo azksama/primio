@@ -2,7 +2,7 @@ import { t } from './i18n'
 import { manifestUrl } from './addons'
 export function parseDeepLink(
   input: string,
-): { kind: 'party'; code: string } | { kind: 'addon'; url: string } | { kind: 'meta'; type: string; id: string } | { kind: 'integrations' } | { kind: 'plugin'; id: string } {
+): { kind: 'party'; code: string } | { kind: 'circle'; code: string } | { kind: 'addon'; url: string } | { kind: 'meta'; type: string; id: string } | { kind: 'integrations' } | { kind: 'plugin'; id: string } {
   if (input.length > 8192) throw Error(t('Lien trop long.'))
   const u = new URL(input)
   if (!['stremio:', 'primio:'].includes(u.protocol) || u.username || u.password)
@@ -10,6 +10,10 @@ export function parseDeepLink(
   if (u.protocol === 'primio:' && u.hostname === 'party') {
     if (!/^primio:\/\/party\/[a-zA-Z0-9_-]{16}$/.test(input)) throw Error(t('Lien non pris en charge.'))
     return { kind:'party', code:u.pathname.slice(1) }
+  }
+  if (u.protocol === 'primio:' && u.hostname === 'circle') {
+    if (!/^primio:\/\/circle\/[a-zA-Z0-9_-]{24}$/.test(input)) throw Error(t('Lien non pris en charge.'))
+    return { kind:'circle', code:u.pathname.slice(1) }
   }
   if (u.protocol === 'primio:' && u.hostname === 'integrations' && !u.search && !u.hash && ['', '/'].includes(u.pathname)) return { kind: 'integrations' }
   if (u.protocol === 'primio:' && u.hostname === 'plugin') {

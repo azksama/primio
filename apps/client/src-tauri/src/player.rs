@@ -92,6 +92,11 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
                 m.set_option("secondary-sub-visibility", false)?;
             }
             m.set_option("idle", true)?;
+            if o["party"]["canSwitch"] == true
+                && o["nextVideoId"].as_str().is_some_and(|v| !v.is_empty())
+            {
+                m.set_option("keep-open", "yes")?;
+            }
             m.set_option("cache", true)?;
             if let Some(path) = o["cacheDir"].as_str() {
                 m.set_option("cache-on-disk", true)?;
@@ -331,7 +336,7 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
                 p.loaded = true;
             }
         }
-        if p.loaded && !p.ended {
+        if p.loaded {
             if let (Some(party), Some(app)) = (&mut p.party, APP.get()) {
                 let state = crate::party::State {
                     position: p.position,
@@ -356,11 +361,15 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
                 }
             }
         }
-        if p.ended || p.mpv.get_property::<bool>("eof-reached").unwrap_or(false) {
+        let mut eof = p.ended || p.mpv.get_property::<bool>("eof-reached").unwrap_or(false);
+        if eof {
             if p.streamed && crate::playback_sync::interrupted(p.position, p.duration) {
                 p.last_error = Some("Lecture interrompue.".into());
             } else if p.duration > 0.0 {
                 p.position = p.duration;
+                if p.party.as_mut().is_some_and(|s| s.hold_end()) {
+                    eof = false;
+                }
             }
         }
         // Some demuxers update metadata without changing a track ID.
@@ -433,7 +442,8 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
             .or_else(|_| p.mpv.get_property::<f64>("video-params/aspect"))
             .unwrap_or(16.0 / 9.0);
         let party = p.party.as_mut().and_then(|p| p.take_view());
-        json!({"party":party,"cueStart":p.mpv.get_property::<f64>("sub-start").ok(),"cue":p.mpv.get_property::<String>("sub-text").unwrap_or_default().chars().take(180).collect::<String>(),"cueId":p.mpv.get_property::<i64>("sid").unwrap_or(0),"chapterSkips":segments,"alignment":delay,"info":p.info,"speed":p.mpv.get_property::<f64>("speed").unwrap_or(1.0),"videoAspect":aspect,"subtitleFont":p.mpv.get_property::<String>("sub-font").unwrap_or_default(),"subtitleStyle":p.mpv.get_property::<String>("sub-ass-override").unwrap_or_default(),"cacheBytes":p.mpv.get_property::<i64>("demuxer-cache-state/file-cache-bytes").unwrap_or(0),"bufferedUntil":p.mpv.get_property::<f64>("demuxer-cache-time").unwrap_or(0.0),"position":p.position,"duration":p.duration,"paused":p.mpv.get_property::<bool>("pause").unwrap_or(false),"buffering":p.mpv.get_property::<bool>("paused-for-cache").unwrap_or(false),"eof":p.ended || p.mpv.get_property::<bool>("eof-reached").unwrap_or(false),"loaded":p.loaded,"tracks":tracks,"error":p.last_error})
+        let transition = p.party.as_mut().and_then(|p| p.take_transition());
+        json!({"party":party,"cueStart":p.mpv.get_property::<f64>("sub-start").ok(),"cue":p.mpv.get_property::<String>("sub-text").unwrap_or_default().chars().take(180).collect::<String>(),"cueId":p.mpv.get_property::<i64>("sid").unwrap_or(0),"chapterSkips":segments,"alignment":delay,"info":p.info,"speed":p.mpv.get_property::<f64>("speed").unwrap_or(1.0),"videoAspect":aspect,"subtitleFont":p.mpv.get_property::<String>("sub-font").unwrap_or_default(),"subtitleStyle":p.mpv.get_property::<String>("sub-ass-override").unwrap_or_default(),"cacheBytes":p.mpv.get_property::<i64>("demuxer-cache-state/file-cache-bytes").unwrap_or(0),"bufferedUntil":p.mpv.get_property::<f64>("demuxer-cache-time").unwrap_or(0.0),"position":p.position,"duration":p.duration,"paused":p.mpv.get_property::<bool>("pause").unwrap_or(false),"buffering":p.mpv.get_property::<bool>("paused-for-cache").unwrap_or(false),"eof":eof,"partyTransition":transition,"loaded":p.loaded,"tracks":tracks,"error":p.last_error})
     };
     env.new_string(result.to_string())
         .map(|s| s.into_raw())

@@ -18,6 +18,10 @@ object PrimioNotifications {
  fun allowed(context:Context)=NotificationManagerCompat.from(context).areNotificationsEnabled()&&(Build.VERSION.SDK_INT<33||context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)
  @Synchronized fun configure(context:Context,raw:String){
   val value=JSONObject(raw);require((value.optJSONArray("entries")?.length()?:0)<=1000)
+  if(value.optString("kind")=="evenings"){
+   EveningReminderWorker.configure(context,value)
+   return
+  }
   PrimioStore.write(context,"notificationConfig",value.toString())
   val work=WorkManager.getInstance(context)
   if(!value.optBoolean("episodes")&&!value.optBoolean("updates")){work.cancelUniqueWork("primio-notifications");work.cancelUniqueWork("primio-notifications-now");return}

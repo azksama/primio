@@ -21,7 +21,7 @@ export const progressKey = (type: string, videoId: string) => JSON.stringify([ty
 export const isWatched = (item?: Progress) =>
   !!item && (item.watched ?? (item.duration > 0 && item.position / item.duration >= 0.95))
 export function findProgress(items: Progress[], type: string, videoId: string) {
-  return items.find((item) => progressKey(item.type, item.videoId) === progressKey(type, videoId))
+  return items.find(item => item.type === type && item.videoId === videoId)
 }
 export function viewingFraction(item?: Pick<Progress, 'position' | 'duration' | 'watched'>) {
   if (item?.watched === true) return 1
@@ -78,7 +78,7 @@ export function recordProgress(
   }
   let next = [
     item,
-    ...items.filter((p) => progressKey(p.type, p.videoId) !== progressKey(meta.type, videoId)),
+    ...items.filter(p => p.type !== meta.type || p.videoId !== videoId),
   ]
   // Infer earlier episodes once when this episode passes halfway. Later manual
   // "not watched" choices must survive subsequent progress polls.

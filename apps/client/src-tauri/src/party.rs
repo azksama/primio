@@ -38,6 +38,14 @@ fn correction(local: State, remote: &Value, delay: f64) -> Option<Correction> {
 pub struct Party {
     code: String,
     account: String,
+    epoch: u64,
+    last_reaction: u64,
+    reduce_motion: bool,
+    next_video: Option<String>,
+    automatic: bool,
+    advanced: bool,
+    can_switch: bool,
+    transition: Option<String>,
     control: bool,
     waiting: bool,
     revision: u64,
@@ -67,6 +75,17 @@ impl Party {
         Some(Self {
             code: code.into(),
             account: context["accountId"].as_str()?.into(),
+            epoch: party["epoch"].as_u64().unwrap_or(0),
+            last_reaction: party["lastReaction"].as_u64().unwrap_or(0),
+            reduce_motion: extra["reduceMotion"] == true,
+            next_video: extra["nextVideoId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+            automatic: party["autoNext"] == true,
+            advanced: false,
+            can_switch: party["canSwitch"] == true,
+            transition: None,
             control: party["host"].as_bool()? && revision == 0,
             waiting: revision > 0,
             // A new player must first consume the authoritative position.
@@ -88,6 +107,29 @@ impl Party {
             return;
         }
         let command = match data["action"].as_str() {
+            Some("react")
+                if !self.waiting
+                    && matches!(
+                        data["emoji"].as_str(),
+                        Some("❤️" | "😂" | "😮" | "😢" | "👏" | "🔥")
+                    ) =>
+            {
+                json!({"action":"react","emoji":data["emoji"]})
+            }
+            Some("next" | "episode") if self.can_switch && self.control && !self.waiting => {
+                let id = if data["action"] == "episode" {
+                    data["videoId"].as_str()
+                } else {
+                    self.next_video.as_deref()
+                };
+                let Some(id) = id.filter(|s| !s.is_empty() && s.len() <= 256) else {
+                    return;
+                };
+                if self.commands.iter().any(|c| c["action"] == "next") {
+                    return;
+                }
+                json!({"action":"next","videoId":id,"revision":self.revision})
+            }
             Some("chat")
                 if data["text"]
                     .as_str()
@@ -118,12 +160,45 @@ impl Party {
         self.view.take()
     }
 
+    pub fn take_transition(&mut self) -> Option<String> {
+        self.transition.take()
+    }
+
+    // At EOF the controller advances once. Followers stay connected even if
+    // their version of the episode is a few seconds shorter.
+    pub fn hold_end(&mut self) -> bool {
+        if self.closed || !self.can_switch || self.next_video.is_none() {
+            return false;
+        }
+        if self.control && !self.waiting && self.automatic && !self.advanced {
+            self.advanced = true;
+            self.command(&json!({"action":"next"}));
+        }
+        true
+    }
+
     fn receive(&mut self, local: State, data: &Value, delay: f64) -> Option<Correction> {
         if data["code"] != self.code {
             self.view = Some(json!({"error":data["error"]==true,"offline":data["error"]!=true}));
             self.roster = Value::Null;
             return None;
         }
+        if data["epoch"].as_u64().unwrap_or(0) > self.epoch {
+            if let Some(video) = data["videoId"]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 256)
+            {
+                self.transition = Some(video.to_owned());
+                self.commands.clear();
+                self.closed = true;
+                return Some(Correction {
+                    pause: Some(true),
+                    ..Default::default()
+                });
+            }
+            return None;
+        }
+        self.can_switch = data["canSwitch"] == true;
         let control = data["control"].as_bool().unwrap_or(data["host"] == true);
         let revision = data["revision"].as_u64().unwrap_or(0);
         let waiting = data["waiting"] == true;
@@ -135,11 +210,33 @@ impl Party {
         self.control = control;
         self.waiting = waiting;
         self.revision = revision;
+        let mut reactions = Vec::new();
+        for r in data["reactions"].as_array().into_iter().flatten().take(32) {
+            let id = r["id"].as_u64().unwrap_or(0);
+            if id > self.last_reaction
+                && matches!(
+                    r["emoji"].as_str(),
+                    Some("❤️" | "😂" | "😮" | "😢" | "👏" | "🔥")
+                )
+            {
+                reactions.push(json!({"id":id,"emoji":r["emoji"]}));
+                self.last_reaction = id;
+            }
+        }
+        self.last_reaction = self
+            .last_reaction
+            .max(data["lastReaction"].as_u64().unwrap_or(0));
         let roster = json!({"host":data["host"],"me":data["me"],"participants":data["participants"],
+            "canChoose":self.can_switch && control && !waiting,
+            "canAdvance":self.can_switch && control && !waiting && self.next_video.is_some(),
+            "reduceMotion":self.reduce_motion,
             "waiting":waiting,"readyCount":data["readyCount"],"count":data["count"]});
-        if self.roster != roster || data["messages"].is_array() {
+        if self.roster != roster || data["messages"].is_array() || !reactions.is_empty() {
             self.roster = roster.clone();
             let mut view = roster;
+            if !reactions.is_empty() {
+                view["reactions"] = json!(reactions);
+            }
             if let Some(messages) = data["messages"].as_array() {
                 view["messages"] = json!(messages);
                 let notices: Vec<_> = messages
@@ -202,6 +299,9 @@ impl Party {
                 return hold;
             };
         body["code"] = json!(self.code);
+        body["protocol"] = json!(3);
+        body["epoch"] = json!(self.epoch);
+        body["afterReaction"] = json!(self.last_reaction);
         body["after"] = json!(self.history);
         let mutation = body["action"] != "tick";
         self.last_was_command = mutation;
@@ -244,6 +344,60 @@ impl Party {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reactions_are_ephemeral_and_episode_changes_are_authoritative() {
+        let config = json!({"party":{"host":true,"code":"abcdefghijklmnop","revision":1,"lastReaction":3,
+            "epoch":2,"autoNext":true,"canSwitch":true},"nextVideoId":"s2","reduceMotion":true});
+        let mut p = Party::new(&config, &json!({"accountId":"fixture"})).unwrap();
+        let local = State {
+            position: 60.,
+            paused: false,
+            speed: 1.,
+        };
+        let mut snapshot = json!({"code":"abcdefghijklmnop","host":true,"control":true,"revision":7,"epoch":2,
+            "canSwitch":true,"waiting":false,"position":60.0,"paused":false,"speed":1.0,
+            "reactions":[{"id":3,"emoji":"👏"},{"id":4,"emoji":"🔥"},{"id":5,"emoji":"no"}],"lastReaction":5});
+        p.receive(local, &snapshot, 0.);
+        let view = p.take_view().unwrap();
+        assert_eq!(view["reactions"], json!([{"id":4,"emoji":"🔥"}]));
+        assert_eq!(view["canAdvance"], true);
+        assert_eq!(view["reduceMotion"], true);
+        p.receive(local, &snapshot, 0.);
+        assert!(p.take_view().is_none());
+        p.command(&json!({"action":"react","emoji":"script"}));
+        assert!(p.commands.is_empty());
+        p.command(&json!({"action":"react","emoji":"😂","url":"forbidden"}));
+        assert_eq!(
+            p.commands.pop_front().unwrap(),
+            json!({"action":"react","emoji":"😂"})
+        );
+        assert!(p.hold_end());
+        assert!(p.hold_end());
+        assert_eq!(p.commands.len(), 1);
+        assert_eq!(
+            p.commands.pop_front().unwrap(),
+            json!({"action":"next","videoId":"s2","revision":7})
+        );
+        snapshot["epoch"] = json!(3);
+        snapshot["videoId"] = json!("s2");
+        snapshot["position"] = json!(0);
+        let change = p.receive(local, &snapshot, 0.).unwrap();
+        assert_eq!(change.pause, Some(true));
+        assert_eq!(change.seek, None);
+        assert_eq!(p.take_transition().as_deref(), Some("s2"));
+        assert!(p.take_transition().is_none());
+    }
+
+    #[test]
+    fn followers_wait_at_end_without_sending_a_next_command() {
+        let config = json!({"party":{"host":false,"code":"abcdefghijklmnop","autoNext":true,"canSwitch":true},"nextVideoId":"ep2"});
+        let mut p = Party::new(&config, &json!({"accountId":"guest"})).unwrap();
+        p.command(&json!({"action":"next"}));
+        assert!(p.hold_end());
+        assert!(p.commands.is_empty());
+        p.closed = true;
+        assert!(!p.hold_end());
+    }
     #[test]
     fn readiness_release_and_handoff_apply_state_before_reporting_local_pause() {
         let config =

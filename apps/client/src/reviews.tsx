@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Flag, MessageCircle, Send, Trash2 } from 'lucide-react'
-import { Dialog } from './app-ui'
+import { Flag, Pencil, Send, Trash2, Star } from 'lucide-react'
 import { t } from './i18n'
 import { api } from './platform'
 import type { Meta } from './types'
@@ -8,8 +7,8 @@ import type { Meta } from './types'
 type Review = { id: string; body: string; created_at: string; hidden?: boolean }
 type Page = { items: Review[]; mine?: Review; page: number; perPage: number; total: number }
 
-export function Reviews({meta,token,login}: {meta: Meta; token: string; login: () => void}) {
-  const [open,setOpen] = useState(false)
+export function Reviews({meta,token,login,totals}: {totals?:{average:number|null;votes:number};meta: Meta; token: string; login: () => void}) {
+  const [writing,setWriting] = useState(false)
   const [data,setData] = useState<Page>()
   const [body,setBody] = useState('')
   const [busy,setBusy] = useState(false)
@@ -27,9 +26,9 @@ export function Reviews({meta,token,login}: {meta: Meta; token: string; login: (
     finally { if (sequence.current === id) setBusy(false) }
   }
   useEffect(() => {
-    if (open && token) void load()
+    if (token) void load()
     return () => {sequence.current++}
-  }, [open,token,meta.type,meta.id])
+  }, [token,meta.type,meta.id])
   async function submit(action: 'publish'|'delete'|'report',reviewId?: string) {
     if (busy) return
     setBusy(true)
@@ -38,7 +37,7 @@ export function Reviews({meta,token,login}: {meta: Meta; token: string; login: (
       await api('/account/reviews','POST',{
         type:meta.type,id:meta.id,action,reviewId,body:action === 'publish' ? body.trim() : undefined,
       },token)
-      setBody('')
+      setBody('');setWriting(false)
       setConfirm('')
       setMessage(action === 'report' ? t('Avis signalé et masqué.') : action === 'publish' ? t('Avis publié.') : t('Avis supprimé.'))
       await load()
@@ -49,21 +48,25 @@ export function Reviews({meta,token,login}: {meta: Meta; token: string; login: (
       setBusy(false)
     }
   }
-  return <>
-    <button className="personal-score reviews-toggle" title={t('Avis')} aria-label={t('Avis')} onClick={() => {
-      setMessage('');setData(undefined);setConfirm('');setOpen(true)
-    }}><MessageCircle size={19}/></button>
-    {open && <Dialog title={t('Avis')} className="reviews-dialog" onClose={() => setOpen(false)}>
-      <h3>{meta.name}</h3>
-      {!token ? <button className="secondary" onClick={()=>{setOpen(false);login()}}>{t('Se connecter')}</button> :
-        <>
+  return <section className="reviews-pane">
+    <div className="reviews-summary">
+      <div>
+        {totals?.average!=null ? <><div className="reviews-average"><Star size={25}/><b>{totals.average.toLocaleString(document.documentElement.lang||undefined,{maximumFractionDigits:1})}</b> / 10</div>
+          <small>{totals.votes} {t(totals.votes===1?'vote':'votes')}</small></>:<h2>{t('Avis')}</h2>}
+      </div>
+      {!token ? <button className="secondary" onClick={login}>{t('Se connecter')}</button> :
+        data&&!data.mine&&<button className="secondary" onClick={()=>setWriting(!writing)} aria-expanded={writing}>
+          <Pencil size={17}/>{writing?t('Annuler'):t('Écrire un avis')}</button>}
+    </div>
+    <div className="reviews-feed">
+      {token&&<>
           {message && <p role="status">{message}</p>}
           {busy && <small role="status">{t('Chargement…')}</small>}
           {!busy && !data && <button className="secondary" onClick={()=>void load()}>{t('Réessayer')}</button>}
           {data && <>
-            {!data.mine && <form onSubmit={e=>{e.preventDefault();void submit('publish')}}>
+            {writing&&!data.mine && <form onSubmit={e=>{e.preventDefault();void submit('publish')}}>
               <label>{t('Mon avis')}
-                <textarea value={body} rows={4} maxLength={1500} placeholder={t('Qu’avez-vous pensé de ce titre ?')}
+                <textarea autoFocus value={body} rows={4} maxLength={1500} placeholder={t('Qu’avez-vous pensé de ce titre ?')}
                   onChange={e=>setBody(e.target.value)} />
               </label>
               <small>{t('Visible par les autres utilisateurs de Primio, sans votre nom.')} · {body.length}/1500</small>
@@ -91,6 +94,6 @@ export function Reviews({meta,token,login}: {meta: Meta; token: string; login: (
             </footer>}
           </>}
         </>}
-    </Dialog>}
-  </>
+    </div>
+  </section>
 }

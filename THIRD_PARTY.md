@@ -9,6 +9,7 @@ Le code de Primio est MIT. Ce choix ne modifie pas la licence de ses dépendance
 - libmpv2 6.0.0 : LGPL-2.1, https://github.com/kohsine/libmpv-rs.
 - libmpv, FFmpeg, libass et bibliothèques associées : licences amont, dont LGPL et éventuellement GPL selon options de compilation.
 - Inter : SIL Open Font License, https://github.com/rsms/inter.
+- DM Sans et Barlow Condensed sont fournis sous SIL Open Font License 1.1. Les lecteurs utilisent les variantes latines de Fontsource (DM Sans 500 et Barlow Condensed 800) converties en TrueType avec FontTools. Les licences accompagnent les polices dans les deux distributions.
 - Cormorant Garamond : SIL Open Font License, https://github.com/CatharsisFonts/Cormorant.
 - Big Buck Bunny : Blender Foundation, Creative Commons Attribution 3.0. La démonstration pointe vers https://media.w3.org/2010/05/bunny/trailer.mp4 ; la vidéo n’est pas redistribuée dans l’APK.
 - Les illustrations pen.dev d’origine sont conservées dans Prisme-assets. Les posters et métadonnées réels sont fournis à la demande par les addons.

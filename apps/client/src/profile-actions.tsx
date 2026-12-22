@@ -32,10 +32,9 @@ export function useTitleVotes(meta: Meta | null | undefined, token: string, scop
   }, [identity, token])
   const totals = result?.identity === identity ? result : undefined
   return {
-    vote: request,
+    vote: request, totals,
     badge: totals?.votes && totals.average != null ? <span className="primio-average">
-      Primio · ★ {totals.average.toLocaleString(document.documentElement.lang || undefined, { maximumFractionDigits: 1 })}/10
-      {' · '}{totals.votes} {t(totals.votes === 1 ? 'vote' : 'votes')}
+      <span className="average-extra">Primio · </span>★ {totals.average.toLocaleString(document.documentElement.lang || undefined, { maximumFractionDigits: 1 })}<span className="average-extra">/10 · {totals.votes} {t(totals.votes === 1 ? 'vote' : 'votes')}</span>
     </span> : null,
   }
 }

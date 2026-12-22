@@ -7,7 +7,7 @@ import { cleanDescription } from './content'
 import { DialogShell } from './dialog-shell'
 import { isAndroid } from './platform'
 import { t, locale, appLanguages, languageName } from './i18n'
-import { ProgressiveList } from './progressive'
+import { SeasonMenu, EpisodeBrowser } from './episode-browser'
 import { findProgress, isWatched, viewingFraction } from './progress'
 import { MediaImage } from './media-image'
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
@@ -269,7 +269,10 @@ export function Episodes({
     return () => { clearTimeout(id); document.removeEventListener('visibilitychange', refresh) }
   }, [next, until])
   const minutes = Math.max(0, Math.ceil(until / 60000))
-  const countdown = t('{d} j {h} h {m} m', {d: Math.floor(minutes/1440), h: Math.floor(minutes/60)%24, m: minutes%60})
+  const [showDate,setShowDate]=useState(false)
+  const countdown = minutes>=1440 ? t('{d} j {h} h {m} m', {d: Math.floor(minutes/1440), h: Math.floor(minutes/60)%24, m: minutes%60})
+    : new Intl.NumberFormat(locale(),{style:'unit',unit:'hour',unitDisplay:'short'}).format(Math.floor(minutes/60))+' '+
+      new Intl.NumberFormat(locale(),{style:'unit',unit:'minute',unitDisplay:'short'}).format(minutes%60)
   const available = seasons(meta),
     [season, setSeason] = useState(meta.videos?.find(v => v.id === currentId)?.season ?? available.find((s) => s > 0) ?? available[0])
   const focusedSeason=meta.videos?.find(v=>v.id===currentId)?.season
@@ -277,33 +280,25 @@ export function Episodes({
   const active = available.includes(season) ? season : available[0]
   const entries = (meta.videos ?? []).filter(v => (v.season ?? 1) === active)
     .sort((a, b) => (a.episode ?? 0) - (b.episode ?? 0))
+  const watched = new Set(progress.filter(p=>p.type===meta.type && isWatched(p)).map(p=>p.videoId))
+  const dateText = next ? new Date(next.released!).toLocaleString(locale(),{dateStyle:'medium',timeStyle:'short'}) : ''
   return (
     <section className="episodes">
       <div className="episodes-heading">
-      <h2>{t('Épisodes')}</h2>
-      {available.length > 0 && (
-        <Choice floating
-          label={t('Saison')}
-          value={String(active)}
-          options={available.map((s) => [
-            String(s),
-            s === 0 ? t('Hors-série') : t('Saison {n}', { n: s }),
-          ])}
-          onChange={(value) => setSeason(Number(value))}
-        />
-      )}
-      {random && <RandomEpisode meta={meta} progress={progress} play={random}/>}
-      <small>{t('{n} sur {total} terminés', { n: entries.filter(v => isWatched(findProgress(progress, meta.type, v.id))).length, total: entries.length })}</small>
+        <SeasonMenu seasons={available} current={active} meta={meta} progress={progress} onPick={setSeason}/>
+        <small>{t('{n} sur {total} terminés',{n:entries.filter(v=>watched.has(v.id)).length,total:entries.length})}</small>
+        {next&&<button className="next-air" title={dateText}
+          aria-label={t('Prochain épisode dans {time}',{time:countdown})+' · '+dateText}
+          onClick={()=>setShowDate(value=>!value)}>
+          <Clock3 size={16}/><time dateTime={next.released}>
+            {next.episode?'S'+(next.season??1)+' E'+next.episode+' · ':''}{showDate?dateText:countdown}
+          </time>
+        </button>}
+        {random && <RandomEpisode meta={meta} progress={progress} play={random}/>}
       </div>
-      {next && <time className="next-air" dateTime={next.released}
-        title={new Date(next.released!).toLocaleString(locale())}>
-        <Clock3 size={16}/> {t('Prochain épisode dans {time}', { time: countdown })}
-        {next.episode && ' · S' + (next.season ?? 1) + ' E' + next.episode}
-      </time>}
-      <ProgressiveList
+      <EpisodeBrowser
         key={meta.id + ':' + active}
-        className="episode-list"
-        batchSize={12}
+        currentId={currentId}
         items={entries}
         renderItem={(v) => {
           const date = v.released ? new Date(v.released) : null,

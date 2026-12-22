@@ -15,6 +15,7 @@ import '@fontsource/barlow-condensed/latin-ext-800.css'
 import './cinema.css'
 import './neumorphic.css'
 import './refinements.css'
+import './feature-detail.css'
 import { trackInput } from './motion'
 trackInput()
 import { isAndroid } from './platform'

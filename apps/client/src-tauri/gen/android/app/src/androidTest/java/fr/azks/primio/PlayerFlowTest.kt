@@ -129,20 +129,34 @@ class PlayerFlowTest {
         val start = IntArray(2)
         instrumentation.runOnMainSync { title.getLocationOnScreen(left); close.getLocationOnScreen(start) }
         assertTrue("Header overlaps close", left[0] >= start[0]+close.width)
-        val line = JSONObject().put("name","Sam").put("text","Vous êtes prêts ?")
+        val line = JSONObject().put("name","Sam").put("author","b").put("sentAt",System.currentTimeMillis()).put("text","Vous êtes prêts ?")
         state.put("messages",JSONArray().put(line)).put("notices",JSONArray().put(line))
         instrumentation.runOnMainSync { overlay.update(state) }
         waitUntil("No bubble") { find("Vous êtes prêts ?") != null }
         capture("party-bubble")
         waitUntil("Bubble did not expire",6000) { find("Vous êtes prêts ?") == null }
+        state.remove("notices")
+        val reaction = JSONObject().put("id",1).put("emoji","🔥")
+        state.put("canAdvance",true).put("reduceMotion",true).put("reactions", JSONArray().put(reaction).put(reaction))
+        instrumentation.runOnMainSync { overlay.update(state) }
+        waitUntil("No floating emoji") { find("🔥") != null }
+        capture("party-reaction")
+        waitUntil("Reaction did not expire",4000) { find("🔥") == null }
+        instrumentation.runOnMainSync { overlay.update(state) }
+        assertNull("A repeated snapshot replayed an emoji",find("🔥"))
         instrumentation.runOnMainSync { overlay.toggle.performClick() }
         waitUntil("Missing history") { find("Vous êtes prêts ?") != null }
+        assertNull(find("😂"))
         val field = views().filterIsInstance<android.widget.EditText>().first()
         instrumentation.runOnMainSync { field.setText("Salut !") }
         capture("party-chat")
+        click("Réagir")
+        assertNotNull(find("😂"))
         click("Envoyer")
         assertTrue(field.text.isEmpty())
         click("Participants")
+        assertNotNull(find("Épisode suivant"))
+        click("Options · Sam")
         waitUntil("No delegation control") { find("Donner le contrôle") != null }
         capture("party-roster")
         click("Retirer")
@@ -242,6 +256,8 @@ class PlayerFlowTest {
         capture("native-episodes")
         assertNull("One season must not have a selector", find("Saison 1  ⌄"))
         click("2. Deuxième épisode")
+        assertNotNull(find("Épisode 2"))
+        click("Regarder")
         waitForNext()
         assertFalse("Manual episode selection must open sources", journal().getBoolean("autoPlay"))
     }
@@ -258,13 +274,13 @@ class PlayerFlowTest {
         click("Lecture ou pause")
         click("Choisir un épisode")
         waitUntil("Season selector missing"){find("Saison 1")!=null}
-        val selector=find("Saison 1")!!;val title=(selector.parent as ViewGroup).getChildAt(0)
+        val selector=find("Saison 2")!!;val title=find("Saison 1")!!
         val a=IntArray(2);val b=IntArray(2)
         instrumentation.runOnMainSync{title.getLocationOnScreen(a);selector.getLocationOnScreen(b)}
         assertTrue("Season follows Episodes on the right",b[0]>=a[0]+title.width)
         assertTrue("Season shares the header row",kotlin.math.abs(a[1]+title.height/2-b[1]-selector.height/2)<PrimioStyle.dp(context,4))
         capture("native-season-header")
-        click("Saison 1");click("Saison 2")
+        click("Saison 2")
         waitUntil("Selected season must filter episodes"){find("1. Nouvelle saison")!=null}
         assertNull(find("2. Deuxième épisode"))
         click("1. Nouvelle saison")
@@ -286,6 +302,7 @@ class PlayerFlowTest {
             seekTo(12.0)
             waitUntil("Skip must be available immediately inside the segment"){find(label)!=null}
             assertFalse(timer.isShown)
+            capture("native-"+kind+"-skip")
             click(label)
             waitUntil("Segment was not skipped"){playerState().optDouble("position")>=19.5}
         }

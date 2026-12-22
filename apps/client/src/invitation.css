@@ -1,0 +1,72 @@
+dialog.party-dialog[open] {
+  display:grid; gap:24px; grid-template-columns:minmax(0,1fr);
+  width:min(534px,94vw); max-width:534px; text-align:left; padding:24px 30px 28px;
+  max-height: min(840px,calc(92dvh - var(--bar) - var(--inset) - var(--bottom)));
+  border-radius:22px; background:var(--surface); overscroll-behavior:contain;
+}
+.party-dialog .dialog-head {display:flex;align-items:center;margin:0;gap:8px}
+.party-dialog .dialog-head h2 {margin:0 auto 0 0;font-size:1.45rem;font-weight:700}
+.party-dialog .dialog-head button.icon {width:44px;height:44px;margin-right:-10px}
+.party-dialog .dialog-head .icon svg {width:23px}
+.party-dialog .invitation-media {display:flex;align-items:center;gap:16px}
+.party-dialog .invitation-media .media-image {width:clamp(78px,27%,110px);flex:none;aspect-ratio:1.7;overflow:hidden;border-radius:10px}
+.invitation-media img {width:100%;height:100%;object-fit:cover}
+.invitation-media h3 {margin:0;font-size:1.15rem;line-height:1.3;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.invitation-media small {margin-top:5px}
+.party-dialog :is(small,.party-tip),.invitation-block small, .join-field small {display:block;color:var(--muted);line-height:1.45;font-size:.88rem}
+.party-dialog .party-tip {text-align:center;max-width:380px;margin:0 auto;text-wrap:balance}
+.party-dialog .primary {width:100%;margin:0;min-height:50px;border-radius:14px;gap:10px}
+.party-dialog .primary svg {width:19px}
+.party-dialog .party-opt {display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.92rem;line-height:1.4;flex-direction:row;margin:0}
+.party-opt input {width:18px;height:18px;flex-shrink:0;accent-color:var(--accent-ui)}
+.invitation-heading,.invitation-heading button,.party-share,.party-share button,.invite-code,.circle-summary,.circle-title {display:flex;align-items:center;gap:9px}
+.invitation-heading {color:var(--muted);font-size:.92rem;justify-content:space-between;margin-bottom:4px}
+.invitation-heading button,.rotate-invite,.circle-title button.icon,.circle-summary strong {color:var(--accent-ui);min-height:44px;font-weight:650;font-size:.95rem}
+.invitation-block svg,.circle-summary svg {width:19px;height:19px}
+.invitation-block button.invite-code, dialog .join-field input, .invite-options input {
+  width:100%;min-width:0;margin:0;justify-content:space-between;
+  min-height:72px;padding:12px 18px;background:var(--control);border-radius:15px;
+  border:1px solid var(--line);color:var(--text);font-size:1rem;
+}
+.invite-code b,dialog .join-field input.compact-code {font-size:clamp(1.38rem,8vw,2.1rem);letter-spacing:.085em;font-weight:700;font-variant-numeric:tabular-nums}
+.invite-code svg {color:var(--muted);flex:none}
+dialog .join-field input.compact-code {text-align:center}
+dialog .join-field input {display:block;margin:12px 0}
+dialog .join-field input:focus {border-color:var(--accent-ui);outline:0}
+.invite-options,.invitation-block small {margin-top:10px}
+.invite-options input {min-height:44px;margin-top:8px}
+.party-share {flex-wrap:wrap}
+.party-share button {flex:1 1 152px;justify-content:center;min-height:46px;color:var(--text);font-size:.92rem;font-weight:550;line-height:1.3;padding:10px 12px;border-radius:12px;background:var(--raised)}
+.party-share button:hover,.invite-code:hover {color:var(--accent-ui)}
+.party-dialog .party-lobby {margin:0;border:none;padding:0;background:none}
+.party-lobby .party-toggle .party-faces {display:flex;align-items:center;margin:0 6px 0 0;color:var(--text)}
+.party-faces b {display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#513b33;font-size:.84rem;font-weight:650;border:2px solid var(--surface)}
+.party-faces b+b {margin-left:-9px;background:#37425a}
+.party-faces b:nth-child(3){background:#25454a}
+.party-lobby .party-toggle .party-count {margin-inline:6px auto}
+.party-lobby .party-toggle strong {font-size:.97rem}
+.party-lobby .party-ready{display:grid;gap:8px;color:var(--muted);font-size:.84rem;padding:12px 0 8px}
+.party-lobby .party-actions {display:flex;gap:8px;flex:0 0 100%;flex-wrap:wrap}
+.party-lobby .party-person .party-more {display:grid;place-items:center;width:44px;background:transparent}
+.party-lobby .party-compose button {display:grid;place-items:center;min-width:42px}
+.party-lobby .party-compose input {margin:0}
+.party-lobby .party-compose {margin-top:14px}
+.circle-summary,.circle-title {width:100%;min-height:48px}
+.circle-summary {border-bottom:1px solid var(--line);padding-bottom:10px;color:var(--muted)}
+.circle-summary strong {display:flex;align-items:center;margin-left:auto}
+.circle-title h3 {font-size:1.2rem;font-weight:650;flex:1}
+:is(.circles-dialog,.party-dialog) .invitation-block [role=alert],.party-dialog [role=alert] {color:var(--accent-ui)}
+@media(max-width:600px){
+  dialog:is(.party-dialog,.circles-dialog)[open] {
+    width:100%;max-width:none;max-height:calc(97dvh - var(--inset));
+    margin:auto 0 0;border-radius:24px 24px 0 0;padding:27px 20px max(26px,calc(var(--bottom) + 14px));
+    border-width:1px 0 0;gap:20px;
+  }
+  dialog:is(.party-dialog,.circles-dialog)[open]::before {content:"";position:absolute;top:11px;left:calc(50% - 18px);width:36px;height:4px;border-radius:4px;background:#ffffff3d}
+  dialog.circles-dialog[open]{gap:7px}
+}
+@media(max-width:360px){
+  .party-lobby .party-toggle .party-faces b:nth-child(n+2) {display:none}
+  .party-lobby .party-toggle strong {font-size:.88rem}
+  .invitation-block button.invite-code {padding-inline:12px}
+}

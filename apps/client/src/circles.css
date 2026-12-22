@@ -1,0 +1,57 @@
+.circles-dialog[open] {
+  display:flex; flex-direction:column; width:min(580px,calc(100vw - 24px)); max-width:580px;
+  max-height: min(810px,calc(92dvh - var(--bar) - var(--inset) - var(--bottom)));
+  overflow:hidden; padding:22px; background:var(--surface); color:var(--text); text-align:left;
+}
+.circles-dialog .dialog-head {flex:none;gap:6px;margin:0 0 12px}
+.circles-dialog .dialog-head>svg {margin:0 8px;color:var(--accent-ui)}
+.circles-dialog .dialog-head h2 {flex:1;font-size:1.28rem;font-weight:650;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.circles-dialog .icon {flex:none;height:44px;width:44px;margin:0}
+.circles-dialog svg,.evenings svg {flex:none;width:20px;height:20px}
+.circles-dialog [role=alert] {margin:0 0 12px;color:var(--accent-ui)}
+.circle-scroll {overflow:auto;overscroll-behavior:contain;margin:0 -6px;padding:4px 6px}
+.circles-dialog fieldset {border:0;padding:0;margin:0;min-inline-size:0}
+.circles-dialog :is(fieldset,form,label,.circle-feature),.evenings {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.circles-dialog :is(label,small,p) {display:block;line-height:1.45;color:var(--muted)}
+.circles-dialog :is(strong,p,small,h3),.evenings :is(strong,small) {margin:0;overflow-wrap:anywhere;white-space:normal}
+.circles-dialog input {display:block;min-width:0;width:100%;margin-top:7px;min-height:46px;color:var(--text);padding:10px 12px;background:var(--control);border:1px solid var(--line);border-radius:var(--radius)}
+.circles-dialog :is(.primary,.secondary,.circle-tools button) {display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin:0;line-height:1.2;white-space:normal}
+.circles-dialog :is(.secondary,.circle-tools button:not(.icon)) {padding:9px 13px;background:var(--raised);border:1px solid var(--line);border-radius:99px;color:var(--text);font-size:.92rem}
+.circles-dialog :is(.primary,.secondary) {width:100%}
+.circle-row,.circle-tools,.circle-nav {display:flex;align-items:center;gap:6px}
+.circle-tools {flex-wrap:wrap}
+.circle-tools .secondary {flex:1;min-width:122px}
+.circle-row {width:100%;padding:5px 0 9px;border-bottom:1px solid var(--line);text-align:left;min-height:56px}
+.circle-row>svg {margin:0 6px;color:var(--muted)}
+.circle-row>:is(span,strong) {flex:1;min-width:0}
+.circle-row strong {display:block;font-weight:600;line-height:1.35}
+.circle-row small {margin-top:3px}
+.circle-feature {background:color-mix(in srgb,var(--accent-ui) 7%,var(--surface));border:1px solid color-mix(in srgb,var(--accent-ui) 23%,transparent);padding:14px;border-radius:var(--radius)}
+.circle-feature input {margin:0}
+.circle-nav {align-items:stretch;gap:2px;box-shadow:inset 0 -1px var(--line)}
+.circle-nav button {display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;flex:1;min-height:46px;min-width:0;padding:9px 3px;color:var(--muted);font-weight:550;font-size:.92rem;line-height:1.1;overflow-wrap:anywhere;border-bottom:2px solid transparent}
+.circle-nav button[aria-pressed=true] {border-color:var(--accent-ui);color:var(--accent-ui)}
+.circles-dialog .circle-tools button[aria-pressed=true] {color:var(--accent-ui);border-color:currentColor}
+.circles-dialog article .circle-row {border:0}
+.circles-dialog article {padding-bottom:12px;border-bottom:1px solid var(--line)}
+.circles-dialog button:disabled {cursor:default}
+.circles-dialog button:focus-visible {outline-offset:-2px}
+.circles-dialog button:active:not(:disabled) {transform:scale(.97)}
+.nav-notifications[data-pending] {position:relative}
+.nav-notifications[data-pending]::after {content:"";position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--accent-ui);box-shadow:0 0 0 2px var(--background)}
+.evenings {padding-block:8px}
+.evenings h2 {margin-bottom:0}
+.evenings .settings-link {width:100%;text-align:left;gap:14px;display:flex;align-items:center;padding:14px;border-radius:var(--radius)}
+.evenings strong,.evenings small {display:block}
+.evenings small:last-child {color:var(--accent-ui)}
+@media(hover:hover) {
+  .circles-dialog :is(.icon,.circle-nav button,button.circle-row):hover {color:var(--accent-ui);background:var(--raised)}
+}
+@media(max-width:540px) {
+  .circles-dialog[open] {padding:16px;border-radius:20px}
+  .circles-dialog .dialog-head h2 {font-size:1.12rem}
+  .circle-nav button {font-size:.79rem}
+  .circle-row {gap:2px}
+  .circle-feature {padding:12px}
+  .circles-dialog .circle-tools button:not(.icon) {font-size:.85rem;padding:8px 10px}
+}

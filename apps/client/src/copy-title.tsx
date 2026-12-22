@@ -10,6 +10,9 @@ export function CopyTitle({
   onCopied: () => void
   onError: (e: unknown) => void
 }) {
+  const [expanded,setExpanded] = useState(false)
+  const [clipped,setClipped] = useState(false)
+  const held = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   const start = useRef({ x: 0, y: 0 })
@@ -25,12 +28,17 @@ export function CopyTitle({
       frame = undefined
       width = el.clientWidth
       if (!width) return
-      let size = width >= 550 ? 60 : width >= 320 ? 44 : 34
-      el.style.fontSize = `${size}px`
-      // Prefer two lines; very long names wrap at the readable minimum.
-      while (size > 24 && el.scrollHeight > size * 1.12 * 2 + 2) {
-        el.style.fontSize = `${--size}px`
+      const compact = width < 550
+      let size = title.length > 23 ? (compact ? 30 : 54) : (compact ? 60 : 100)
+      const min = compact ? 24 : 38
+      el.style.display = 'block'
+      const overflows = () => {
+        el.style.fontSize = `${size}px`
+        return el.scrollHeight > parseFloat(getComputedStyle(el).lineHeight) * 2 + 2
       }
+      while (overflows() && size > min) size = Math.max(min, size - 2)
+      setClipped(overflows())
+      el.style.removeProperty('display')
     }
     // Changing the font also changes the observed height. Finish the current
     // resize delivery before fitting again, and coalesce rapid width changes.
@@ -62,12 +70,17 @@ export function CopyTitle({
   return (
     <h1
       ref={heading}
-      className="serif copy-title"
+      className={title.length>23?'copy-title long-title':'copy-title'}
+      title={title}
+      data-expanded={expanded}
+      aria-expanded={clipped?expanded:undefined}
+      onClick={()=>{if(clipped&&!held.current)setExpanded(value=>!value)}}
       tabIndex={0}
       aria-label={title + ' · ' + t('Copier le titre')}
       onPointerDown={(e) => {
         start.current = { x: e.clientX, y: e.clientY }
-        timer.current = setTimeout(copy, 600)
+        held.current = false
+        timer.current = setTimeout(()=>{held.current=true;void copy()}, 600)
       }}
       onPointerMove={(e) => {
         if (Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 10) cancel()
@@ -80,7 +93,8 @@ export function CopyTitle({
         void copy()
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') void copy()
+        if (clipped && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); setExpanded(v=>!v) }
+        else if (e.key === 'Enter') void copy()
       }}
     >
       {title}

@@ -197,7 +197,17 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
         .arg("--osc=no")
         .arg("--osd-font=Inter")
         .arg("--input-default-bindings=yes")
-        .arg("--keep-open=no")
+        .arg(
+            if extra["party"]["canSwitch"] == true
+                && extra["nextVideoId"]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty())
+            {
+                "--keep-open=yes"
+            } else {
+                "--keep-open=no"
+            },
+        )
         .arg("--save-position-on-quit=no")
         .arg("--fullscreen=yes")
         .arg("--ontop=no")
@@ -318,7 +328,12 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
                     duration = 0.0;
                 }
             }
-            publish(&app, &context, position, duration, true, None);
+            // Preserve a pending episode request in the durable progress journal
+            // when the webview is suspended until after mpv has closed.
+            let request = context
+                .as_object_mut()
+                .and_then(|o| o.remove("episodeRequest"));
+            publish(&app, &context, position, duration, true, request.as_ref());
             if let Err(e) = result {
                 if !recoverable {
                     desktop::report_error(&app, e);
@@ -442,6 +457,7 @@ async fn run(
         (11, "chapter-list"),
         (20, "speed"),
         (21, "user-data/primio/party-command"),
+        (22, "eof-reached"),
     ] {
         send(&mut pipe, json!(["observe_property", id, prop])).await?;
     }
@@ -482,6 +498,7 @@ async fn run(
     let mut buffering = false;
     let extra = decoded(&args["playerExtra"])?;
     let mut party = crate::party::Party::new(&extra, context);
+    let mut at_end = false;
     let mut party_timer = tokio::time::interval(Duration::from_millis(240));
     let mut paused = false;
     let mut speed = 1.0;
@@ -541,6 +558,7 @@ async fn run(
                             }
                         },
                         "user-data/primio/party-command"=>if let Some(p) = party.as_mut() { p.command(&event["data"]); },
+                        "eof-reached"=>at_end=event["data"]==true,
                         "user-data/primio/display"=>if let Some(name)=event["data"].as_str() {
                             if app.available_monitors().unwrap_or_default().iter().any(|monitor| monitor.name().is_some_and(|current| current == name)) {
                                 if let Ok(mut saved)=DISPLAY.lock() {*saved=Some(name.to_owned());}
@@ -548,7 +566,7 @@ async fn run(
                         },
                         "time-pos"=>if let Some(v)=event["data"].as_f64(){if v != *position {last_advance=std::time::Instant::now();} *position=v},
                         "duration"=>if let Some(v)=event["data"].as_f64(){*duration=v},
-                        "user-data/primio/request"=>if event["data"]["id"].as_str().is_some(){if event["data"]["completed"]==true && *duration>0.0 {*position = *duration;}publish(app,context,*position,*duration,true,Some(&event["data"]));break},
+                        "user-data/primio/request"=>if event["data"]["id"].as_str().is_some(){if event["data"]["completed"]==true && *duration>0.0 {*position = *duration;}context["episodeRequest"]=event["data"].clone();break},
                         "user-data/primio/track-preferences"=>if event["data"].is_object(){context["trackPreferences"]=event["data"].clone();publish(app,context,*position,*duration,false,None);},
                         "user-data/primio/watched"=>if event["data"]["videoId"].is_string() && event["data"]["watched"].is_boolean() {
                             let mut change=event["data"].clone();change["updatedAt"]=json!(desktop::now());
@@ -603,11 +621,22 @@ async fn run(
                 }
             },
             _=party_timer.tick(), if party.is_some() && loaded =>{
+                if at_end && *duration > 0. {
+                    if crate::playback_sync::interrupted(*position, *duration) {
+                        return Err("Stream interrupted".into());
+                    }
+                    *position = *duration;
+                    if !party.as_mut().is_some_and(|p| p.hold_end()) { break; }
+                }
                 let state = crate::party::State { position:*position, paused:paused || buffering, speed };
                 if let Some(change)=party.as_mut().and_then(|p|p.tick(app,state)){
                     if let Some(value)=change.seek{send(&mut writer,json!(["seek",value,"absolute+exact"])).await?;}
                     if let Some(value)=change.speed{send(&mut writer,json!(["set_property","speed",value])).await?;}
                     if let Some(value)=change.pause{send(&mut writer,json!(["set_property","pause",value])).await?;}
+                }
+                if let Some(id) = party.as_mut().and_then(|p|p.take_transition()) {
+                    context["episodeRequest"]=json!({"id":id,"auto":true});
+                    break;
                 }
                 if let Some(view) = party.as_mut().and_then(|p|p.take_view()) {
                     send(&mut writer,json!(["script-message","primio-party",view.to_string()])).await?;

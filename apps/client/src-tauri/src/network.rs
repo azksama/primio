@@ -219,6 +219,7 @@ pub async fn api_request(
         "/app-release",
         "/app-release?channel=preview",
         "/account/party",
+        "/account/circles",
         "/account/reviews",
     ]
     .contains(&path)

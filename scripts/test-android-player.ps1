@@ -100,8 +100,8 @@ try {
  if($TestClass -eq 'fr.azks.primio.PlayerFlowTest'){
   $tests=@($result -match '^INSTRUMENTATION_STATUS: test=.+' | Sort-Object -Unique)
   $passed=@($result -match '^INSTRUMENTATION_STATUS_CODE: 0$')
-  if($result -notcontains 'OK (22 tests)' -or $tests.Count -ne 22 -or $passed.Count -ne 22){
-   throw 'Expected all 22 PlayerFlowTest cases to pass'
+  if($result -notcontains 'OK (23 tests)' -or $tests.Count -ne 23 -or $passed.Count -ne 23){
+   throw 'Expected all 23 PlayerFlowTest cases to pass'
   }
  }
 } finally {

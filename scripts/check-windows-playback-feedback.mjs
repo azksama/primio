@@ -6,7 +6,7 @@ import { mkdir, writeFile, readFile, access } from 'node:fs/promises'
 import net from 'node:net'
 import path from 'node:path'
 const root = path.resolve(import.meta.dirname, '..')
-const output = path.join(root, '.impeccable/review/playback-feedback/windows')
+const output = process.env.PRIMIO_PARTY_QA ?? path.join(root, '.impeccable/review/playback-feedback/windows')
 const binary = process.env.PRIMIO_MPV ?? path.join(root, 'apps/client/src-tauri/resources/windows/mpv/primio-player.exe')
 const video = process.env.PRIMIO_QA_VIDEO ?? path.join(output, 'fixture-4x3.mp4')
 await access(binary)
@@ -35,8 +35,9 @@ const episodes = [
   { id: 's2e1', season: 2, episode: 1, title: 'Next season', watched: false },
 ]
 const base = { locale: 'en', title: 'QA Show · Episode 20', currentVideoId: 's1e20', nextVideoId: 's1e21', episodes,
+  displayTitle: 'QA SHOW', episodeLabel: 'Saison 1  ·  Épisode 20',
   autoSkipIntro: true, autoNextEpisode: true, reduceMotion: true,
-  theme: { material: 'glass', accent: '#26CBA8', background: '#000000', surface: '#121212', text: '#FFFFFF', muted: '#C4C4C4' } }
+  theme: { material: 'glass', accent: '#FFD15A', background: '#000000', surface: '#121212', text: '#FFFFFF', muted: '#C4C4C4' } }
 const cases = []
 async function player(name, extra, inspect) {
   if (process.env.PRIMIO_PLAYER_CASES && !process.env.PRIMIO_PLAYER_CASES.split(',').includes(name)) return
@@ -45,7 +46,7 @@ async function player(name, extra, inspect) {
   const images = path.join(directory, 'images')
   await mkdir(images, { recursive: true })
   // Raw thumbnail fixture has the same format as the Rust artwork downloader.
-  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', video, '-frames:v', '1', '-vf', 'scale=128:72', '-pix_fmt', 'bgra', '-f', 'rawvideo', '-y', path.join(images, 'episode-20-128-72.bgra')], { windowsHide: true })
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', video, '-frames:v', '1', '-vf', 'scale=268:139', '-pix_fmt', 'bgra', '-f', 'rawvideo', '-y', path.join(images, 'episode-20-268-139.bgra')], { windowsHide: true })
   const config = path.join(directory, 'player.json'), log = path.join(directory, 'mpv.log')
   await writeFile(config, JSON.stringify({ ...base, episodeImagePath: images.replaceAll('\\', '/'), ...extra }))
   const pipe = `\\\\.\\pipe\\primio-playback-feedback-${process.pid}-${name}`
@@ -112,11 +113,13 @@ await player('party', {party:true,locale:'fr',theme:{material:'glass'}},async ({
   people[1].state='ready'
   await send({})
   assert.equal((await ui()).panel,'')
-  const m={author:people[1].id,name:'Sam',text:'Vous êtes prêts ? On commence !'}
+  const m={sentAt:Date.now(),author:people[1].id,name:'Sam',text:'Vous êtes prêts ? On commence !'}
   await send({messages:[m],notices:[m]})
   await capture('bubble')
   await delay(4100)
   await capture('gone')
+  await send({reactions:[{id:1,emoji:'🔥'},{id:1,emoji:'🔥'},{id:2,emoji:'invalid'}],canAdvance:true})
+  await capture('reaction')
   await command('keypress','t')
   await delay(150)
   assert.equal((await ui()).panel,'party')
@@ -128,9 +131,18 @@ await player('party', {party:true,locale:'fr',theme:{material:'glass'}},async ({
   const sent=await get('user-data/primio/party-command')
   assert.equal(sent.action,'chat')
   assert.equal(sent.text,'Salut !')
-  await click(860,150)
+  await click(777,658)
+  await click(871,600)
+  const reaction=await get('user-data/primio/party-command')
+  assert.equal(reaction.action,'react')
+  assert.equal(reaction.emoji,'😂')
+  await click(1135,52)
+  await capture('people')
+  await click(1110,656)
+  assert.equal((await get('user-data/primio/party-command')).action,'next')
+  await click(1220,208)
   await capture('roster')
-  await click(1050,290)
+  await click(906,263)
   const transfer=await get('user-data/primio/party-command')
   assert.equal(transfer.action,'control')
   assert.equal(transfer.target,people[1].id)
@@ -160,22 +172,27 @@ await player('segments', { skipSegments: [{ start: 12, end: 20, kind: 'intro' },
   await until(() => get('user-data/primio/countdown'), c => !c.visible && c.key === '', 'cancelled countdown')
   await seek(13)
   assert(Math.abs(await get('time-pos') - 13) < .15, 'Cancelled opening remains watchable')
+  await capture('skip-intro')
   await click(1100, 564)
   await until(() => get('time-pos'), p => Math.abs(p - 20) < .15, 'manual skip after cancellation')
   await command('script-message-to', 'primio_ui', 'open', 'episodes')
   const artwork = await until(() => get('user-data/primio/episode-images'), r => r?.indices?.length > 0, 'current episode scrolling')
-  assert.deepEqual(artwork.indices, [17, 18, 19, 21, 22], 'Episode 20 is centered with its thumbnail fixture present')
+  assert.deepEqual(artwork.indices, [18, 19, 21, 22], 'Episode 20 is centered with its thumbnail fixture present')
   await capture('episodes-current')
-  await click(1208, 335)
+  await click(401, 525)
+  await until(() => get('user-data/primio/ui'), ui => ui.selectedVideoId === 's1e19', 'preview previous episode')
+  await click(206, 371)
   await until(() => get('user-data/primio/watched'), w => w?.videoId === 's1e19' && w.watched === true)
   assert.equal((await get('user-data/primio/ui')).panel, 'episodes', 'Marking watched keeps the list open')
-  await click(1208, 335)
+  await click(206, 371)
   await until(() => get('user-data/primio/watched'), w => w?.videoId === 's1e19' && w.watched === false)
   assert.equal((await get('user-data/primio/ui')).panel, 'episodes', 'Marking unwatched keeps the list open')
+  await command('keypress', 'RIGHT')
+  await delay(120)
   await command('keypress', 'WHEEL_DOWN')
   await until(() => get('user-data/primio/episode-images'), r => r.indices.at(-1) === 23, 'scroll to next episode')
   await command('keypress', 'WHEEL_UP')
-  await until(() => get('user-data/primio/episode-images'), r => r.indices[0] === 17, 'scroll back')
+  await until(() => get('user-data/primio/episode-images'), r => r.indices[0] === 18, 'scroll back')
   await command('script-message-to', 'primio_ui', 'close')
   await seek(60)
   assert.equal(await get('user-data/primio/inferred-watched').catch(() => undefined), undefined, 'Exactly 50% does not infer watched')
@@ -245,13 +262,13 @@ await player('screens-and-seasons', { displays, autoNextEpisode: false }, async 
   await until(() => get('user-data/primio/ui'), ui => ui.panel === 'displays', 'screen icon')
   await click(836, 360 - (102 + displays.length * 60) / 2 + 38)
   await until(() => get('user-data/primio/ui'), ui => !ui.panel, 'panel close')
-  await click(1190, 43)
+  await click(1230, 43)
   await until(() => get('user-data/primio/ui'), ui => ui.panel === 'episodes', 'episode header')
   await capture('season-in-header')
-  await click(1070, 60)
-  await click(980, 234)
+  await click(345, 445)
+  await until(() => get('user-data/primio/ui'), ui => ui.season === 2 && ui.selectedVideoId === 's2e1', 'switch season')
   await capture('season-two')
-  await click(930, 150)
+  await click(74, 371)
   await until(() => get('user-data/primio/request'), r => r?.id === 's2e1', 'episode selected from season two')
 })
 await player('multimonitor-focus', { displays, episodes: [], autoNextEpisode: false }, async ({ command, get, click, capture, seek }) => {

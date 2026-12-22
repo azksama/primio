@@ -13,6 +13,16 @@ import android.widget.*
 import kotlin.math.*
 
 object PrimioStyle {
+ private var displayFace:Typeface?=null
+ private var readingFace:Typeface?=null
+ fun display(c:Context)=displayFace?:Typeface.createFromAsset(c.assets,"fonts/barlow-condensed.ttf").also{displayFace=it}
+ fun body(c:Context)=readingFace?:Typeface.createFromAsset(c.assets,"fonts/dm-sans.ttf").also{readingFace=it}
+ fun bare(c:Context)=android.graphics.drawable.StateListDrawable().apply{
+  fun ring()=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(0x35000000);setStroke(dp(c,2),palette(c).accent)}
+  addState(intArrayOf(android.R.attr.state_focused),ring())
+  addState(intArrayOf(android.R.attr.state_pressed),ring())
+  addState(intArrayOf(),ColorDrawable(Color.TRANSPARENT))
+ }
  val ivory=Color.rgb(247,249,250)
  fun dp(c:Context,n:Int)=(n*c.resources.displayMetrics.density).toInt()
  fun palette(c:Context)=PrimioPalette.from(c)
@@ -24,7 +34,7 @@ object PrimioStyle {
  fun glass(c:Context,radius:Int=26):android.graphics.drawable.Drawable=if(palette(c).neumorphic)PrimioRelief(palette(c),c.resources.displayMetrics.density,dp(c,radius).toFloat()) else originalGlass(c,radius)
  fun field(c:Context,radius:Int=16):android.graphics.drawable.Drawable=if(palette(c).neumorphic)PrimioRelief(palette(c),c.resources.displayMetrics.density,dp(c,radius).toFloat(),true) else originalGlass(c,radius)
  fun focusGlass(c:Context,radius:Int=26):android.graphics.drawable.Drawable=if(palette(c).neumorphic)glass(c,radius) else android.graphics.drawable.StateListDrawable().apply{addState(intArrayOf(android.R.attr.state_focused),originalGlass(c,radius).apply{setStroke(dp(c,3),ivory)});addState(intArrayOf(android.R.attr.state_pressed),originalGlass(c,radius).apply{setStroke(dp(c,2),ivory)});addState(intArrayOf(),originalGlass(c,radius))}
- fun text(c:Context,label:String,size:Float=15f)=TextView(c).apply{text=label;textSize=size;setTextColor(palette(c).text);fontFeatureSettings="tnum"}
+ fun text(c:Context,label:String,size:Float=15f)=TextView(c).apply{text=label;textSize=size;typeface=body(c);setTextColor(palette(c).text);fontFeatureSettings="tnum"}
  fun button(c:Context,label:String,description:String=label,action:()->Unit)=text(c,label,15f).apply{contentDescription=description;gravity=Gravity.CENTER;minHeight=dp(c,48);minWidth=dp(c,48);setPadding(dp(c,16),dp(c,10),dp(c,16),dp(c,10));background=focusGlass(c);isClickable=true;isFocusable=true;setOnClickListener{action()}}
 }
 
@@ -138,8 +148,9 @@ class PrimioTimeline(context:Context):View(context) {
   canvas.drawRoundRect(left,y-half,x,y+half,radius,radius,paint)
   paint.color=0xaaffffff.toInt()
   segments.forEach{(start,end)->canvas.drawRect(left+(right-left)*start,y-half,left+(right-left)*end,y+half,paint)}
-  paint.color=accent
-  canvas.drawCircle(x,y,(if(dragging || isFocused)9 else 6)*density,paint)
+  paint.color=Color.WHITE
+  val marker=(if(dragging||isFocused)2.5f else 1.5f)*density
+  canvas.drawRoundRect(x-marker,y-7*density,x+marker,y+7*density,marker,marker,paint)
  }
  private fun drawRelief(canvas:Canvas){
   val palette=PrimioStyle.palette(context);val left=14*density;val right=width-left;val y=height/2f;val half=4*density;val x=left+(right-left)*fraction
@@ -171,9 +182,10 @@ class PrimioTimeline(context:Context):View(context) {
 }
 
 class PrimioIconButton(context:Context,symbol:String,description:String,action:()->Unit):View(context) {
+ var unread=false;set(value){if(field!=value){field=value;invalidate()}}
  var symbol=symbol;set(value){if(field!=value){field=value;invalidate()}}
  private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=PrimioStyle.palette(context).text;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND;strokeWidth=1.8f}
- init{contentDescription=description;isClickable=true;isFocusable=true;background=PrimioStyle.focusGlass(context,99);minimumHeight=PrimioStyle.dp(context,48);minimumWidth=PrimioStyle.dp(context,48);setOnClickListener{action()}}
+ init{contentDescription=description;isClickable=true;isFocusable=true;background=if(PrimioStyle.palette(context).neumorphic)PrimioStyle.focusGlass(context,99) else PrimioStyle.bare(context);minimumHeight=PrimioStyle.dp(context,48);minimumWidth=PrimioStyle.dp(context,48);setOnClickListener{action()}}
  override fun onDraw(canvas:Canvas){
   super.onDraw(canvas)
   val theme=PrimioStyle.palette(context)
@@ -191,11 +203,54 @@ class PrimioIconButton(context:Context,symbol:String,description:String,action:(
    canvas.restore()
    return
   }
-  paint.color=theme.text
+  paint.color=if(symbol=="send"&&androidx.core.graphics.ColorUtils.calculateLuminance(theme.accent)>.179)0xff131310.toInt() else if(isSelected)theme.accent else theme.text
   val size=PrimioStyle.dp(context,if(symbol=="play"||symbol=="pause")36 else 24).toFloat();val saved=canvas.save();canvas.translate((width-size)/2,(height-size)/2);canvas.scale(size/24,size/24);paint.style=Paint.Style.STROKE
   (PrimioIcons.paths[symbol]?:PrimioIcons.paths.getValue("pause")).forEach{canvas.drawPath(it,paint)};canvas.restoreToCount(saved)
+  if(unread){paint.style=Paint.Style.FILL;paint.color=theme.accent;canvas.drawCircle(width*.72f,height*.28f,PrimioStyle.dp(context,5).toFloat(),paint)}
  }
  override fun onInitializeAccessibilityNodeInfo(info:AccessibilityNodeInfo){super.onInitializeAccessibilityNodeInfo(info);info.className="android.widget.Button"}
+}
+
+/** Subtle manual action over video, with no change of hue on focus or press. */
+class PrimioShortcut(context:Context,label:String,action:()->Unit):TextView(context) {
+ private fun dp(value:Int)=PrimioStyle.dp(context,value)
+ private val line=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=0xbcffffff.toInt()}
+ var fraction=0f
+  set(value){if(value!=field){field=value.coerceIn(0f,1f);invalidate()}}
+ init {
+  text=label
+  gravity=Gravity.CENTER
+  typeface=Typeface.create(PrimioStyle.body(context),Typeface.BOLD)
+  setTextColor(Color.WHITE)
+  setSingleLine()
+  ellipsize=android.text.TextUtils.TruncateAt.END
+  maxWidth=(resources.displayMetrics.widthPixels*.55f).toInt()
+  textSize=14f
+  setPadding(dp(17),0,dp(19),0)
+  val symbol=PrimioIconDrawable(context,"skip").apply {
+   setBounds(0,0,dp(20),dp(20))
+   colorFilter=PorterDuffColorFilter(Color.WHITE,PorterDuff.Mode.SRC_IN)
+  }
+  setCompoundDrawablesRelative(symbol,null,null,null)
+  compoundDrawablePadding=dp(9)
+  fun plate(active:Boolean)=GradientDrawable().apply {
+   cornerRadius=dp(24).toFloat()
+   setColor(if(active)0xe8252b33.toInt() else 0xca0d1117.toInt())
+   setStroke(dp(1),if(active)0x99ffffff.toInt() else 0x36ffffff)
+  }
+  background=android.graphics.drawable.StateListDrawable().apply{
+   addState(intArrayOf(android.R.attr.state_pressed),plate(true))
+   addState(intArrayOf(android.R.attr.state_focused),plate(true))
+   addState(intArrayOf(),plate(false))
+  }
+  isFocusable=true
+  setOnClickListener{action()}
+ }
+ override fun onDraw(canvas:Canvas){
+  super.onDraw(canvas)
+  val inset=dp(24).toFloat()
+  if(fraction>0)canvas.drawRoundRect(inset,height-dp(2).toFloat(),inset+(width-inset*2)*fraction,height.toFloat(),2f,2f,line)
+ }
 }
 
 class PrimioCountdown(context:Context):View(context) {

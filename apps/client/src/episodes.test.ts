@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { episodeQueue, watchVideoId } from './episodes'
+import { episodeQueue, playbackMeta, watchVideoId } from './episodes'
 const meta = {
   id: 'series',
   name: 'Series',
@@ -13,6 +13,29 @@ const meta = {
   ],
 }
 describe('episode queue', () => {
+  it('keeps real numbers, cross-season order and first matching progress in a long series', () => {
+    const videos = Array.from({ length: 2400 }, (_, i) => ({
+      id: 'long-' + i, episode: 1 + (i % 40), season: Math.floor(i / 40) + 1,
+      title: 'Episode ' + i, thumbnail: 'https://example.org/' + i,
+    }))
+    const series = { ...meta, videos: [...videos].reverse() }
+    const progress = videos.slice(0, 2040).map((v, i) => ({
+      type: meta.type, id: meta.id, name: meta.name, videoId: v.id,
+      duration: 100, position: 100, updatedAt: i + 1,
+    }))
+    const last = progress[2039]!
+    const entries = [{ ...last, type: 'anime', position: 1 }, { ...last, position: 50 }, ...progress]
+    const queue = episodeQueue(series, last.videoId, Date.now(), true, entries)
+    const journal = playbackMeta(series, last.videoId)
+    expect(journal.seasonCount).toBe(60)
+    expect(journal.videos).toEqual([{ ...videos[2039], title: '' }])
+    expect(JSON.stringify(journal).length).toBeLessThan(512)
+    expect(queue.episodes).toHaveLength(2400)
+    expect(queue.episodes[2039]).toMatchObject({ season: 51, episode: 40, current: true, position: 50, thumbnail: '' })
+    expect(queue.episodes[2040]).toMatchObject({ season: 52, episode: 1, thumbnail: '' })
+    expect(queue.nextVideoId).toBe('long-2040')
+    expect(watchVideoId(series, progress)).toBe('long-2040')
+  })
   it('transfers measured progress even when a manual watched status overrides it', () => {
     const saved = { id: meta.id, name: meta.name, type: meta.type, videoId: 's1e1', position: 45, duration: 100, updatedAt: 1, watched: false }
     expect(episodeQueue(meta, 's1e1', Date.now(), false, [saved]).episodes.find(v => v.id === 's1e1'))

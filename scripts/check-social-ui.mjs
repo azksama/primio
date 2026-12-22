@@ -17,6 +17,7 @@ try {
     window.actions=[]
     window.lookups=[]
     const entry={id:'review',body:'Une réussite !',created_at:'2026-03-03'}
+    const participants=['Lou','Mina','Sam'].map((name,i)=>({id:String(i),name,state:i===0?'choosing':'ready',host:i===0,control:i===0,eligible:true}))
     const room={name:'QA movie',type:'movie',id:'tt1234567',videoId:'tt1234567',code:'ABCDEFGHIJKLMNOP',count:1,capacity:8,paused:true,position:72}
     bridge.invoke=async(command,args={})=>{
       if(command==='secure_read'){
@@ -49,7 +50,8 @@ try {
         }
         if(path==='/account/party'){
           window.actions.push(body.action)
-          return {...room,host:body.action==='create'||body.action==='status'}
+          if(body.action==='peek' && !['F7KP4M2Q',room.code].includes(body.code))throw {status:404}
+          return {...room,...(body.action==='peek'?{}:{participants,me:'0',readyCount:2,count:3,joinCode:'F7KP4M2Q'}),host:body.action==='create'||body.action==='status'}
         }
       }
       return invoke(command,args)
@@ -70,14 +72,17 @@ try {
   await input.press('Enter')
   await expect(page.locator('.primio-average')).toContainText('7/10')
   await expect.poll(()=>page.evaluate(()=>window.lookups.length)).toBeGreaterThan(0)
+  await page.locator('.section-about').click()
   await page.locator('.watch-controls .personal-score:not(.reviews-toggle)').click()
   await page.locator('.score-values button').nth(7).click()
   await expect(page.locator('.primio-average')).toContainText(/7[.,]5\/10 · 2 votes/)
   expect(await page.evaluate(()=>window.actions)).toEqual(['score','vote'])
+  await page.locator('.section-main').click()
   await capture('social')
-  await page.locator('.reviews-toggle').click()
-  const modal=page.locator('dialog.reviews-dialog')
+  await page.locator('.section-reviews').click()
+  const modal=page.locator('.reviews-pane')
   await expect(modal).toContainText('Une réussite')
+  await modal.locator('.reviews-summary .secondary').click()
   await modal.locator('textarea').fill('Magnifique.')
   expect(await page.evaluate(()=>window.actions)).not.toContain('publish')
   await capture('reviews')
@@ -87,12 +92,16 @@ try {
   await modal.locator('article').last().locator('button').first().click()
   await expect(modal.locator('article')).toHaveCount(1)
   await expect(modal.locator('article')).toContainText('Magnifique.')
-  await page.keyboard.press('Escape')
+  await page.locator('.section-main').click()
   await page.locator('.detail-more').click()
   await page.locator('.detail-action').filter({hasText:'Watch Party'}).click()
   const party=page.locator('.party-dialog')
   await party.locator('.primary').click()
-  await expect(party.locator('input[readonly]')).toHaveValue('https://primio.azks.fr/watch#ABCDEFGHIJKLMNOP')
+  await expect(party.locator('.invite-code')).toHaveText('F7KP-4M2Q')
+  await capture('party-created')
+  await party.locator('.invite-code').click()
+  expect(await page.evaluate(()=>window.copied)).toBe('F7KP-4M2Q')
+  await party.locator('.invitation-heading button').click()
   await party.locator('.party-share button').first().click()
   expect(await page.evaluate(()=>window.copied)).toBe('https://primio.azks.fr/watch#ABCDEFGHIJKLMNOP')
   await capture('party')
@@ -104,7 +113,9 @@ try {
     await page.locator('[data-destination=party]').click()
     await party.locator('input').fill('https://example.invalid/watch#ABCDEFGHIJKLMNOP')
     await expect(party.locator('.primary')).toBeDisabled()
-    await party.locator('input').fill('https://primio.azks.fr/watch#ABCDEFGHIJKLMNOP')
+    await party.locator('input').fill('f7kp4m2q')
+    await expect(party.locator('input')).toHaveValue('F7KP-4M2Q')
+    await capture('party-code')
     await party.locator('.primary').click()
     await expect(party).toContainText('QA movie')
     expect(await page.evaluate(()=>window.actions)).not.toContain('join')

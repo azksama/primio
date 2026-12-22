@@ -12,7 +12,9 @@ import { ChatSettings } from './chatgpt'
 import { Captcha } from './Captcha'
 import { useDiscord, DiscordSettings } from './discord'
 import { QuickSearch } from './quick-search'
-import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room } from './watch-party'
+import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room, type PartySeed } from './watch-party'
+import { Circles, type Media as CircleMedia } from './circles'
+import { useEvenings, EveningInvitations } from './evenings'
 import { UsersRound, Layers3, FolderPlus } from 'lucide-react'
 import { Captions, ChevronLeft as Previous, ChevronRight as Next, Info as DetailsIcon, Ellipsis } from 'lucide-react'
 import { allowMotion, motionOut, useBannerImage } from './motion'
@@ -65,7 +67,7 @@ import {
 import { matchesDiscovery, type DiscoveryFilters } from './discovery'
 import { loadLocale, localeReady, setLocale } from './i18n'
 import { Recommendations, RelatedTitles, useAnimePool } from './recommendations'
-import { episodeQueue, playbackTitle, watchVideoId } from './episodes'
+import { episodeQueue, playbackMeta, playbackTitle, watchVideoId } from './episodes'
 import { version } from '../package.json'
 import { MediaImage, CardSkeleton } from './media-image'
 import {
@@ -294,9 +296,12 @@ export default function App() {
   const [refreshingDetail, setRefreshingDetail] = useState(false)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailActions, setDetailActions] = useState(false)
+  const [detailSection, setDetailSection] = useState<'main'|'about'|'reviews'|'similar'>('main')
   const [selected, setSelected] = useState<Meta | null>(null),
     [sourceTarget, setSourceTarget] = useState<SourceTarget | null>(null)
   const [invitation, setInvitation] = useState<Invitation | null>(null)
+  const [circles, setCircles] = useState<{seed?: PartySeed; invite?: string; initialId?:string} | null>(null)
+  const startingCircle = useRef(false)
   const sourceEpisode = sourceTarget?.meta.videos?.find(v => v.id === sourceTarget.id)
   const sourceProgress = sourceTarget && findProgress(state.progress, sourceTarget.meta.type, sourceTarget.id)
   const resumeAt = sourceTarget?.party ? Math.floor(sourceTarget.party.position) : sourceProgress && !isWatched(sourceProgress) && state.settings.rememberPosition ? Math.floor(sourceProgress.position) : 0
@@ -349,6 +354,7 @@ export default function App() {
     if (previousPlaybackScope.current === playbackScope) return
     previousPlaybackScope.current = playbackScope
     setInvitation(invite => invite?.code ? {code:invite.code} : null)
+    setCircles(previous => previous?.invite ? { invite: previous.invite } : null)
     clearMetadataCache()
     warmNext.current = null
     warmed.current = null
@@ -607,6 +613,9 @@ export default function App() {
       setPendingLink('')
       if (link.kind === 'party') {
         setInvitation({code:link.code})
+      } else if (link.kind === 'circle') {
+        setCircles({invite:link.code})
+        if (!token) setAuthOpen(true)
       } else if (link.kind === 'addon') {
         setAddonInput(link.url)
         setCandidate(null)
@@ -750,6 +759,7 @@ export default function App() {
   )
   async function details(meta: Meta, refresh = false) {
     setRefreshingDetail(refresh)
+    if (!refresh) setDetailSection('main')
     savePageScroll()
     const seq = ++detailSequence.current
     const active = () => seq === detailSequence.current
@@ -800,6 +810,32 @@ export default function App() {
 
   const discord = useDiscord(playbackScope, token, ready && !onboarding && !profileGate && !profileLocked && !loggingOut && !expired, playback)
   const unlocked = ready && !onboarding && !profileGate && !profileLocked && !playback
+  const evenings = useEvenings(ready, token, email, unlocked && !expired, !!circles, language)
+  function showCircles(seed?: PartySeed) {
+    if (!token || expired) {
+      setAuthOpen(true)
+      return
+    }
+    setCircles({seed})
+  }
+  async function startCircle(circleId: string, media: CircleMedia) {
+    if (startingCircle.current) return
+    startingCircle.current = true
+    try {
+      const session = await partyRequest(token, 'create', {circleId, ...media, position: 0})
+      if (previousPlaybackScope.current !== playbackScope) {
+        void partyRequest(token,'leave',{code:session.code}).catch(() => {})
+        return
+      }
+      setCircles(null)
+      void chooseSources({ id:session.id, name:session.name, type:session.type },session.videoId,undefined,true,session)
+    } catch (error) {
+      if (previousPlaybackScope.current === playbackScope)
+        notify(t((error as {status?:number}).status === 409
+          ? 'Une séance est déjà en cours dans ce salon.'
+          : 'Séance indisponible. Vérifiez le lien et votre connexion.'))
+    } finally { startingCircle.current = false }
+  }
   useEffect(() => {
     if (!unlocked) { setQuickSearch(false); setQuickAdd(undefined); return }
     const shortcut = (e: KeyboardEvent) => {
@@ -870,7 +906,7 @@ export default function App() {
     party?: Room,
   ) {
     if (party?.participants?.some(p => p.id === party.me && p.state !== "choosing")) {
-      void partyRequest(token,"choosing",{code:party.code}).catch(() => {})
+      void partyRequest(token,"choosing",{code:party.code, epoch:party.epoch}).catch(() => {})
     }
     setSourceTarget({ meta, id: id ?? meta.id, party })
     setSourceList([])
@@ -904,7 +940,7 @@ export default function App() {
             !result.groups.some(g => g.key === saved.provider && g.pending)) {
           early = previouslyUsedSource(ordered, state.settings, meta, videoId).then(async stream => {
             if (!stream || seq !== sourceSequence.current || launchLock.current) return false
-            await play(stream, { meta, id: videoId })
+            await play(stream, { meta, id: videoId, party })
             return true
           }).catch(() => false)
         }
@@ -930,7 +966,7 @@ export default function App() {
           (preferredAddon ? matching.equivalent : undefined))
       if (seq !== sourceSequence.current) return
       if (nextStream) {
-        await play(nextStream, { meta, id })
+        await play(nextStream, { meta, id, party })
         return
       }
       setSourceError(
@@ -1045,18 +1081,36 @@ export default function App() {
       return
     handledEpisode.current = event.actionId
     const current = playback
-    if (current.party && event.requestedVideoId !== current.videoId) void partyRequest(token,'leave',{code:current.party.code}).catch(() => {})
+    // Both players can emit a second close event during teardown. The new
+    // episode owns the same room and must not be disconnected by that event.
+    current.closed = true
+    const party = current.party
     sourceResume.current =
       event.requestedVideoId === current.videoId
         ? { videoId: current.videoId, position: event.position }
         : null
     setPlayback(null)
+    if (party && event.requestedVideoId !== current.videoId) {
+      const nextId = event.requestedVideoId
+      const sequence = ++sourceSequence.current
+      const next = { ...party, videoId: nextId, position: 0, epoch: (party.epoch ?? 0) + 1,
+        participants: undefined, waiting: true }
+      void partyRequest(token, 'status', {code: party.code}).then(snapshot => {
+        if (sequence !== sourceSequence.current || playbackScope !== previousPlaybackScope.current) return
+        void chooseSources(current.meta, snapshot.videoId, current.stream.addonName, false,
+          {...snapshot, advertise:party.advertise})
+      }, () => {
+        if (sequence === sourceSequence.current && playbackScope === previousPlaybackScope.current)
+          void chooseSources(current.meta, nextId, undefined, true, next)
+      })
+      return
+    }
     void chooseSources(
       current.meta,
       event.requestedVideoId,
       event.autoPlay ? current.stream.addonName : undefined,
       !event.autoPlay,
-      event.requestedVideoId === current.videoId ? current.party : undefined,
+      party,
     )
   }
   async function play(stream: Stream, override?: SourceTarget, retry?: Recovery) {
@@ -1099,8 +1153,12 @@ export default function App() {
       const { subs, segments, afterOpen } = extras.snapshot(stream.subtitles ?? [])
       const fingerprint = remembered.sourcePreferences?.find(p => p.contentId === target.meta.type + ':' + target.meta.id && p.videoId === target.id)?.fingerprint
       if (target.party) {
-        const status = await partyRequest(token,'loading',{code:target.party.code})
+        const status = await partyRequest(token,'loading',{code:target.party.code,epoch:target.party.epoch})
         if (sequence !== sourceSequence.current) return
+        if (status.videoId !== target.id || status.epoch !== target.party.epoch) {
+          void chooseSources(target.meta, status.videoId, undefined, true, status)
+          return
+        }
         target.party = {...status, advertise:target.party.advertise}
       }
       const position = target.party ? target.party.position : retry?.position ?? (
@@ -1123,6 +1181,7 @@ export default function App() {
       setPlayback(p)
       if (native) {
         const queue = episodeQueue(target.meta, target.id, Date.now(), hideSpoilers, state.progress)
+        const currentEpisode = queue.episodes.find(item => item.current)
         const current = () => currentPlayback.current === p && previousPlaybackScope.current === playbackScope
         warmNext.current = autoNextEpisode && queue.nextVideoId && !external && !target.party ? event => {
           if (!current() || event.updatedAt < p.startedAt || event.context?.videoId !== p.videoId ||
@@ -1142,10 +1201,16 @@ export default function App() {
           playerExtra: JSON.stringify({
             theme: resolveTheme(plugins, state.settings.oledAccent),
             mediaSession,
-            party: target.party && {code:target.party.code,host:target.party.host,revision:target.party.revision,lastMessage:target.party.lastMessage},
+            party: target.party && {code:target.party.code,host:target.party.host,revision:target.party.revision,
+              lastMessage:target.party.lastMessage,lastReaction:target.party.lastReaction,epoch:target.party.epoch,
+              canSwitch:target.party.canSwitch,autoNext:autoNextEpisode && !target.meta.shuffleEpisode},
             shuffleEpisode: target.meta.shuffleEpisode,
             ...queue,
             ...options,
+            displayTitle: target.meta.name.toLocaleUpperCase(language),
+            episodeLabel: currentEpisode?.episode
+              ? t('Saison {n}', {n:currentEpisode.season}) + '  ·  ' + t('Épisode {n}', {n:currentEpisode.episode})
+              : undefined,
             autoNextEpisode: !target.party && !target.meta.shuffleEpisode && autoNextEpisode,
             trackPreferences: state.settings.trackPreferences?.find(
               (p) => p.contentId === target.meta.id,
@@ -1156,24 +1221,7 @@ export default function App() {
             discordRelay: discord.relay,
             profileId: state.activeProfileId,
             accountId: token ? email : 'local',
-            meta: {
-              shuffleEpisode: target.meta.shuffleEpisode,
-              id: target.meta.id,
-              type: target.meta.type,
-              name: target.meta.name,
-              poster: target.meta.poster,
-              category: target.meta.category,
-              seasonCount:
-                target.meta.seasonCount ??
-                (target.meta.videos
-                  ? new Set(
-                      target.meta.videos
-                        .filter((v) => (v.season ?? 1) > 0)
-                        .map((v) => v.season ?? 1),
-                    ).size
-                  : undefined),
-              videos: target.meta.videos?.map(v => ({ id: v.id, title: '', season: v.season, episode: v.episode, thumbnail: v.thumbnail })),
-            },
+            meta: playbackMeta(target.meta, target.id),
             videoId: target.id,
             sourceFingerprint: fingerprint,
           }),
@@ -1209,7 +1257,7 @@ export default function App() {
       if (sequence === sourceSequence.current) {
         setState(s => ({ ...s, settings: failSavedSource(s.settings, target.meta, target.id, currentPlayback.current?.fingerprint) }))
         setPlayback(null)
-        if (target.party) void partyRequest(token,'choosing',{code:target.party.code}).catch(() => {})
+        if (target.party) void partyRequest(token,'choosing',{code:target.party.code,epoch:target.party.epoch}).catch(() => {})
         if (retry) setSourceTarget(target)
         setSourceError(message(e))
       }
@@ -1283,6 +1331,7 @@ export default function App() {
             (p) => p.contentId === item.meta.meta.id,
           ),
           title: item.title,
+          displayTitle: item.meta.meta.name.toLocaleUpperCase(language),
           ...episodeQueue(
             item.meta.meta,
             item.meta.videoId,
@@ -1293,7 +1342,7 @@ export default function App() {
           context: {
             profileId: state.activeProfileId,
             accountId: token ? email : 'local',
-            meta: item.meta.meta,
+            meta: playbackMeta(item.meta.meta, item.meta.videoId),
             videoId: item.meta.videoId,
           },
           position: state.settings.rememberPosition
@@ -1667,6 +1716,9 @@ export default function App() {
       ))}
       <button className="settings-link glass" data-destination="party" onClick={()=>setInvitation({})}>
         <UsersRound /><span><strong>Watch Party</strong></span><ChevronRight />
+      </button>
+      <button className="settings-link glass" data-destination="circles" onClick={()=>showCircles()}>
+        <UsersRound /><span><strong>{t('Salons entre amis')}</strong></span><ChevronRight />
       </button>
     </aside>
   )
@@ -2201,26 +2253,28 @@ export default function App() {
         {visitedPages.current.has(state.activeProfileId + ':home') && homePage}
         {visitedPages.current.has(state.activeProfileId + ':explore') && explorePage}
         {selected ? (
-          <main className="detail">
+          <main className="detail feature-detail">
             <div className="detail-art">
               <MediaImage key={screenKey} src={selected.background ?? selected.poster} fallback={selected.poster} eager retain />
               {!isDesktop() && <div className="detail-toolbar">
                 <button className="icon glass back-button" aria-label={t('Retour')} title={t('Retour')} onClick={goBack}>
                   <ArrowLeft />
                 </button>
+                {trailerUrl(selected) && <button className="icon detail-trailer" title={t('Regarder la bande-annonce')} aria-label={t('Regarder la bande-annonce')}
+                  onClick={()=>setTrailer({url:trailerUrl(selected), name:selected.name})}><Clapperboard/><span>{t('Bande-annonce')}</span></button>}
                 <button className="icon glass detail-download" aria-label={t('Télécharger')} onClick={() => chooseSources(selected, undefined, undefined, true)}><Download /></button>
+                <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
               </div>}
             </div>
             <section className="detail-copy">
-              <MediaImage className="detail-poster" src={selected.poster ?? selected.background} eager poster />
-              <CopyTitle
+              <CopyTitle key={selected.type+selected.id}
                 title={selected.name}
                 onCopied={() => notify(t('Titre copié'))}
                 onError={fail}
               />
 
               <div className="detail-line">
-                {[selected.releaseInfo, seasonLabel(selected), selected.runtime].filter(Boolean).join(' · ')}
+                <span className="detail-basic">{[selected.releaseInfo, seasonLabel(selected), !selected.videos?.length && selected.runtime].filter(Boolean).join(' · ')}</span>
               {!!selected.genres?.length && (
                 <div className="chips detail-genres">
                   {distinctGenres(selected.genres).map((g) => (
@@ -2266,6 +2320,8 @@ export default function App() {
                     {episodeCode(currentEpisode) && ' · ' + episodeCode(currentEpisode)}
                   </span>
                 </button>
+                {detailsId && <button className="icon detail-group" aria-label="Watch Party" title="Watch Party" onClick={()=>setInvitation({seed:{meta:selected,videoId:detailsId,
+                  position:resumePosition(state.progress, selected.type, detailsId)}})}><UsersRound/><span>{t('En groupe')}</span></button>}
                 <button className="secondary detail-save" aria-label={saved(selected) ? t('Retirer de ma liste') : t('Ajouter à ma liste')}
                   title={t(saved(selected) ? 'Retirer de ma liste' : 'Ajouter à ma liste')}
                   aria-pressed={saved(selected)} onClick={e => bookmark(selected,e.currentTarget)}>
@@ -2273,9 +2329,19 @@ export default function App() {
                   <span>{t(saved(selected) ? 'Dans ma liste' : 'Ma liste')}</span>
                   {saved(selected) && <span className="compact-label">{t('Ma liste')}</span>}
                 </button>
+                {isDesktop()&&<>
                 <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
+                {trailerUrl(selected) && <button className="icon detail-trailer" title={t('Regarder la bande-annonce')} aria-label={t('Regarder la bande-annonce')}
+                  onClick={()=>setTrailer({url:trailerUrl(selected), name:selected.name})}><Clapperboard/><span>{t('Bande-annonce')}</span></button>}
+                </>}
                 <Remaining item={detailsProgress} />
               </div>
+              <div className="detail-sections" data-section={detailSection}>
+                <nav aria-label={selected.name}>
+                  {([['main',selected.videos?.length?t('Épisodes'):t('Aperçu')],['about',selected.videos?.length?t('À propos'):t('Distribution')],['reviews',t('Avis')],['similar',t('Similaires')]] as const).map(([key,label])=>
+                    <button key={key} className={'section-'+key} aria-pressed={detailSection===key}
+                      onClick={()=>setDetailSection(key)}>{label}</button>)}
+                </nav>
               <div className="watch-controls">
                 <StatusChoice
                   meta={selected}
@@ -2308,7 +2374,7 @@ export default function App() {
                 />
                 <RateButton value={state.settings.ratings?.find(r=>r.id===ratingKey(selected))?.score}
                   community={!!token} onRate={n=>{setState(s=>rate(s,selected,n));void community.vote(n)}}/>
-                <Reviews key={playbackScope+collectionKey(selected)} meta={selected} token={token} login={()=>setAuthOpen(true)}/>
+              </div>
               </div>
             </section>
               {!detailLoading &&
@@ -2343,6 +2409,10 @@ export default function App() {
                 setInvitation({seed:{meta:selected, videoId:detailsId,
                   position:resumePosition(state.progress, selected.type, detailsId)}})
               }}><span><UsersRound /></span>Watch Party<ChevronRight /></button>}
+              {detailsId && <button className="detail-action" onClick={() => {
+                setDetailActions(false)
+                showCircles({meta:selected, videoId:detailsId, position:0})
+              }}><span><UsersRound /></span>{t('Salons entre amis')}<ChevronRight /></button>}
               <button className="detail-action" disabled={refreshingDetail} onClick={() => {
                 setDetailActions(false)
                 void details(selected, true)
@@ -2366,7 +2436,8 @@ export default function App() {
 
 
             </Dialog>}
-            <section className="detail-body">
+            <section className="detail-body" data-section={detailSection}>
+              {selected.videos?.length ? <div hidden={detailSection!=='main'}>
               {selected.videos?.length ? (
                 <Episodes
                   key={'episodes:' + selected.id}
@@ -2381,7 +2452,11 @@ export default function App() {
                   onPlay={(id) => chooseSources(selected, id)}
                 />
               ) : null}
-              <aside className="detail-about">
+              </div> : null}
+              {(detailSection==='about'||(detailSection==='main'&&!selected.videos?.length))&&
+               <aside className="detail-about">
+                {!!selected.description&&<div className="feature-synopsis"><h2>{t('Synopsis')}</h2>
+                  <Description key={'description:'+selected.id} text={selected.description}/></div>}
                 <div className="film-facts">
                 {!!(selected.director?.length || selected.cast?.length || selected.country || selected.originalLanguage) && <h2>{t('À propos')}</h2>}
               {selected.cast?.length || selected.director?.length || selected.country || selected.originalLanguage ? (
@@ -2404,8 +2479,14 @@ export default function App() {
               ) : null}
 
                 </div>
+                {!selected.description&&!selected.cast?.length&&!selected.director?.length&&!selected.country&&!selected.originalLanguage&&
+                  <p className="muted">{t('La fiche détaillée est indisponible pour le moment.')}</p>}
+              </aside>}
+              {detailSection==='reviews'&&<Reviews key={playbackScope+collectionKey(selected)} meta={selected} token={token}
+                totals={community.totals} login={()=>setAuthOpen(true)}/>}
+              {(detailSection==='similar'||(detailSection==='main'&&!selected.videos?.length))&&<>
                 <RelatedTitles key={collectionKey(selected)} meta={selected} addons={catalogAddons} movies={catalogue} poster={poster} />
-              </aside>
+              </>}
             </section>
           </main>
         ) : pluginPage ? (
@@ -2456,7 +2537,9 @@ export default function App() {
             {heading(t('Notifications'))}
             <section className="page-content settings-content notification-center">
               {settingsDirectory}
+              <EveningInvitations items={evenings} open={initialId=>setCircles({initialId})} />
               <NotificationCenter
+                hasEvenings={evenings.length > 0}
                 releases={releases}
                 settings={state.settings}
                 onSettings={(settings) => setState((s) => ({ ...s, settings }))}
@@ -3073,7 +3156,7 @@ export default function App() {
         )}
       </div>
       {ready && !onboarding && !profileGate && !profileLocked && (
-        <Navigation back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
+        <Navigation circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
       {ready && expired && !reminderHidden && !onboarding && !profileGate && !profileLocked && !authOpen && !selected &&
         !['account', 'history', 'library'].includes(tab) && <div className="reconnect-float">{reconnectNotice}</div>}
@@ -3358,10 +3441,16 @@ export default function App() {
       )}
       {profilePins.dialog}
       <CrashConsent ready={ready && !onboarding && !profileGate} token={token} onPending={setCrashPending} />
-      {invitation && ready && !onboarding && !profileGate && !profileLocked && !authOpen && !playback &&
+      {circles && token && unlocked && !authOpen && !expired &&
+        <Circles key={playbackScope+(circles.invite ?? '')} token={token}
+          seed={circles.seed} invite={circles.invite} initialId={circles.initialId} onClose={()=>setCircles(null)}
+          onStart={startCircle}
+          onJoin={code=>{setCircles(null);setInvitation({code})}}/>}
+      {!circles && invitation && ready && !onboarding && !profileGate && !profileLocked && !authOpen && !playback &&
         <WatchParty key={playbackScope+(invitation.code ?? '')} invite={invitation} token={token}
           presence={discord.config.mode !== 'off'} close={() => setInvitation(null)}
           login={() => setAuthOpen(true)}
+          joinCircle={invite=>{setInvitation(null);setCircles({invite})}}
           start={(party, original) => {
             setInvitation(null)
             void chooseSources(original ?? {id:party.id,type:party.type,name:party.name},party.videoId,undefined,true,party)

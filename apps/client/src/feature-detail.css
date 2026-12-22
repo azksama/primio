@@ -1,0 +1,138 @@
+/* Full-bleed title art with a stable action row and in-page sections. */
+.feature-detail .detail-art{height:clamp(530px,42vw,730px)}
+.feature-detail .detail-art::after{background:linear-gradient(0deg,var(--background) 2%,transparent 77%),linear-gradient(90deg,#05090ee6,#060d1380 46%,transparent 88%)}
+.feature-detail .detail-copy{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:18px;padding:calc(var(--nav) + 52px) var(--gutter) 0}
+.feature-detail .copy-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;max-width:100%;width:min(800px,75vw);overflow:hidden;overflow-wrap:anywhere;line-height:1.04;font-family:'Barlow Condensed',sans-serif;font-weight:800;text-transform:uppercase;letter-spacing:.015em;text-shadow:0 2px 16px #0005}
+.feature-detail .copy-title.long-title{font:700 46px/1.14 var(--font-sans,'DM Sans',sans-serif);letter-spacing:-.03em;text-transform:none;text-wrap:pretty}
+.feature-detail .copy-title[data-expanded=true]{display:block;overflow:visible}
+.feature-detail .copy-title[aria-expanded]{cursor:pointer}
+.feature-detail .detail-line{max-width:94%;line-height:1.5}
+.feature-detail .detail-line .primio-average{order:-1}
+.feature-detail .detail-copy>.description{margin:0;max-width:600px}
+.feature-detail .detail-copy>.description .synopsis{font-size:1.07rem;line-height:1.5;color:var(--caption)}
+.feature-detail .detail-actions{display:flex;align-items:center;gap:12px;width:100%;padding:0;margin:8px 0 0;flex-wrap:wrap}
+.feature-detail .detail-actions :is(.detail-save,.detail-group,.detail-more,.detail-play,.detail-trailer){display:flex;justify-content:center;align-items:center;gap:10px;flex:none;margin:0;padding:0 17px;border-radius:14px;min-height:52px;width:auto;min-width:52px}
+.feature-detail .detail-actions .detail-play{padding-inline:26px;font-size:1rem}
+.feature-detail .detail-actions :is(.detail-group,.detail-more,.detail-save){color:white;border:1px solid #ffffff1f;background:#ffffff14;backdrop-filter:blur(16px);font-size:.98rem;font-weight:650}
+.feature-detail .detail-actions .detail-save,.feature-detail .detail-actions .detail-more{padding:0}
+.feature-detail .detail-actions .detail-save span{display:none}
+.feature-detail .detail-actions .detail-save[aria-pressed=true]{color:var(--accent-ui)}
+.feature-detail .detail-actions .detail-trailer{margin-left:auto;font-size:.98rem;font-weight:600;background:#10151b61;color:white}
+.feature-detail .detail-actions .remaining{display:none}
+.feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-group,.detail-trailer):hover{background:#ffffff30}
+.feature-detail .detail-sections{display:flex;align-items:center;width:100%;gap:16px;border-bottom:1px solid var(--line);margin-top:24px}
+.feature-detail .detail-sections nav{display:flex;gap:clamp(18px,3vw,52px);align-items:stretch;overflow:auto;scrollbar-width:none;min-width:0}
+.detail-sections nav button,.season-ranges button,.episode-ranges button{min-height:52px;font-weight:550;font-size:1.08rem;color:var(--muted);white-space:nowrap;margin:0;padding:0 1px;border-radius:0;border-bottom:3px solid transparent}
+.detail-sections nav button[aria-pressed=true],.season-ranges button[aria-pressed=true],.episode-ranges button[aria-pressed=true]{color:var(--text);border-color:var(--accent-ui);font-weight:700}
+.feature-detail .detail-sections .watch-controls{margin:0 0 0 auto;min-width:0;flex-wrap:nowrap}
+.feature-detail .detail-body{display:block;padding:24px var(--gutter) 40px}
+.feature-detail .detail-body .detail-about{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7%;margin:0}
+.feature-detail .detail-about h2{margin:0 0 16px;font-size:1.42rem}
+.feature-detail .detail-about .content-credits{display:grid;grid-template-columns:1fr;margin:0;padding:0;border:0}
+.feature-detail .detail-about .description{line-height:1.52;color:var(--caption)}
+.feature-detail .detail-body .related-titles{display:flex;max-width:100%;gap:var(--gap);overflow-x:auto;padding-block:6px}
+.feature-detail .detail-body .related-titles .poster{flex:0 0 clamp(126px,15%,218px);width:auto}
+.feature-detail .film-related h3{margin:24px 0 18px;font-size:1.3rem}
+.feature-detail .episodes-heading{display:flex;flex-wrap:wrap;gap:10px 24px;min-height:44px;margin:0 0 20px}
+.feature-detail .episodes-heading .season-select{display:flex;align-items:center;gap:11px;font-size:1.36rem;font-weight:700;min-height:44px;color:var(--text);opacity:1}
+.feature-detail .episodes-heading small{margin:0;color:var(--muted)}
+.feature-detail .episodes-heading .next-air{display:flex;align-items:center;justify-content:flex-end;text-align:right;gap:8px;color:var(--caption);background:none;border:none;padding:0;margin:0 0 0 auto;min-height:44px;font-size:.95rem;line-height:1.35}
+.feature-detail .next-air svg{color:var(--accent-ui);flex:none}
+.feature-detail .episodes-heading :last-child:not(.next-air):not(small){margin-left:auto}
+.feature-detail .episodes-heading .next-air+*{margin-left:0!important}
+.season-ranges,.episode-ranges{display:flex;align-items:center;gap:22px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;margin-bottom:12px}
+.season-ranges{justify-content:space-between;border-bottom:1px solid var(--line)}
+.season-ranges button,.episode-ranges button{font-size:.96rem;min-height:44px}
+.season-dialog[open]{background:var(--surface);width:min(430px,94vw);padding:22px;border-radius:22px}
+.season-dialog .dialog-head h2{font-size:1.4rem;margin:0 auto 0 0}
+.season-dialog .dialog-head small,.season-rows small{font-size:.9rem;margin-left:10px;color:var(--muted);font-weight:450}
+.season-rows button{display:flex;width:100%;align-items:center;min-height:59px;gap:10px;border-bottom:1px solid var(--line);border-radius:0;text-align:left}
+.season-rows small{margin-right:auto}
+.season-rows button span{font-size:.82rem}
+.season-rows button[aria-pressed=true],.season-rows button:hover{color:var(--accent-ui)}
+.feature-detail .episode-entry{background:none;box-shadow:none;border:0;border-radius:0;margin:0;padding:0;min-width:0}
+.feature-detail .episode-entry .episode-image{aspect-ratio:16/9;border-radius:11px}
+.feature-detail .episode-list{gap:clamp(18px,1.8vw,32px)}
+.feature-detail .episode-copy strong{line-height:1.35;font-size:1.09rem}
+.feature-detail .episode-pager{display:flex;align-items:center;gap:14px;justify-content:flex-end;font-size:.92rem;color:var(--muted);margin:14px 0}
+@media(min-width:800px){
+ .feature-detail .episode-list{display:flex;flex-direction:row;align-items:flex-start;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;padding-bottom:5px}
+ .feature-detail .episode-list .episode-entry{display:block;flex:0 0 calc((100% - 3 * clamp(18px,1.8vw,32px)) / 4);scroll-snap-align:start}
+ .feature-detail .episode-list .episode-card{display:flex;flex-direction:column;align-items:stretch;gap:12px;width:100%}
+ .feature-detail .episode-image{width:100%;height:auto}
+ .feature-detail .episode-options{position:absolute;right:-6px;top:calc((100vw - 2 * var(--gutter) - 3 * clamp(18px,1.8vw,32px)) * .140625 + 2px);width:40px;height:40px}
+ .feature-detail .episode-copy strong{padding-right:34px}
+ .feature-detail .episode-copy .episode-synopsis{order:3;margin-top:3px}
+ .feature-detail .episode-entry[data-current=true] .episode-image{outline:2px solid var(--accent-ui);outline-offset:-2px}
+ .feature-detail .episode-entry[data-current=true] .episode-play{opacity:1;background:var(--accent-ui);color:#121418}
+}
+.feature-detail .reviews-pane{display:grid;grid-template-columns:minmax(200px,24%) 1fr;gap:6%}
+.reviews-pane .reviews-summary{display:flex;flex-direction:column;align-items:flex-start;gap:26px;border-right:1px solid var(--line)}
+.reviews-average,.reviews-summary .secondary,.reviews-feed header,.reviews-feed .text-button,.reviews-feed footer{display:flex;align-items:center;gap:12px}
+.reviews-average{font-size:1rem;color:var(--muted)}
+.reviews-average svg,.reviews-summary .secondary{color:var(--accent-ui)}
+.reviews-average b{font-size:2.55rem;font-weight:700;color:var(--text);letter-spacing:-.04em}
+.reviews-pane small{display:block;color:var(--muted);font-size:.89rem;line-height:1.5}
+.reviews-summary .secondary{padding:12px 18px;min-height:44px;border-radius:14px;width:auto}
+.reviews-feed{min-width:0}
+.reviews-feed article,.reviews-feed form{position:relative;padding:0 0 19px;margin-bottom:24px;border-bottom:1px solid var(--line)}
+.reviews-feed form label{display:flex;flex-direction:column;gap:8px}
+.reviews-feed textarea{min-width:0;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;color:inherit;background:var(--control);resize:vertical}
+.reviews-feed form .primary{margin-top:13px;width:auto;font-size:.96rem;padding:10px 16px}
+.reviews-feed article p{color:var(--caption);line-height:1.5;overflow-wrap:anywhere;white-space:pre-line;margin:9px 0}
+.reviews-feed article .text-button{display:inline-flex;font-size:.82rem;color:var(--muted);min-height:38px;gap:6px}
+.reviews-feed article .text-button:hover{color:var(--accent-ui)}
+.reviews-feed footer button{padding:10px 14px;background:var(--raised);border-radius:10px}
+@media(max-width:799px){
+ .feature-detail .detail-art{height:clamp(360px,100vw,490px)}
+ .feature-detail .detail-art:after{background:linear-gradient(0deg,var(--background) 3%,#090c1170 37%,transparent 72%,#080b1159)}
+ .feature-detail .detail-toolbar{inset:calc(var(--inset) + var(--bar) + 9px) 14px auto;justify-content:flex-end;gap:6px;z-index:2}
+ .feature-detail .detail-toolbar .icon{display:flex;justify-content:center;width:44px;height:44px;min-height:44px;background:transparent;box-shadow:none;backdrop-filter:none;padding:0;filter:drop-shadow(0 1px 5px #0008)}
+ .cinema .feature-detail .detail-toolbar .back-button.icon{margin-right:auto;background:none;box-shadow:none}
+ .feature-detail .detail-toolbar .detail-trailer span,.feature-detail .detail-actions .detail-group span,.feature-detail .detail-copy>.description{display:none}
+ .feature-detail .detail-copy{padding:calc(var(--inset) + max(160px,min(53vw,280px))) var(--gutter) 0;gap:14px}
+ .feature-detail .detail-copy .copy-title{width:100%;max-width:100%;margin:0;line-height:1.08}
+ .feature-detail .detail-copy .long-title{line-height:1.16}
+ .feature-detail .detail-line{max-width:none;gap:6px 9px;font-size:.9rem}
+ .feature-detail .detail-genres button:before{margin-right:8px}
+ .feature-detail .detail-actions{margin-top:10px;flex-wrap:nowrap;gap:10px}
+ .feature-detail .detail-actions .detail-play{flex:1;min-width:0;padding:9px 6px;white-space:normal;line-height:1.2;font-size:clamp(.85rem,3.8vw,1.05rem);gap:7px}
+ .feature-detail .detail-actions :is(.detail-save,.detail-group){min-width:48px;width:48px;padding:0}
+ .feature-detail .detail-sections{flex-direction:column;gap:8px;margin-top:12px;align-items:stretch}
+ .feature-detail .detail-sections nav{justify-content:space-between;gap:16px}
+ .detail-sections nav button{min-height:50px;font-size:.93rem}
+ .feature-detail .detail-sections .watch-controls{align-self:flex-start;margin:8px 0 16px;max-width:100%}
+ .feature-detail .detail-sections:not([data-section=about]) .watch-controls{display:none}
+ .feature-detail .detail-line{flex-wrap:nowrap;max-width:100%;overflow:hidden;white-space:nowrap;gap:12px}
+ .feature-detail .detail-basic,.feature-detail .detail-genres{min-width:0;overflow:hidden;text-overflow:ellipsis}
+ .feature-detail .detail-genres{flex-shrink:4}
+ .feature-detail .detail-genres button{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .feature-detail .detail-line .average-extra,.feature-detail .detail-genres button:not(:first-child),
+ .feature-detail .detail-line:has(.primio-average) .imdb-rating{display:none}
+ .feature-detail .detail-line .primio-average,.feature-detail .detail-line .imdb-rating{order:-1;padding-right:10px;border-right:1px solid var(--line);line-height:1.1}
+ .feature-detail .detail-copy{padding-top:calc(var(--inset) + clamp(164px,60vw,270px))}
+ .feature-detail .detail-copy:has(.long-title){padding-top:calc(var(--inset) + clamp(115px,44vw,200px))}
+ .feature-detail .detail-copy .copy-title[data-expanded=true]{max-height:30vh;overflow-y:auto;overscroll-behavior:contain}
+ .feature-detail .episode-list .episode-entry[hidden]{display:none}
+ .feature-detail .episode-previous{display:flex;justify-content:center;align-items:center;color:var(--caption);height:44px;margin:0 auto 10px}
+ .feature-detail .episode-previous svg{transform:rotate(90deg)}
+ @media(max-width:355px){.feature-detail .detail-genres{display:none}}
+
+ .feature-detail .detail-body{padding-top:20px}
+ .feature-detail .detail-body .detail-about,.feature-detail .detail-body:not(:has(.episodes)) .detail-about{display:flex;flex-direction:column;gap:24px}
+ .feature-detail .episode-list{flex-direction:column;gap:24px}
+ .feature-detail .episode-entry .episode-card{grid-template-columns:clamp(96px,31vw,150px) minmax(0,1fr);gap:13px}
+ .feature-detail .episode-copy strong{font-size:.99rem}
+ .feature-detail .episode-entry .episode-copy{overflow:visible;max-height:none}
+ .feature-detail .episode-copy small{font-size:.84rem;line-height:1.35;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+ .feature-detail .episode-copy p.episode-synopsis,.feature-detail .episode-pager{display:none}
+ .feature-detail .episodes-heading{gap:6px;margin:0 0 20px}
+ .feature-detail .episodes-heading .season-select{font-size:1.14rem;gap:7px}
+ .feature-detail .episodes-heading .next-air{font-size:.8rem;max-width:52%;margin-left:auto;justify-content:flex-end}
+ .feature-detail .reviews-pane{display:block}
+ .reviews-pane .reviews-summary{flex-direction:row;align-items:center;justify-content:space-between;border:0;margin-bottom:27px}
+ .reviews-average b{font-size:2rem}
+ .reviews-summary .secondary{font-size:.9rem;padding-inline:12px}
+ .reviews-feed article p{font-size:.95rem}
+ .season-dialog[open]{width:100%;max-width:none;margin:auto 0 0;border-radius:24px 24px 0 0;padding:22px var(--gutter) calc(var(--bottom) + 20px)}
+}

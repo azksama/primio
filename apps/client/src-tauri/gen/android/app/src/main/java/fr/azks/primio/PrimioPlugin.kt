@@ -93,8 +93,8 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
       .put("headers",org.json.JSONObject(args.headers)).put("subtitles",org.json.JSONArray(args.subtitles))
     val extra=org.json.JSONObject(args.playerExtra)
     PlayerActivity.openingSession(extra.optString("mediaSession"))
-    for(key in listOf("mediaSession","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
-    activity.startActivity(Intent(activity,PlayerActivity::class.java).putExtra("options",options.toString()))
+    for(key in listOf("mediaSession","displayTitle","episodeLabel","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
+    PlayerLaunch.start(activity,options)
    }
    invoke.resolve()
   }catch(e:Exception){invoke.reject(if(args.external)tr("Aucun lecteur externe compatible n’est installé.") else "Impossible d’ouvrir le lecteur.")}}
@@ -104,5 +104,5 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
  @Command fun downloadStart(invoke:Invoke){try{val a=invoke.parseArgs(DownloadArgs::class.java);require(!Uri.parse(a.url).path.orEmpty().matches(Regex(".*\\.(m3u8|mpd)$",RegexOption.IGNORE_CASE))){"Téléchargez une source fichier MP4, MKV ou WebM. Les playlists HLS/DASH ne sont pas des fichiers hors connexion."};val id=DownloadStore(activity).start(a.url,a.title,a.metadata,a.headers,a.wifiOnly);invoke.resolve(JSObject().put("id",id) as JSObject)}catch(e:Exception){invoke.reject(e.message?:"Téléchargement impossible.")}}
  @Command fun downloadList(invoke:Invoke){try{invoke.resolve(JSObject().put("items",DownloadStore(activity).list()) as JSObject)}catch(e:Exception){invoke.reject(tr("Téléchargements indisponibles."))}}
  @Command fun downloadRemove(invoke:Invoke){try{DownloadStore(activity).remove(invoke.parseArgs(IdArgs::class.java).id);invoke.resolve()}catch(e:Exception){invoke.reject("Suppression impossible.")}}
- @Command fun playDownload(invoke:Invoke){val a=invoke.parseArgs(IdArgs::class.java);activity.runOnUiThread{try{val file=DownloadStore(activity).readyFile(a.id);val options=org.json.JSONObject(a.options).put("url",file.absolutePath).put("offline",true).put("downloadId",a.id).put("headers",org.json.JSONObject()).put("subtitles",org.json.JSONArray());activity.startActivity(Intent(activity,PlayerActivity::class.java).putExtra("options",options.toString()));invoke.resolve()}catch(e:Exception){invoke.reject(e.message?:"Fichier indisponible.")}}}
+ @Command fun playDownload(invoke:Invoke){val a=invoke.parseArgs(IdArgs::class.java);activity.runOnUiThread{try{val file=DownloadStore(activity).readyFile(a.id);val options=org.json.JSONObject(a.options).put("url",file.absolutePath).put("offline",true).put("downloadId",a.id).put("headers",org.json.JSONObject()).put("subtitles",org.json.JSONArray());PlayerLaunch.start(activity,options);invoke.resolve()}catch(e:Exception){invoke.reject(e.message?:"Fichier indisponible.")}}}
 }

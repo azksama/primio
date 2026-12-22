@@ -11,6 +11,7 @@ use windows_sys::Win32::{
     Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH},
 };
 static STORAGE_LOCK: Mutex<()> = Mutex::new(());
+static NOTIFICATION_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn now() -> u64 {
     std::time::SystemTime::now()
@@ -188,7 +189,15 @@ pub fn call(app: &tauri::AppHandle, command: &str, args: Value) -> Result<Value,
             let raw = args["value"]
                 .as_str()
                 .ok_or("Missing notification configuration")?;
-            write(app, "nativeNotificationConfig", raw)?;
+            let config: Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+            let key = if config["kind"] == "evenings" {
+                "nativeEvenings"
+            } else {
+                "nativeNotificationConfig"
+            };
+            if read(app, key)?.as_deref() != Some(raw) {
+                write(app, key, raw)?;
+            }
             check_notifications(app);
             Ok(json!({}))
         }
@@ -203,28 +212,58 @@ pub fn call(app: &tauri::AppHandle, command: &str, args: Value) -> Result<Value,
     }
 }
 pub fn check_notifications(app: &tauri::AppHandle) {
-    let Ok(Some(raw)) = read(app, "nativeNotificationConfig") else {
+    let Ok(_guard) = NOTIFICATION_LOCK.lock() else {
+        return;
+    };
+    check_schedule(app, "nativeEvenings");
+    check_schedule(app, "nativeNotificationConfig");
+}
+
+fn check_schedule(app: &tauri::AppHandle, key: &str) {
+    let Ok(Some(raw)) = read(app, key) else {
         return;
     };
     let Ok(config) = serde_json::from_str::<Value>(&raw) else {
         return;
     };
-    if config["episodes"].as_bool() != Some(true) {
+    let evening = key == "nativeEvenings";
+    if evening {
+        let Some(account) = config["account"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let session = read(app, "session")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+        if !session.is_some_and(|s| s["email"] == account) {
+            return;
+        }
+    } else if config["episodes"].as_bool() != Some(true) {
         return;
     }
-    let scope = config["scope"].as_str().unwrap_or("");
+    let scope = if evening {
+        "evening"
+    } else {
+        config["scope"].as_str().unwrap_or("")
+    };
     let mut seen: Vec<String> = read(app, "nativeNotificationSeen")
         .ok()
         .flatten()
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
     let time = now();
-    let since = config["since"].as_u64().unwrap_or(time);
+    let since = if evening {
+        0
+    } else {
+        config["since"].as_u64().unwrap_or(time)
+    };
+    let initial = seen.len();
     for entry in config["entries"].as_array().into_iter().flatten() {
         let at = entry["at"].as_u64().unwrap_or(0);
         let id = format!("{}:{}", scope, entry["id"].as_str().unwrap_or(""));
         if at >= since
             && at <= time
+            && (!evening || entry["until"].as_u64().is_some_and(|until| time < until))
             && time - at < 86400000
             && !seen.contains(&id)
             && app
@@ -237,6 +276,9 @@ pub fn check_notifications(app: &tauri::AppHandle) {
         {
             seen.push(id);
         }
+    }
+    if seen.len() == initial {
+        return;
     }
     if seen.len() > 2000 {
         seen.drain(0..seen.len() - 2000);

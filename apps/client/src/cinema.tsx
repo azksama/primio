@@ -20,8 +20,10 @@ interface NavigationProps {
   navigate: (next: Destination) => void
   back?: () => void
   profiles: () => void
+  circles: () => void
+  pendingInvites: boolean
 }
-export function Navigation({ page, tab, profile, navigate, profiles, back }: NavigationProps) {
+export function Navigation({ page, tab, profile, navigate, profiles, back, circles, pendingInvites }: NavigationProps) {
   const [open, setOpen] = useState(false)
   const search = () => {
     navigate('explore')
@@ -47,7 +49,7 @@ export function Navigation({ page, tab, profile, navigate, profiles, back }: Nav
         <div className="nav-tools">
           {page === 'library' && <button className="icon mobile-history" aria-label={t('Historique')} onClick={() => navigate('history')}><History /></button>}
           <button className="icon nav-search" aria-keyshortcuts="Control+k" title={t('Recherche rapide') + ' (Ctrl+K)'} aria-label={t('Rechercher')} onClick={search}><Search /></button>
-          <button className="icon nav-notifications" aria-label={t('Notifications')} title={t('Notifications')} aria-current={page==='notifications'?'page':undefined} onClick={()=>navigate('notifications')}><Bell /></button>
+          <button className="icon nav-notifications" data-pending={pendingInvites||undefined} aria-label={t('Notifications')} title={t('Notifications')} aria-current={page==='notifications'?'page':undefined} onClick={()=>navigate('notifications')}><Bell /></button>
           <button className="icon nav-download" aria-label={t('Téléchargements')} aria-current={page === 'downloads' ? 'page' : undefined} onClick={() => navigate('downloads')}><Download /></button>
           <button className="nav-profile" aria-label={profile.name + ' · ' + t('Paramètres')} aria-haspopup="dialog"
             onClick={() => setOpen(true)}>{avatar}<ChevronDown /></button>
@@ -56,6 +58,7 @@ export function Navigation({ page, tab, profile, navigate, profiles, back }: Nav
       {open && <DialogShell title={profile.name} className="profile-menu" onClose={() => setOpen(false)}>
         <div className="dialog-head">{avatar}<strong>{profile.name}</strong><button className="icon" aria-label={t('Fermer')} onClick={() => setOpen(false)}><X /></button></div>
         <button className="row" onClick={() => { setOpen(false); profiles() }}><Users />{t('Changer de profil')}<ChevronRight /></button>
+        <button className="row" data-destination="circles" onClick={()=>{setOpen(false);circles()}}><Users/>{t('Salons entre amis')}<ChevronRight/></button>
         {([
           [Puzzle, 'plugins', t('Plugins')], [Puzzle, 'addons', t('Addons')],
           [History, 'history', t('Historique')], [Settings, 'settings', t('Réglages')],

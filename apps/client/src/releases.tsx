@@ -380,11 +380,13 @@ export function ReleaseCalendar({
   )
 }
 export function NotificationCenter({
+  hasEvenings,
   releases,
   settings,
   onSettings,
   onSelect,
 }: {
+  hasEvenings?: boolean
   releases: Releases
   settings: Settings
   onSettings: (s: Settings) => void
@@ -474,7 +476,7 @@ export function NotificationCenter({
             />
           </div>
         ))}
-        {!episodes.length && !releases.update && (
+        {!hasEvenings && !episodes.length && !releases.update && (
           <p className="muted">{t('Aucune nouvelle notification.')}</p>
         )}
         <button className="secondary" disabled={releases.loading} onClick={releases.refresh}>

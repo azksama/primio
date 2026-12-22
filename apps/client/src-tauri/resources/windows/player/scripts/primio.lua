@@ -37,6 +37,10 @@ cache_guard = mp.add_periodic_timer(0.1, function()
 end)
 local function episode(id, auto, completed)
     if requested or not id or id == '' then return end
+    if config.party and not mp.get_property_native('user-data/primio/party-ended') and id~=config.currentVideoId then
+        mp.set_property_native('user-data/primio/party-command',{action='episode',videoId=id,seq=mp.get_time()})
+        return
+    end
     requested = true
     mp.set_property_native('user-data/primio/request', {id=id,auto=auto == true,completed=completed==true})
     mp.add_timeout(0.8, function() mp.commandv('quit') end)

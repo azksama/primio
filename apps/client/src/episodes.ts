@@ -1,9 +1,19 @@
 import { isGrouped } from './anime-seasons'
 import { t } from './i18n'
-import { findProgress, isWatched, viewingFraction } from './progress'
+import { isWatched, viewingFraction } from './progress'
 import { compareEpisodes, isEpisodeAvailable } from './episode-order'
 import { cleanDescription } from './content'
 import type { Meta, Progress } from './types'
+// Preserve the first match, as findProgress does, without rescanning a profile
+// for every field of every episode in a large catalogue.
+function episodeProgressIndex(items: Progress[], type: string) {
+  const index = new Map<string, Progress>()
+  for (const item of items) {
+    if (item.type === type && !index.has(item.videoId)) index.set(item.videoId, item)
+  }
+  return index
+}
+
 export function episodeQueue(
   meta: Meta,
   currentId: string,
@@ -14,6 +24,7 @@ export function episodeQueue(
   const episodes = (meta.type === 'movie' ? [] : (meta.videos ?? []))
     .slice()
     .sort(compareEpisodes)
+  const saved = episodeProgressIndex(progress, meta.type)
   const index = episodes.findIndex((v) => v.id === currentId)
   const current = episodes[index]
   const next =
@@ -23,27 +34,45 @@ export function episodeQueue(
           .find((v) => isEpisodeAvailable(v, now))
       : undefined
   return {
-    episodes: episodes.map((v) => ({
-      id: v.id,
-      title:
-        hideSpoilers && !isWatched(findProgress(progress, meta.type, v.id))
+    episodes: episodes.map((v) => {
+      const row = saved.get(v.id)
+      const watched = isWatched(row)
+      const hidden = hideSpoilers && !watched
+      return {
+        id: v.id,
+        title: hidden
           ? t('Épisode {n}', { n: v.episode ?? 0 })
           : v.title || v.name || t('Épisode'),
-      thumbnail: hideSpoilers && !isWatched(findProgress(progress, meta.type, v.id))
-        ? meta.poster ?? '' : v.thumbnail ?? meta.poster ?? '',
-      description: hideSpoilers && !isWatched(findProgress(progress, meta.type, v.id))
-        ? '' : cleanDescription(v.overview || v.description || ''),
-      season: v.season ?? 1,
-      episode: v.episode ?? 0,
-      watched: isWatched(findProgress(progress, meta.type, v.id)),
-      progress: viewingFraction(findProgress(progress, meta.type, v.id)),
-      position: findProgress(progress, meta.type, v.id)?.position ?? 0,
-      duration: findProgress(progress, meta.type, v.id)?.duration ?? 0,
-      current: v.id === currentId,
-    })),
+        thumbnail: hidden ? meta.poster ?? '' : v.thumbnail ?? meta.poster ?? '',
+        description: hidden ? '' : cleanDescription(v.overview || v.description || ''),
+        season: v.season ?? 1,
+        episode: v.episode ?? 0,
+        watched,
+        progress: viewingFraction(row),
+        position: row?.position ?? 0,
+        duration: row?.duration ?? 0,
+        current: v.id === currentId,
+      }
+    }),
     nextVideoId: current && next ? next.id : '',
     currentVideoId: currentId,
     logo: meta.logo ?? '',
+  }
+}
+
+// The complete catalogue is passed separately to the native gallery. The progress
+// journal is re-emitted during playback and only needs the playing episode.
+// Both native players report inferred and manual changes with their own numbering.
+export function playbackMeta(meta: Meta, videoId: string): Meta {
+  const { id, type, name, poster, category, shuffleEpisode, videos } = meta
+  const playing = videos?.find(v => v.id === videoId)
+  return {
+    id, type, name, poster, category, shuffleEpisode,
+    seasonCount: meta.seasonCount ?? (videos
+      ? new Set(videos.filter(v => (v.season ?? 1) > 0).map(v => v.season ?? 1)).size
+      : undefined),
+    videos: playing ? [{ id: playing.id, title: '', season: playing.season,
+      episode: playing.episode, thumbnail: playing.thumbnail }] : undefined,
   }
 }
 
@@ -62,7 +91,9 @@ export function playbackTitle(meta: Meta, id: string) {
 export function watchVideoId(meta: Meta, progress: Progress[], now = Date.now()) {
   if (meta.type === 'movie' || (meta.type !== 'series' && meta.type !== 'anime' && !meta.videos?.length)) return meta.id
   const videos = [...(meta.videos ?? [])].sort(compareEpisodes)
-  const latest = progress.filter(p => (p.id === meta.id || isGrouped(meta) && videos.some(v => v.id === p.videoId)) && p.type === meta.type &&
+  const saved = episodeProgressIndex(progress, meta.type)
+  const groupIds = isGrouped(meta) ? new Set(videos.map(v => v.id)) : undefined
+  const latest = progress.filter(p => (p.id === meta.id || groupIds?.has(p.videoId)) && p.type === meta.type &&
     p.videoId !== meta.id && (p.position > 0 || isWatched(p)),
   ).sort((a, b) => b.updatedAt - a.updatedAt)[0]
   if (latest) {
@@ -72,10 +103,10 @@ export function watchVideoId(meta: Meta, progress: Progress[], now = Date.now())
       latest.season !== undefined && latest.episode !== undefined &&
       ((v.season ?? 1) > latest.season || ((v.season ?? 1) === latest.season && (v.episode ?? 0) > latest.episode)),
     )
-    const next = following.find(v => isEpisodeAvailable(v, now) && !isWatched(findProgress(progress, meta.type, v.id)))
+    const next = following.find(v => isEpisodeAvailable(v, now) && !isWatched(saved.get(v.id)))
     if (next) return next.id
     return latest.videoId
   }
   if (!videos.length) return undefined
-  return videos.find(v => isEpisodeAvailable(v, now) && !isWatched(findProgress(progress, meta.type, v.id)))?.id
+  return videos.find(v => isEpisodeAvailable(v, now) && !isWatched(saved.get(v.id)))?.id
 }

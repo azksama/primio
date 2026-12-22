@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './platform'
 import { Dialog } from './app-ui'
-import { Shuffle, Star } from './icons'
+import { Shuffle } from './icons'
+import { Star } from 'lucide-react'
 import { t } from './i18n'
 import { eligibleEpisodes } from './profile-media'
 import type { Meta, Progress } from './types'
 
-type Totals = { average: number | null; votes: number }
+type Totals = { average: number | null; votes: number; reviews?: number }
 
 export function useTitleVotes(meta: Meta | null | undefined, token: string, scope: string, notify: (message: string) => void) {
   const identity = meta && token ? JSON.stringify([scope, meta.type, meta.id]) : ''
@@ -17,7 +18,7 @@ export function useTitleVotes(meta: Meta | null | undefined, token: string, scop
     const id = ++sequence.current
     try {
       const totals = await api<Totals>('/account/reviews', 'POST', {
-        action: score == null ? 'score' : 'vote', type: meta.type, id: meta.id, score,
+        action: score == null ? 'score' : 'vote', type: meta.type, id: meta.id, score, includeReviews: true,
       }, token)
       if (sequence.current === id) setResult({ ...totals, identity })
     } catch {
@@ -33,8 +34,10 @@ export function useTitleVotes(meta: Meta | null | undefined, token: string, scop
   const totals = result?.identity === identity ? result : undefined
   return {
     vote: request, totals,
-    badge: totals?.votes && totals.average != null ? <span className="primio-average">
-      <span className="average-extra">Primio · </span>★ {totals.average.toLocaleString(document.documentElement.lang || undefined, { maximumFractionDigits: 1 })}<span className="average-extra">/10 · {totals.votes} {t(totals.votes === 1 ? 'vote' : 'votes')}</span>
+    updateCount: (reviews:number) => setResult(prev => prev?.identity===identity ? {...prev,reviews} : prev),
+    badge: totals?.votes && totals.average != null ? <span className="primio-average"
+      title={'Primio · '+totals.average+'/10 · '+totals.votes+' '+t(totals.votes === 1 ? 'vote' : 'votes')}>
+      <Star size={16} aria-hidden="true" fill="currentColor"/>{totals.average.toLocaleString(document.documentElement.lang || undefined, { maximumFractionDigits: 1 })}
     </span> : null,
   }
 }

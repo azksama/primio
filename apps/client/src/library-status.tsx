@@ -1,3 +1,4 @@
+import { CircleCheck, CircleDashed, CirclePlay } from 'lucide-react'
 import { Choice } from './components'
 import type { Meta, Progress, Settings } from './types'
 import { collectionKey } from './library-key'
@@ -65,9 +66,11 @@ export function StatusChoice({
   metas: Meta[]
   onChange: (status: ViewingStatus) => void
 }) {
+  const status = viewingStatus(meta,progress,settings,metas)
+  const Icon = {planned:CircleDashed, watching:CirclePlay, completed:CircleCheck}[status]
   return (
-    <div className="status-choice">
-      <Choice label={t('État de visionnage')} hideLabel value={viewingStatus(meta,progress,settings,metas)}
+    <div className="status-choice" data-status={status}>
+      <Choice label={t('État de visionnage')} hideLabel leading={<Icon size={18} aria-hidden="true"/>} value={status}
         options={(['planned','watching','completed'] as const).map(s=>[s,statusLabel(s)])}
         onChange={value=>onChange(value as ViewingStatus)} />
     </div>

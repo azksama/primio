@@ -40,8 +40,8 @@ try {
         if(path==='/account/reviews'){
           window.actions.push(body.action)
           switch(body.action){
-            case 'score': return {votes:1,average:7}
-            case 'vote': return {votes:2,average:(body.score+7)/2}
+            case 'score': return {votes:1,average:7,reviews:1}
+            case 'vote': return {votes:2,average:(body.score+7)/2,reviews:1}
             case 'list':return {mine,items:hidden?[]:[entry],total:hidden?0:1,perPage:12,page:1}
             case 'publish': mine={...entry,id:'mine',body:body.body};return {}
             case 'report':hidden=true;return {}
@@ -70,30 +70,54 @@ try {
   const input=page.locator('dialog.quick-search input')
   await input.fill('QA Anime 11')
   await input.press('Enter')
-  await expect(page.locator('.primio-average')).toContainText('7/10')
+  await expect(page.locator('.primio-average')).toHaveAttribute('title',/7\/10/)
   await expect.poll(()=>page.evaluate(()=>window.lookups.length)).toBeGreaterThan(0)
-  await page.locator('.section-about').click()
+  const mobile=width<800
+  const tools=page.locator('.watch-controls')
+  const comments=tools.locator('.reviews-toggle')
+  const openActions=async()=>{if(mobile)await page.locator('.detail-more').click()}
+  await openActions()
+  await expect(comments).toHaveText('1')
+  await expect(tools.locator('.status-choice')).toHaveAttribute('data-status','watching')
+  for(const action of ['.choice>.row','.personal-score','.reviews-toggle']){
+    await expect(tools.locator(action)).toHaveCSS('background-color','rgba(0, 0, 0, 0)')
+    await expect(tools.locator(action)).toHaveCSS('border-top-width','0px')
+  }
+  if(!mobile){
+    await expect(page.locator('.detail-trailer .trailer-disc')).toHaveCSS('border-radius','50%')
+    await expect(page.locator('.detail-trailer')).toHaveCSS('background-color','rgba(0, 0, 0, 0)')
+  }else await expect(page.locator('.detail-toolbar .detail-trailer .lucide-clapperboard')).toHaveCount(1)
+  await capture('detail-controls')
   await page.locator('.watch-controls .personal-score:not(.reviews-toggle)').click()
   await page.locator('.score-values button').nth(7).click()
-  await expect(page.locator('.primio-average')).toContainText(/7[.,]5\/10 · 2 votes/)
+  await expect(page.locator('.primio-average')).toHaveAttribute('title',/7[.,]5\/10 · 2 votes/)
   expect(await page.evaluate(()=>window.actions)).toEqual(['score','vote'])
-  await page.locator('.section-main').click()
+  if(mobile)await page.keyboard.press('Escape')
   await capture('social')
-  await page.locator('.section-reviews').click()
+  await openActions()
+  await comments.click()
   const modal=page.locator('.reviews-pane')
   await expect(modal).toContainText('Une réussite')
+  await expect(modal.locator('.reviews-count')).toHaveText('1 avis')
+  await expect(modal.locator('article time')).toHaveCount(1)
+  await capture('comments')
   await modal.locator('.reviews-summary .secondary').click()
   await modal.locator('textarea').fill('Magnifique.')
   expect(await page.evaluate(()=>window.actions)).not.toContain('publish')
   await capture('reviews')
   await modal.locator('form button').click()
   await expect(modal.locator('article')).toHaveCount(2)
-  await modal.locator('article').last().locator('button').first().click()
-  await modal.locator('article').last().locator('button').first().click()
+  await expect(modal.locator('.reviews-count')).toHaveText('2 avis')
+  await modal.locator('article').last().locator('.review-more').click()
+  await capture('comment-options')
+  await modal.locator('article').last().getByRole('button',{name:'Signaler'}).click()
+  await modal.locator('article').last().getByRole('button',{name:'Confirmer'}).click()
   await expect(modal.locator('article')).toHaveCount(1)
   await expect(modal.locator('article')).toContainText('Magnifique.')
   await page.locator('.section-main').click()
-  await page.locator('.detail-more').click()
+  await openActions()
+  await expect(comments).toHaveText('1')
+  if(!mobile)await page.locator('.detail-more').click()
   await page.locator('.detail-action').filter({hasText:'Watch Party'}).click()
   const party=page.locator('.party-dialog')
   await party.locator('.primary').click()

@@ -34,8 +34,8 @@ export function Navigation({ page, tab, profile, navigate, profiles, back, circl
   return (
     <>
       <header className={'cinema-nav' + (main ? ' nav-main' : '')} data-page={page}>
-        {back ? <button className="icon glass back-button nav-back" aria-label={t('Retour')} title={t('Retour')} onClick={back}><ArrowLeft /></button>
-          : <button className="brand-link" aria-label="Primio" onClick={() => navigate('home')}><Brand /></button>}
+        {back && <button className="icon back-button nav-back" aria-label={t('Retour')} title={t('Retour')} onClick={back}><ArrowLeft /></button>}
+        <button className="brand-link" aria-label="Primio" onClick={() => navigate('home')}><Brand /></button>
         <nav className="bottom-nav" aria-label={t('Navigation principale')}>
           {([
             [House, 'home', t('Accueil')], [Compass, 'explore', t('Explorer')],

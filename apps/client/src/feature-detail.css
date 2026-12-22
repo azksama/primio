@@ -54,16 +54,38 @@
 .feature-detail .episode-entry .episode-image{aspect-ratio:16/9;border-radius:11px}
 .feature-detail .episode-list{gap:clamp(18px,1.8vw,32px)}
 .feature-detail .episode-copy strong{line-height:1.35;font-size:1.09rem}
+.feature-detail .short-seasons,.feature-detail .episode-time{display:none}
+.feature-detail .episode-image .episode-complete{inset:10px auto auto 10px;width:26px;height:26px;justify-content:center;gap:0;padding:0;border-radius:50%;background:#050a0dba;color:white;font-size:0}
+.feature-detail .episode-complete svg{width:16px;height:16px;fill:none;stroke-width:1.8}
+.feature-detail .episode-entry[data-watched=true] .episode-progress{display:block}
+.feature-detail .episode-entry[data-watched=true] .episode-progress>span{background:#fff}
+@media(min-width:1040px){
+ .feature-detail .short-seasons{display:flex;flex-wrap:wrap;gap:clamp(20px,3.3vw,54px);margin-right:auto}
+ .feature-detail .short-seasons+.season-select{display:none}
+ .feature-detail .short-seasons button{min-height:44px;background:none;border:0;padding:0;color:var(--muted);font-size:1.1rem;font-weight:500}
+ .feature-detail .short-seasons button:is(:hover,[aria-pressed=true]){color:var(--accent-ui)}
+ .feature-detail .short-seasons button[aria-pressed=true]{font-weight:700}
+ .feature-detail .episodes-heading .short-seasons~small{order:1}
+ .feature-detail .episodes-heading .short-seasons~.next-air{margin-inline:0 auto}
+ .feature-detail .episodes-heading .short-seasons~.shuffle-episode.icon{order:2;margin-left:12px}
+}
 .feature-detail .episode-pager{display:flex;align-items:center;gap:14px;justify-content:flex-end;font-size:.92rem;color:var(--muted);margin:14px 0}
 @media(min-width:800px){
  .feature-detail .episode-list{display:flex;flex-direction:row;align-items:flex-start;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;padding-bottom:5px}
- .feature-detail .episode-list .episode-entry{display:block;flex:0 0 calc((100% - 3 * clamp(18px,1.8vw,32px)) / 4);scroll-snap-align:start}
+ .feature-detail .episode-list .episode-entry{display:block;flex:0 0 calc((100% - 4 * clamp(18px,1.8vw,32px)) / 4.12);scroll-snap-align:start}
  .feature-detail .episode-list .episode-card{display:flex;flex-direction:column;align-items:stretch;gap:12px;width:100%}
  .feature-detail .episode-image{width:100%;height:auto}
- .feature-detail .episode-options{position:absolute;right:-6px;top:calc((100vw - 2 * var(--gutter) - 3 * clamp(18px,1.8vw,32px)) * .140625 + 2px);width:40px;height:40px}
+ .feature-detail .episode-options{position:absolute;right:-6px;top:calc((100vw - 2 * var(--gutter) - 4 * clamp(18px,1.8vw,32px)) * .13653 + 2px);width:40px;height:40px}
  .feature-detail .episode-copy strong{padding-right:34px}
  .feature-detail .episode-copy .episode-synopsis{order:3;margin-top:3px}
- .feature-detail .episode-entry[data-current=true] .episode-image{outline:2px solid var(--accent-ui);outline-offset:-2px}
+ .feature-detail .episode-entry[data-current=true] .episode-image::after{content:'';position:absolute;inset:0;border:2px solid var(--accent-ui);border-radius:inherit;pointer-events:none}
+ .feature-detail .episode-entry[data-current=true] strong{color:var(--accent-ui)}
+ .feature-detail .episode-image .episode-play{position:absolute;left:50%;top:50%;bottom:auto;transform:translate(-50%,-50%);width:44px;height:44px;border:0}
+ .feature-detail .episode-image .episode-play svg{width:19px;height:19px}
+ .feature-detail .episode-image .episode-time{display:block;position:absolute;bottom:15px;right:13px;font-size:.92rem;font-weight:550;color:white;text-shadow:0 1px 5px #000,0 1px 10px #000}
+ .feature-detail .episode-copy :is(.episode-duration,.episode-status){display:none}
+ .feature-detail .episode-image .episode-progress{inset:auto 11px 8px;height:3px}
+ .feature-detail .episode-copy .episode-synopsis{color:var(--muted)}
  .feature-detail .episode-entry[data-current=true] .episode-play{opacity:1;background:var(--accent-ui);color:#121418}
 }
 .feature-detail .reviews-pane{display:grid;grid-template-columns:minmax(200px,24%) 1fr;gap:6%}
@@ -85,6 +107,8 @@
 .reviews-feed footer button{padding:10px 14px;background:var(--raised);border-radius:10px}
 @media(max-width:799px){
  .feature-detail .detail-art{height:clamp(360px,100vw,490px)}
+ .feature-detail .detail-art>.media-image img{object-position:90% 40%}
+ .feature-detail .episode-copy small.episode-status{font-weight:500;color:var(--muted)}
  .feature-detail .detail-art:after{background:linear-gradient(0deg,var(--background) 3%,#090c1170 37%,transparent 72%,#080b1159)}
  .feature-detail .detail-toolbar{inset:calc(var(--inset) + var(--bar) + 9px) 14px auto;justify-content:flex-end;gap:6px;z-index:2}
  .feature-detail .detail-toolbar .icon{display:flex;justify-content:center;width:44px;height:44px;min-height:44px;background:transparent;box-shadow:none;backdrop-filter:none;padding:0;filter:drop-shadow(0 1px 5px #0008)}
@@ -101,8 +125,6 @@
  .feature-detail .detail-sections{flex-direction:column;gap:8px;margin-top:12px;align-items:stretch}
  .feature-detail .detail-sections nav{justify-content:space-between;gap:16px}
  .detail-sections nav button{min-height:50px;font-size:.93rem}
- .feature-detail .detail-sections .watch-controls{align-self:flex-start;margin:8px 0 16px;max-width:100%}
- .feature-detail .detail-sections:not([data-section=about]) .watch-controls{display:none}
  .feature-detail .detail-line{flex-wrap:nowrap;max-width:100%;overflow:hidden;white-space:nowrap;gap:12px}
  .feature-detail .detail-basic,.feature-detail .detail-genres{min-width:0;overflow:hidden;text-overflow:ellipsis}
  .feature-detail .detail-genres{flex-shrink:4}
@@ -135,4 +157,135 @@
  .reviews-summary .secondary{font-size:.9rem;padding-inline:12px}
  .reviews-feed article p{font-size:.95rem}
  .season-dialog[open]{width:100%;max-width:none;margin:auto 0 0;border-radius:24px 24px 0 0;padding:22px var(--gutter) calc(var(--bottom) + 20px)}
+}
+
+/* Controls that sit directly on the title art. */
+.desktop .cinema-nav .nav-back,.desktop .cinema-nav .nav-back:hover{background:none;border:0;box-shadow:none;padding:0;backdrop-filter:none;width:38px;justify-content:flex-start}
+.desktop .cinema-nav:has(.nav-back){gap:clamp(20px,3vw,46px)}
+.desktop .cinema-nav .nav-back+.brand-link{margin-left:calc(16px - clamp(20px,3vw,46px))}
+.desktop .cinema-nav .nav-back::after{content:'';position:absolute;right:0;height:22px;width:1px;background:#ffffff45}
+.desktop .cinema-nav .nav-back{position:relative}
+.feature-detail .detail-line :is(.imdb-rating,.primio-average){
+ display:inline-flex;align-items:center;gap:8px;order:-1;padding:0 16px 0 0;margin:0 4px 0 0;
+ border-right:1px solid #ffffff50;line-height:1;font-size:1em;font-weight:650;color:#fff;background:none;border-radius:0
+}
+.feature-detail .detail-line :is(.imdb-rating,.primio-average) svg{color:var(--accent-ui);width:16px;height:16px}
+.feature-detail .detail-line .detail-genres button:nth-child(n+3){display:none}
+.feature-detail .detail-line{color:var(--caption);font-weight:500;gap:12px}
+.feature-detail .detail-actions .detail-trailer,.feature-detail .detail-actions .detail-trailer:hover{
+ background:transparent;padding-inline:0 12px;border:0;box-shadow:none;border-radius:0;backdrop-filter:none;
+ gap:13px;font-size:1.04rem;letter-spacing:0;font-weight:620;filter:drop-shadow(0 1px 5px #0007)
+}
+.feature-detail .detail-actions .detail-trailer .trailer-disc{
+ display:grid;place-items:center;flex:none;width:44px;height:44px;border:1.3px solid #ffffffe0;
+ border-radius:50%;background:#03080d33;transition:background .16s ease,color .16s ease
+}
+.feature-detail .detail-trailer .trailer-disc svg{width:21px;height:21px;margin-left:2px;fill:currentColor;stroke:none}
+.feature-detail .detail-trailer:is(:hover,:focus-visible) .trailer-disc{background:white;color:#0b0e12}
+.feature-detail .detail-actions .detail-play{min-width:186px;font-size:1.055rem}
+.feature-detail .detail-actions .detail-group{padding-inline:26px;font-size:1.03rem}
+.feature-detail .detail-actions .detail-group svg,.feature-detail .detail-actions .detail-save svg{width:22px;height:22px}
+.feature-detail .detail-sections{gap:20px;margin-top:18px}
+.feature-detail .detail-sections nav button{min-height:62px;font-weight:500;font-size:1.15rem}
+.feature-detail .detail-sections nav button[aria-pressed=true]{font-weight:700}
+.feature-detail .detail-sections .next-air{display:flex;align-items:center;gap:9px;color:var(--muted);background:none;margin-left:auto;max-width:38%;text-align:right}
+.feature-detail .detail-sections .next-air svg{flex:none}
+.feature-detail .detail-sections .watch-controls,dialog.detail-options .watch-controls{
+ display:flex;align-items:center;justify-content:flex-end;gap:clamp(18px,2.4vw,36px);padding:0
+}
+:is(.feature-detail,dialog.detail-options) .watch-controls :is(.choice>.row,.personal-score,.reviews-toggle){
+ display:inline-flex;justify-content:center;align-items:center;gap:9px;min-width:0;width:auto;height:44px;min-height:44px;
+ font-size:1rem;font-weight:500;white-space:nowrap;letter-spacing:0;color:var(--caption);
+ padding:0;margin:0;border:0;box-shadow:none;background:none;border-radius:0;backdrop-filter:none
+}
+:is(.feature-detail,dialog.detail-options) .watch-controls .choice-value{gap:9px;font-size:inherit;font-weight:500;color:inherit;max-width:100%}
+:is(.feature-detail,dialog.detail-options) .watch-controls .choice-value>span{font-size:inherit;color:inherit;font-weight:inherit}
+:is(.feature-detail,dialog.detail-options) .watch-controls :is(.choice-value,.personal-score,.reviews-toggle) svg{
+ flex:none;color:var(--muted);width:19px;height:19px;stroke-width:1.8
+}
+:is(.feature-detail,dialog.detail-options) .watch-controls .choice-value svg:last-child{width:16px;height:16px;margin-left:2px}
+:is(.feature-detail,dialog.detail-options) .watch-controls .status-choice{position:relative;flex:0 1 auto;padding-right:24px}
+:is(.feature-detail,dialog.detail-options) .watch-controls .status-choice:after{content:'';position:absolute;top:50%;right:0;width:1px;height:18px;background:var(--line);transform:translateY(-50%)}
+:is(.feature-detail,dialog.detail-options) .watch-controls :is(button.row,.personal-score,.reviews-toggle):is(:hover,:focus-visible),
+:is(.feature-detail,dialog.detail-options) .watch-controls .personal-score[data-rated=true] svg{color:var(--accent-ui)}
+dialog.detail-options .watch-controls{justify-content:space-between;margin:0 0 12px;gap:10px}
+dialog.detail-options .watch-controls .status-choice{padding-right:12px}
+.feature-detail .episodes-heading .shuffle-episode.icon{background:none;border:0;box-shadow:none;padding:0;min-width:40px}
+.feature-detail .episodes-heading .shuffle-episode.icon svg{width:21px;height:21px}
+.feature-detail .reviews-feed .reviews-count{font-size:1.48rem;margin:0 0 22px}
+.feature-detail .reviews-feed header{gap:22px}
+.feature-detail .reviews-feed header small{font-size:.87rem;font-weight:500;white-space:nowrap}
+.feature-detail .reviews-feed .review-more{display:flex;align-items:center;justify-content:center;padding:0;margin:-8px -8px -8px auto;width:42px;height:42px;background:none;color:var(--muted)}
+.feature-detail .reviews-feed .review-more:is([aria-expanded=true],:hover){color:var(--accent-ui)}
+.feature-detail .review-actions{display:flex;gap:26px;align-items:center}
+.feature-detail .review-actions .text-button{padding:0;font-size:.95rem;background:none;color:var(--caption)}
+.feature-detail .review-actions button:first-child{color:#ff9791}
+.feature-detail .reviews-feed article p{margin:11px 0 16px;font-size:1.05rem;line-height:1.55;color:var(--muted)}
+.feature-detail .reviews-average b{font-size:2.9rem;font-weight:450}
+.feature-detail .reviews-average svg{width:29px;height:29px}
+.feature-detail .reviews-summary .secondary{font-weight:540;border:1px solid #ffffff2b;background:#ffffff0f;color:var(--accent-ui);padding-inline:20px}
+@media(min-width:800px){
+ .feature-detail .detail-actions :is(.detail-save,.detail-more),.feature-detail .detail-actions :is(.detail-save,.detail-more):hover{
+   min-width:44px;width:44px;padding:0;background:none;backdrop-filter:none;box-shadow:none;border:0
+ }
+ .feature-detail .detail-actions :is(.detail-save,.detail-more):hover{color:var(--accent-ui)}
+ .feature-detail .detail-actions .detail-more svg{width:24px;height:24px}
+ .feature-detail .detail-actions :is(.detail-play,.detail-group){min-height:54px}
+ .feature-detail .detail-copy{gap:17px}
+ .feature-detail .detail-copy>.description{max-width:min(620px,64vw)}
+ .feature-detail .detail-copy>.description .synopsis{display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:1.13rem;line-height:1.52}
+ .feature-detail .detail-copy>.description .description-toggle{display:none}
+ .feature-detail .detail-actions{margin-top:24px}
+ .feature-detail .detail-body{padding-top:30px}
+ .feature-detail:not([data-section=main]) .detail-copy{padding-top:calc(var(--nav) + 92px)}
+ .feature-detail:not([data-section=main]) .detail-sections{margin-top:54px}
+ .feature-detail .film-facts{min-width:0}
+ .feature-detail .detail-about .film-facts{border-left:1px solid var(--line);padding-left:clamp(24px,4vw,66px)}
+ .feature-detail .detail-about .feature-synopsis,.feature-detail .film-facts>h2{max-width:100%;margin-bottom:20px}
+ .feature-detail[data-format=movie][data-section=main] .detail-body .detail-about{display:block}
+ .feature-detail[data-format=movie][data-section=main] .film-facts{border:0;padding:0}
+ .feature-detail[data-format=movie][data-section=main] .film-facts h2{display:none}
+ .feature-detail[data-format=movie][data-section=main] .content-credits{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 9%}
+ .feature-detail .detail-body .content-credits>div{display:grid;grid-template-columns:minmax(106px,21%) 1fr;gap:22px;margin:0;align-items:baseline}
+ .feature-detail .film-related h3{margin:48px 0 24px;font-size:1.6rem}
+}
+@media(min-width:800px) and (max-width:1120px){
+ .feature-detail .detail-sections{gap:14px}
+ .feature-detail .detail-sections nav{gap:17px}
+ .feature-detail .detail-sections nav button{font-size:1rem}
+ .feature-detail .detail-sections .watch-controls{gap:16px}
+ .feature-detail .detail-sections .watch-controls .status-choice{padding-right:14px}
+ .feature-detail .detail-actions :is(.detail-play,.detail-group){padding-inline:16px;min-width:0}
+ .feature-detail .detail-actions .detail-trailer{padding:0;font-size:.95rem}
+ .feature-detail .detail-line{font-size:.96rem}
+}
+@media(max-width:799px){
+ .feature-detail .detail-actions .detail-play{min-width:0;font-size:clamp(.85rem,3.8vw,1.05rem)}
+ .feature-detail .detail-actions .detail-group{padding:0;min-width:48px}
+ .feature-detail .detail-line{gap:10px}
+ .feature-detail .detail-line :is(.imdb-rating,.primio-average){padding-right:12px;gap:6px;margin:0}
+ .feature-detail .detail-sections nav button{min-height:50px;font-size:.93rem}
+ .feature-detail .detail-sections .next-air{display:none}
+ .feature-detail .detail-actions .detail-save,.feature-detail .detail-actions .detail-group{border:0;border-radius:13px;background:#ffffff17}
+ .feature-detail .detail-toolbar .detail-trailer svg{width:20px;height:20px}
+ .feature-detail .detail-toolbar .detail-download svg{width:21px;height:21px}
+ .feature-detail[data-format=movie] .detail-copy>.description{display:block;order:4;margin-top:5px}
+ .feature-detail[data-format=movie] .detail-copy>.description .synopsis{display:-webkit-box;overflow:hidden;-webkit-line-clamp:3;-webkit-box-orient:vertical;font-size:.95rem;line-height:1.45}
+ .feature-detail .detail-copy>.description .description-toggle,.feature-detail .film-facts h2,.feature-detail .reviews-feed .reviews-count{display:none}
+ .feature-detail .detail-sections{order:5;margin-top:14px}
+ .feature-detail .reviews-summary .secondary{font-size:.88rem;padding-inline:13px}
+ .feature-detail .reviews-average b{font-size:2rem}
+ .feature-detail .reviews-average svg{width:22px;height:22px}
+ .feature-detail .reviews-feed article p{font-size:.95rem}
+ .feature-detail .reviews-feed header{gap:16px}
+ .feature-detail .reviews-feed strong{font-size:.9rem}
+ .feature-detail .detail-about .content-credits>div{grid-template-columns:30% 1fr;display:grid;gap:16px}
+ .feature-detail .detail-about .content-credits{gap:18px}
+ .feature-detail .detail-body .detail-about{gap:32px}
+ .feature-detail .film-related h3{margin-top:38px}
+}
+@media(max-width:365px){
+ dialog.detail-options .watch-controls :is(.choice>.row,.personal-score,.reviews-toggle){font-size:.85rem;gap:5px}
+ dialog.detail-options .watch-controls .choice-value{gap:5px}
+ .feature-detail .reviews-summary .secondary{padding-inline:9px;font-size:.82rem}
 }

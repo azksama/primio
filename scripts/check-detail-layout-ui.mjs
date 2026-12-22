@@ -37,9 +37,10 @@ try {
     const detail = page.locator('main.feature-detail')
     await expect(detail.locator('.copy-title')).toBeVisible()
     await expect(detail.locator('.detail-more')).toBeVisible()
-    await expect(page.locator('.detail-download')).toHaveCount(mobile ? 1 : 0)
+    const movie = await detail.getAttribute('data-format')==='movie'
+    await expect(page.locator('.detail-download')).toHaveCount(mobile && movie ? 1 : 0)
     await expect(page.locator('.nav-back')).toHaveCount(mobile ? 0 : 1)
-    expect(await page.locator('.detail-download').isVisible()).toBe(mobile)
+    expect(await page.locator('.detail-download').isVisible()).toBe(mobile && movie)
     await page.evaluate(() => document.fonts.ready)
     const box = async selector => detail.locator(selector).boundingBox()
     const [play, save, group, title] = await Promise.all(

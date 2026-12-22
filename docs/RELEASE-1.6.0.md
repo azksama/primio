@@ -12,6 +12,7 @@
 
 - Parcourez les épisodes en gardant la vidéo en arrière-plan. Sélectionnez une saison, prévisualisez un épisode et ajustez son statut de visionnage.
 - Retrouvez le temps restant, l’heure de fin et un bouton sombre pour passer l’intro, le récapitulatif ou le générique.
+- Ouvrez la bulle pour lire les commentaires et leur date de publication. Son compteur est indépendant du nombre de votes.
 - Naviguez entre les épisodes, la présentation, les avis et les titres similaires. Sur téléphone, les épisodes s’affichent en liste verticale.
 - Consultez le décompte du prochain épisode lorsque sa date de sortie est connue. Les longues séries disposent de raccourcis par groupes de saisons et d’épisodes.
 

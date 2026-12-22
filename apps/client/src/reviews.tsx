@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Flag, Pencil, Send, Trash2, Star } from 'lucide-react'
+import { Ellipsis, Flag, Pencil, Send, Trash2, Star } from 'lucide-react'
 import { t } from './i18n'
 import { api } from './platform'
 import type { Meta } from './types'
@@ -7,13 +7,15 @@ import type { Meta } from './types'
 type Review = { id: string; body: string; created_at: string; hidden?: boolean }
 type Page = { items: Review[]; mine?: Review; page: number; perPage: number; total: number }
 
-export function Reviews({meta,token,login,totals}: {totals?:{average:number|null;votes:number};meta: Meta; token: string; login: () => void}) {
+export function Reviews({meta,token,login,totals,onCount}: {onCount:(count:number)=>void;totals?:{average:number|null;votes:number};meta: Meta; token: string; login: () => void}) {
   const [writing,setWriting] = useState(false)
   const [data,setData] = useState<Page>()
   const [body,setBody] = useState('')
   const [busy,setBusy] = useState(false)
   const [message,setMessage] = useState('')
   const [confirm,setConfirm] = useState('')
+  const [options,setOptions] = useState('')
+  const visible = data ? data.total + (data.mine && !data.mine.hidden ? 1 : 0) : 0
   const sequence = useRef(0)
   async function load(page=1) {
     const id = ++sequence.current
@@ -21,7 +23,11 @@ export function Reviews({meta,token,login,totals}: {totals?:{average:number|null
     try {
       const next = await api<Page>('/account/reviews','POST',
         {action:'list',type:meta.type,id:meta.id,page},token)
-      if (sequence.current === id) setData(next)
+      if (sequence.current === id) {
+        setData(next)
+        setOptions('')
+        onCount(next.total+(next.mine && !next.mine.hidden ? 1 : 0))
+      }
     } catch { if (sequence.current === id) setMessage(t('Avis indisponibles pour le moment.')) }
     finally { if (sequence.current === id) setBusy(false) }
   }
@@ -64,6 +70,7 @@ export function Reviews({meta,token,login,totals}: {totals?:{average:number|null
           {busy && <small role="status">{t('Chargement…')}</small>}
           {!busy && !data && <button className="secondary" onClick={()=>void load()}>{t('Réessayer')}</button>}
           {data && <>
+            <h2 className="reviews-count">{visible} {t('Avis').toLocaleLowerCase()}</h2>
             {writing&&!data.mine && <form onSubmit={e=>{e.preventDefault();void submit('publish')}}>
               <label>{t('Mon avis')}
                 <textarea autoFocus value={body} rows={4} maxLength={1500} placeholder={t('Qu’avez-vous pensé de ce titre ?')}
@@ -74,17 +81,29 @@ export function Reviews({meta,token,login,totals}: {totals?:{average:number|null
             </form>}
             {[...(data.mine?[data.mine]:[]),...data.items].map(review=>{
               const mine = review.id === data.mine?.id
-              return <article key={review.id}>
+              const open=options===review.id
+              return <article key={review.id} onKeyDown={e=>{
+                if(open&&e.key==='Escape'){
+                  e.preventDefault();e.stopPropagation()
+                  e.currentTarget.querySelector<HTMLButtonElement>('.review-more')?.focus()
+                  setOptions('');setConfirm('')
+                }
+              }}>
                 <header><strong>{mine ? t('Mon avis') : t('Spectateur')}</strong>
-                  <small>{new Date(review.created_at).toLocaleDateString(document.documentElement.lang || undefined)}</small></header>
+                  <small><time dateTime={review.created_at}>{new Date(review.created_at).toLocaleDateString(document.documentElement.lang || undefined,{dateStyle:'medium'})}</time></small>
+                  <button className="review-more" aria-label={t('Options')} aria-expanded={open} aria-controls={open?'review-actions-'+review.id:undefined}
+                    onClick={()=>{setOptions(open?'':review.id);setConfirm('')}}><Ellipsis size={20}/></button>
+                </header>
                 <p>{review.body}</p>
                 {review.hidden && <small>{t('Masqué par la modération')}</small>}
+                {open&&<div className="review-actions" id={'review-actions-'+review.id}>
                 <button className="text-button" disabled={busy} onClick={() => {
                   if (confirm !== review.id) setConfirm(review.id)
                   else void submit(mine ? 'delete':'report',review.id)
                 }}>{mine ? <Trash2 size={16}/> : <Flag size={16}/>}
                 {confirm === review.id ? t('Confirmer') : mine ? t('Supprimer') : t('Signaler')}</button>
-                {confirm === review.id && <button className="text-button" onClick={()=>setConfirm('')}>{t('Annuler')}</button>}
+                <button className="text-button" onClick={()=>{setOptions('');setConfirm('')}}>{t('Annuler')}</button>
+                </div>}
               </article>
             })}
             {data.total === 0 && !data.mine && <p className="muted">{t('Soyez le premier à donner votre avis.')}</p>}

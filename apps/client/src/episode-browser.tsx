@@ -34,6 +34,9 @@ export function SeasonMenu({seasons,current,meta,progress,onPick}:{
     }
   }
   return <>
+    {seasons.length>1&&seasons.length<=4&&<nav className="short-seasons" aria-label={t('Saisons')}>
+      {seasons.map(n=><button key={n} aria-pressed={current===n} onClick={()=>onPick(n)}>{label(n)}</button>)}
+    </nav>}
     <button className="season-select" disabled={seasons.length<2} aria-expanded={open} aria-haspopup="dialog"
       onClick={()=>setGroup(Math.max(0,groups.findIndex(g=>g.includes(current))))}>
       {label(current)}{seasons.length>1&&<ChevronDown size={18}/>}
@@ -80,7 +83,7 @@ export function EpisodeBrowser({items,currentId,renderItem}:{
   const pages=ranges(items,blockSize)
   const page=Math.min(part,Math.max(0,pages.length-1))
   const group=pages[page]??[]
-  const first=vertical&&!showEarlier&&page===Math.floor(active/blockSize)?Math.max(0,active%blockSize-1):0
+  const first=vertical&&!showEarlier&&page===Math.floor(active/blockSize)&&active%blockSize>=3?active%blockSize-1:0
   useLayoutEffect(()=>{setPart(Math.floor(active/blockSize));setShowEarlier(false)},[active])
   useLayoutEffect(()=>{
     const marker=selected.current
@@ -90,7 +93,7 @@ export function EpisodeBrowser({items,currentId,renderItem}:{
     }
     const track=rail.current
     if(!track)return
-    const index=vertical||page!==Math.floor(active/blockSize)?0:Math.max(0,active-page*blockSize-1)
+    const index=vertical||page!==Math.floor(active/blockSize)||active%blockSize<4?0:active%blockSize-1
     const child=track.children[index] as HTMLElement|undefined
     track.scrollLeft=child?child.offsetLeft-track.offsetLeft:0
     setOffset(index)

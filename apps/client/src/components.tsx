@@ -1,6 +1,6 @@
 import { RateButton, RandomEpisode } from './profile-actions'
 import { nextBroadcast } from './episode-order'
-import { Clock3, EllipsisVertical, CircleCheck } from 'lucide-react'
+import { Clock3, EllipsisVertical } from 'lucide-react'
 import { durationLabel } from './preferences'
 import { LanguageFlag } from './language-flag'
 import { cleanDescription } from './content'
@@ -10,7 +10,7 @@ import { t, locale, appLanguages, languageName } from './i18n'
 import { SeasonMenu, EpisodeBrowser } from './episode-browser'
 import { findProgress, isWatched, viewingFraction } from './progress'
 import { MediaImage } from './media-image'
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { Check, ChevronDown, Puzzle, Play, Plus, Trash2, Pencil, UserRound, Info, X } from './icons'
 import type { Meta, UserState, Settings, Progress } from './types'
 import {
@@ -47,6 +47,7 @@ export function AddonIcon({ logo }: { logo?: string }) {
 }
 export function Choice({
   label,
+  leading,
   separateLabel = false,
   disabled = false,
   hideLabel = false,
@@ -57,6 +58,7 @@ export function Choice({
   onChange,
 }: {
   label: string
+  leading?: ReactNode
   separateLabel?: boolean
   disabled?: boolean
   hideLabel?: boolean
@@ -192,6 +194,7 @@ export function Choice({
       >
         {!hideLabel && !separateLabel && <span>{label}</span>}
         <span className="choice-value">
+          {leading}
           {flags && <LanguageFlag code={value} />}
           <span>
             {appLanguages.some(([id, name]) => id === value && options.some((o) => o[1] === name))
@@ -238,6 +241,32 @@ export function Toggle({
     </div>
   )
 }
+export function NextAir({meta}:{meta:Meta}) {
+  const [now, setNow] = useState(Date.now)
+  const next = nextBroadcast(meta, now)
+  const until = next ? Date.parse(next.released!) - now : 0
+  useEffect(() => {
+    if (!next) return
+    const refresh = () => setNow(Date.now())
+    const id = setTimeout(refresh, Math.min(until, until % 60000 || 60000))
+    document.addEventListener('visibilitychange', refresh)
+    return () => { clearTimeout(id); document.removeEventListener('visibilitychange', refresh) }
+  }, [next, until])
+  const minutes = Math.max(0, Math.ceil(until / 60000))
+  const [showDate,setShowDate]=useState(false)
+  const countdown = minutes>=1440 ? t('{d} j {h} h {m} m', {d: Math.floor(minutes/1440), h: Math.floor(minutes/60)%24, m: minutes%60})
+    : new Intl.NumberFormat(locale(),{style:'unit',unit:'hour',unitDisplay:'short'}).format(Math.floor(minutes/60))+' '+
+      new Intl.NumberFormat(locale(),{style:'unit',unit:'minute',unitDisplay:'short'}).format(minutes%60)
+  const dateText = next ? new Date(next.released!).toLocaleString(locale(),{dateStyle:'medium',timeStyle:'short'}) : ''
+  return next ? <button className="next-air" title={dateText}
+          aria-label={t('Prochain épisode dans {time}',{time:countdown})+' · '+dateText}
+          onClick={()=>setShowDate(value=>!value)}>
+          <Clock3 size={16}/><time dateTime={next.released}>
+            {next.episode?'S'+(next.season??1)+' E'+next.episode+' · ':''}{showDate?dateText:countdown}
+          </time>
+        </button> : null
+}
+
 export function Episodes({
   meta, currentId, score, onRate, random,
   spoilers,
@@ -258,21 +287,6 @@ export function Episodes({
   const [actions, setActions] = useState<string>()
   const [revealed, setRevealed] = useState<string[]>([])
   const [synopsis, setSynopsis] = useState<{ title: string; text: string } | null>(null)
-  const [now, setNow] = useState(Date.now)
-  const next = nextBroadcast(meta, now)
-  const until = next ? Date.parse(next.released!) - now : 0
-  useEffect(() => {
-    if (!next) return
-    const refresh = () => setNow(Date.now())
-    const id = setTimeout(refresh, Math.min(until, until % 60000 || 60000))
-    document.addEventListener('visibilitychange', refresh)
-    return () => { clearTimeout(id); document.removeEventListener('visibilitychange', refresh) }
-  }, [next, until])
-  const minutes = Math.max(0, Math.ceil(until / 60000))
-  const [showDate,setShowDate]=useState(false)
-  const countdown = minutes>=1440 ? t('{d} j {h} h {m} m', {d: Math.floor(minutes/1440), h: Math.floor(minutes/60)%24, m: minutes%60})
-    : new Intl.NumberFormat(locale(),{style:'unit',unit:'hour',unitDisplay:'short'}).format(Math.floor(minutes/60))+' '+
-      new Intl.NumberFormat(locale(),{style:'unit',unit:'minute',unitDisplay:'short'}).format(minutes%60)
   const available = seasons(meta),
     [season, setSeason] = useState(meta.videos?.find(v => v.id === currentId)?.season ?? available.find((s) => s > 0) ?? available[0])
   const focusedSeason=meta.videos?.find(v=>v.id===currentId)?.season
@@ -281,19 +295,12 @@ export function Episodes({
   const entries = (meta.videos ?? []).filter(v => (v.season ?? 1) === active)
     .sort((a, b) => (a.episode ?? 0) - (b.episode ?? 0))
   const watched = new Set(progress.filter(p=>p.type===meta.type && isWatched(p)).map(p=>p.videoId))
-  const dateText = next ? new Date(next.released!).toLocaleString(locale(),{dateStyle:'medium',timeStyle:'short'}) : ''
   return (
     <section className="episodes">
       <div className="episodes-heading">
         <SeasonMenu seasons={available} current={active} meta={meta} progress={progress} onPick={setSeason}/>
         <small>{t('{n} sur {total} terminés',{n:entries.filter(v=>watched.has(v.id)).length,total:entries.length})}</small>
-        {next&&<button className="next-air" title={dateText}
-          aria-label={t('Prochain épisode dans {time}',{time:countdown})+' · '+dateText}
-          onClick={()=>setShowDate(value=>!value)}>
-          <Clock3 size={16}/><time dateTime={next.released}>
-            {next.episode?'S'+(next.season??1)+' E'+next.episode+' · ':''}{showDate?dateText:countdown}
-          </time>
-        </button>}
+        <NextAir meta={meta}/>
         {random && <RandomEpisode meta={meta} progress={progress} play={random}/>}
       </div>
       <EpisodeBrowser
@@ -307,6 +314,13 @@ export function Episodes({
           const history = findProgress(progress, meta.type, v.id)
           const watched = isWatched(history)
           const visible = spoilers || watched || revealed.includes(v.id)
+          const runtime = v.runtime || (v.duration ? `${Math.ceil(v.duration / 60)} min` : meta.runtime ? `≈ ${meta.runtime}` : undefined)
+          const remaining = history && !watched
+            ? history.duration > history.position
+              ? t('{time} restantes', { time: durationLabel(history.duration - history.position) })
+              : t('{n} min regardées', { n: Math.floor(history.position / 60) })
+            : undefined
+          const fraction = watched ? 1 : viewingFraction(history)
           const title = visible
             ? v.title || v.name || t('Épisode')
             : t('Épisode {n}', { n: v.episode ?? 0 })
@@ -315,11 +329,12 @@ export function Episodes({
               <button className="episode-card" onClick={() => onPlay(v.id)}>
                 <div className="episode-image">
                   <MediaImage src={visible ? v.thumbnail : undefined} fallback={meta.background ?? meta.poster} />
-                  {watched && <span className="episode-complete"><CircleCheck />{t('Vu')}</span>}
+                  {watched && <span className="episode-complete"><Check />{t('Vu')}</span>}
                   <span className="episode-play"><Play size={18} /></span>
+                  {(remaining || runtime) && <span className="episode-time">{remaining || runtime}</span>}
                   <span className="episode-progress" role="progressbar" aria-label={t('Progression du visionnage')}
-                    aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(viewingFraction(history) * 100)}>
-                    <span style={{ width: `${viewingFraction(history) * 100}%` }} />
+                    aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
+                    <span style={{ width: `${fraction * 100}%` }} />
                   </span>
                 </div>
                 <div className="episode-copy">
@@ -332,16 +347,11 @@ export function Episodes({
                       {cleanDescription(v.overview || v.description || '')}
                     </p>
                   )}
-                  <small>
+                  <small className={runtime && !future && !v.releaseUnconfirmed && !score?.(v.id) ? 'episode-duration' : undefined}>
                     {score?.(v.id) && <span className="episode-rating">★ {score(v.id)}/10 · </span>}
                     {[
-                      v.runtime ||
-                        (v.duration
-                          ? `${Math.ceil(v.duration / 60)} min`
-                          : meta.runtime
-                            ? `≈ ${meta.runtime}`
-                            : undefined),
-                      validDate
+                      runtime,
+                      validDate && (future || !runtime)
                         ? `${future ? t('Prévu le ') : ''}${date.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`
                         : null,
                       v.releaseUnconfirmed ? t('Date à confirmer') : null,
@@ -349,13 +359,7 @@ export function Episodes({
                       .filter(Boolean)
                       .join(' · ')}
                   </small>
-                  {history && !watched && (
-                    <small className="episode-status">
-                      {history.duration > history.position
-                        ? t('{time} restantes', { time: durationLabel(history.duration - history.position) })
-                        : t('{n} min regardées', { n: Math.floor(history.position / 60) })}
-                    </small>
-                  )}
+                  {remaining && <small className="episode-status">{remaining}</small>}
                 </div>
               </button>
               <button className="icon episode-options" aria-label={t('Options') + ' · ' + title} onClick={() => setActions(v.id)}><EllipsisVertical /></button>

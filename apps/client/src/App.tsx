@@ -15,7 +15,7 @@ import { QuickSearch } from './quick-search'
 import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room, type PartySeed } from './watch-party'
 import { Circles, type Media as CircleMedia } from './circles'
 import { useEvenings, EveningInvitations } from './evenings'
-import { UsersRound, Layers3, FolderPlus } from 'lucide-react'
+import { UsersRound, Layers3, FolderPlus, MessageCircle, BookmarkPlus, BookmarkCheck, Star as RatingStar, Clapperboard as TrailerIcon, Play as TrailerPlay } from 'lucide-react'
 import { Captions, ChevronLeft as Previous, ChevronRight as Next, Info as DetailsIcon, Ellipsis } from 'lucide-react'
 import { allowMotion, motionOut, useBannerImage } from './motion'
 import { useFeatured, useFeaturedSwipe, imdbScore } from './featured'
@@ -124,7 +124,7 @@ import { nearEnd, prepareExtras } from './playback-preparation'
 import { skipSegments } from './skip'
 import { Downloads, playerOptions, type OfflineItem } from './downloads'
 import { Choice, Toggle, Description } from './components'
-import { AddonIcon, Episodes, Profiles } from './components'
+import { AddonIcon, Episodes, NextAir, Profiles } from './components'
 import {
   audioPreference,
   createState,
@@ -1584,6 +1584,50 @@ export default function App() {
   const detailsProgress = selected && detailsId ? findProgress(state.progress, selected.type, detailsId) : undefined
   const currentEpisode = selected?.videos?.find(v => v.id === detailsId)
   const community = useTitleVotes(selected, token, playbackScope, notify)
+  const watchControls=selected && (
+    <div className="watch-controls">
+      <StatusChoice
+        meta={selected}
+        progress={state.progress}
+        settings={state.settings}
+        metas={releases.metas}
+        onChange={(status) =>
+          setState((s) => ({
+            ...s,
+            settings: {
+              ...s.settings,
+              titleStates: [
+                ...(s.settings.titleStates ?? []).filter(
+                  (x) => x.id !== collectionKey(selected),
+                ),
+                {
+                  id: collectionKey(selected),
+                  status,
+                  updatedAt: Date.now(),
+                  progressSignature: progressSignature(
+                    s.progress.filter(
+                      (p) => p.id === selected.id && p.type === selected.type,
+                    ),
+                  ),
+                },
+              ].slice(-2000),
+            },
+          }))
+        }
+      />
+      <RateButton value={state.settings.ratings?.find(r=>r.id===ratingKey(selected))?.score}
+        community={!!token} onRate={n=>{setState(s=>rate(s,selected,n));void community.vote(n)}}/>
+      <button type="button" className="reviews-toggle" aria-label={t('Avis')+' · '+(community.totals?.reviews??'')}
+        title={t('Avis')} onClick={()=>{
+          setDetailActions(false)
+          setDetailSection('reviews')
+          requestAnimationFrame(()=>document.querySelector<HTMLElement>('.feature-detail .section-reviews')?.focus({preventScroll:true}))
+        }}>
+        <MessageCircle size={20} aria-hidden="true"/>
+        {community.totals?.reviews!=null&&<span>{community.totals.reviews}</span>}
+      </button>
+    </div>
+  )
   const preload = selected && detailsId && !detailLoading && !refreshingDetail && online &&
     !profileGate && !profileLocked && !playback && !sourceTarget && !addonsLoading &&
     shouldPrepare(selected, state.library, state.progress) ? selected.type : null
@@ -2253,7 +2297,7 @@ export default function App() {
         {visitedPages.current.has(state.activeProfileId + ':home') && homePage}
         {visitedPages.current.has(state.activeProfileId + ':explore') && explorePage}
         {selected ? (
-          <main className="detail feature-detail">
+          <main className="detail feature-detail" data-format={selected.videos?.length?'series':'movie'} data-section={detailSection}>
             <div className="detail-art">
               <MediaImage key={screenKey} src={selected.background ?? selected.poster} fallback={selected.poster} eager retain />
               {!isDesktop() && <div className="detail-toolbar">
@@ -2261,8 +2305,8 @@ export default function App() {
                   <ArrowLeft />
                 </button>
                 {trailerUrl(selected) && <button className="icon detail-trailer" title={t('Regarder la bande-annonce')} aria-label={t('Regarder la bande-annonce')}
-                  onClick={()=>setTrailer({url:trailerUrl(selected), name:selected.name})}><Clapperboard/><span>{t('Bande-annonce')}</span></button>}
-                <button className="icon glass detail-download" aria-label={t('Télécharger')} onClick={() => chooseSources(selected, undefined, undefined, true)}><Download /></button>
+                  onClick={()=>setTrailer({url:trailerUrl(selected), name:selected.name})}><TrailerIcon aria-hidden="true" size={21}/><span>{t('Bande-annonce')}</span></button>}
+                {!selected.videos?.length && <button className="icon glass detail-download" aria-label={t('Télécharger')} onClick={() => chooseSources(selected, undefined, undefined, true)}><Download /></button>}
                 <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
               </div>}
             </div>
@@ -2295,7 +2339,9 @@ export default function App() {
               )}
 
                 {community.badge}
-                {selected.imdbRating && <span className="imdb-rating">IMDb · ★ {selected.imdbRating}/10</span>}
+                {!community.badge && selected.imdbRating && <span className="imdb-rating" title={'IMDb · '+selected.imdbRating+'/10'}>
+                  <RatingStar size={16} aria-hidden="true" fill="currentColor"/>{selected.imdbRating}
+                </span>}
               </div>
               {detailLoading ? (
                 <div
@@ -2308,8 +2354,8 @@ export default function App() {
                   <span className="skeleton skeleton-caption" />
                 </div>
               ) : (
-                selected.description && (
-                  <Description key={'description:' + selected.id} text={selected.description} />
+                detailSection==='main' && selected.description && (
+                  <Description key={'description:' + selected.id} text={selected.description} limit={155} />
                 )
               )}
 
@@ -2325,14 +2371,17 @@ export default function App() {
                 <button className="secondary detail-save" aria-label={saved(selected) ? t('Retirer de ma liste') : t('Ajouter à ma liste')}
                   title={t(saved(selected) ? 'Retirer de ma liste' : 'Ajouter à ma liste')}
                   aria-pressed={saved(selected)} onClick={e => bookmark(selected,e.currentTarget)}>
-                  {saved(selected) ? <Check /> : <Plus />}
+                  {saved(selected) ? <BookmarkCheck /> : <BookmarkPlus />}
                   <span>{t(saved(selected) ? 'Dans ma liste' : 'Ma liste')}</span>
                   {saved(selected) && <span className="compact-label">{t('Ma liste')}</span>}
                 </button>
                 {isDesktop()&&<>
                 <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
                 {trailerUrl(selected) && <button className="icon detail-trailer" title={t('Regarder la bande-annonce')} aria-label={t('Regarder la bande-annonce')}
-                  onClick={()=>setTrailer({url:trailerUrl(selected), name:selected.name})}><Clapperboard/><span>{t('Bande-annonce')}</span></button>}
+                  onClick={()=>setTrailer({url:trailerUrl(selected), name:selected.name})}>
+                  <span className="trailer-disc"><TrailerPlay aria-hidden="true" fill="currentColor" strokeWidth={0}/></span>
+                  <span>{t('Bande-annonce')}</span>
+                </button>}
                 </>}
                 <Remaining item={detailsProgress} />
               </div>
@@ -2342,39 +2391,8 @@ export default function App() {
                     <button key={key} className={'section-'+key} aria-pressed={detailSection===key}
                       onClick={()=>setDetailSection(key)}>{label}</button>)}
                 </nav>
-              <div className="watch-controls">
-                <StatusChoice
-                  meta={selected}
-                  progress={state.progress}
-                  settings={state.settings}
-                  metas={releases.metas}
-                  onChange={(status) =>
-                    setState((s) => ({
-                      ...s,
-                      settings: {
-                        ...s.settings,
-                        titleStates: [
-                          ...(s.settings.titleStates ?? []).filter(
-                            (x) => x.id !== collectionKey(selected),
-                          ),
-                          {
-                            id: collectionKey(selected),
-                            status,
-                            updatedAt: Date.now(),
-                            progressSignature: progressSignature(
-                              s.progress.filter(
-                                (p) => p.id === selected.id && p.type === selected.type,
-                              ),
-                            ),
-                          },
-                        ].slice(-2000),
-                      },
-                    }))
-                  }
-                />
-                <RateButton value={state.settings.ratings?.find(r=>r.id===ratingKey(selected))?.score}
-                  community={!!token} onRate={n=>{setState(s=>rate(s,selected,n));void community.vote(n)}}/>
-              </div>
+                {isDesktop() && (detailSection==='main'?watchControls:<NextAir meta={selected}/>)}
+
               </div>
             </section>
               {!detailLoading &&
@@ -2396,6 +2414,7 @@ export default function App() {
 
             {detailActions && <Dialog className="detail-options" title={selected.name} onClose={() => setDetailActions(false)}>
               <ContentLogo src={selected.logo} title={selected.name} />
+              {!isDesktop() && watchControls}
               {trailerUrl(selected) && <button className="detail-action" onClick={() => {
                 setDetailActions(false)
                 setTrailer({ url: trailerUrl(selected), name: selected.name })
@@ -2455,10 +2474,10 @@ export default function App() {
               </div> : null}
               {(detailSection==='about'||(detailSection==='main'&&!selected.videos?.length))&&
                <aside className="detail-about">
-                {!!selected.description&&<div className="feature-synopsis"><h2>{t('Synopsis')}</h2>
+                {!!selected.description&&detailSection==='about'&&<div className="feature-synopsis"><h2>{t('Synopsis')}</h2>
                   <Description key={'description:'+selected.id} text={selected.description}/></div>}
                 <div className="film-facts">
-                {!!(selected.director?.length || selected.cast?.length || selected.country || selected.originalLanguage) && <h2>{t('À propos')}</h2>}
+                {detailSection==='about'&&!!selected.cast?.length&&<h2>{t('Distribution')}</h2>}
               {selected.cast?.length || selected.director?.length || selected.country || selected.originalLanguage ? (
                 <dl className="content-credits">
                   {!!selected.director?.length && (
@@ -2483,7 +2502,7 @@ export default function App() {
                   <p className="muted">{t('La fiche détaillée est indisponible pour le moment.')}</p>}
               </aside>}
               {detailSection==='reviews'&&<Reviews key={playbackScope+collectionKey(selected)} meta={selected} token={token}
-                totals={community.totals} login={()=>setAuthOpen(true)}/>}
+                totals={community.totals} onCount={community.updateCount} login={()=>setAuthOpen(true)}/>}
               {(detailSection==='similar'||(detailSection==='main'&&!selected.videos?.length))&&<>
                 <RelatedTitles key={collectionKey(selected)} meta={selected} addons={catalogAddons} movies={catalogue} poster={poster} />
               </>}

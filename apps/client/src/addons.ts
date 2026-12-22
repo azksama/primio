@@ -87,14 +87,15 @@ export function resourceUrl(
   )
 }
 export type CatalogPage = Meta[] & { receivedCount?: number }
-export async function catalog(a: Addon, type: string, id: string, extra?: Record<string, string>): Promise<CatalogPage> {
+export async function catalog(a: Addon, type: string, id: string, extra?: Record<string, string>, animePreview = false): Promise<CatalogPage> {
   const result = await json<{ metas?: unknown }>(resourceUrl(a, 'catalog', type, id, extra))
   if (!result || !Array.isArray(result.metas)) throw Error('Invalid catalog response')
   const metas = result.metas.flatMap(value => {
     const meta = parseAddonMeta(value)
     return meta ? [classify(meta)] : []
   })
-  const candidates = metas
+  // Dedicated anime shelves verify origin progressively after receiving previews.
+  const candidates = animePreview ? [] : metas
     .filter(
       (m) =>
         ['series', 'movie'].includes(m.type) &&

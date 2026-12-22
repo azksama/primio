@@ -1,3 +1,4 @@
+import { Choice } from './components'
 import type { Meta, Progress, Settings } from './types'
 import { collectionKey } from './library-key'
 import { isWatched } from './progress'
@@ -65,18 +66,10 @@ export function StatusChoice({
   onChange: (status: ViewingStatus) => void
 }) {
   return (
-    <label className="status-choice">
-      {t('État de visionnage')}
-      <select
-        value={viewingStatus(meta, progress, settings, metas)}
-        onChange={(e) => onChange(e.target.value as ViewingStatus)}
-      >
-        {(['planned', 'watching', 'completed'] as const).map((s) => (
-          <option key={s} value={s}>
-            {statusLabel(s)}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="status-choice">
+      <Choice label={t('État de visionnage')} hideLabel value={viewingStatus(meta,progress,settings,metas)}
+        options={(['planned','watching','completed'] as const).map(s=>[s,statusLabel(s)])}
+        onChange={value=>onChange(value as ViewingStatus)} />
+    </div>
   )
 }

@@ -26,7 +26,7 @@ export function PosterWindow<T>({ items, renderItem, loading, children }: {
       if (!first || !node.getClientRects().length) return
       if (!stride || first !== observed) {
         const css = getComputedStyle(node)
-        columns = css.gridTemplateColumns.split(' ').length
+        columns = css.display==='flex' ? 1 : css.gridTemplateColumns.split(' ').length
         stride = first.getBoundingClientRect().height + (parseFloat(css.rowGap) || 0)
         if (!stride) return
         if (observed !== first) {

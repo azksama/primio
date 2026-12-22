@@ -56,7 +56,7 @@ try {
     await expect(page.locator('.installed-plugin .plugin-art')).toHaveCount(3)
     await expect.poll(()=>page.locator('.installed-plugin .plugin-art img').evaluate(n=>n.complete&&n.naturalWidth>0)).toBe(true)
     await expect(page.locator('.plugin-store')).toHaveCount(0)
-    expect(await page.locator('.installed-plugin').nth(1).locator('small').textContent()).toContain('1.1.0')
+    expect(await page.locator('.installed-plugin').nth(1).locator('.installed-title small').textContent()).toContain('1.1.0')
     await capture('installed')
     await expect(page.getByRole('heading',{name:'OLED',exact:true})).toHaveCount(0)
     await expect.poll(()=>page.evaluate(()=>window.__qaPlugins?.map(p=>p.id))).toEqual(['primio.star-wars','personal.sources'])

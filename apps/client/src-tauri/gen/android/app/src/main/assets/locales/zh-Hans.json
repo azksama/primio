@@ -909,5 +909,6 @@
   "Séance terminée": "房间已关闭",
   "Ouvrir la discussion": "打开聊天",
   "Aucun message pour le moment": "暂无消息",
-  "Lecture synchronisée": "同步播放中"
+  "Lecture synchronisée": "同步播放中",
+  "{d} j {h} h {m} m": "{d}天 {h}小时 {m}分钟"
 }

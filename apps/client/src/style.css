@@ -101,33 +101,7 @@ svg {
   padding: 0 0 calc(112px + env(safe-area-inset-bottom, 0px));
   min-height: 100dvh;
 }
-.page-slide {
-  animation: page-left 0.24s ease-out;
-  touch-action: auto;
-}
-.slide-right {
-  animation-name: page-right;
-}
-@keyframes page-left {
-  from {
-    opacity: 0.45;
-    transform: translateX(28px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-@keyframes page-right {
-  from {
-    opacity: 0.45;
-    transform: translateX(-28px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
+.page-slide { touch-action: auto }
 .boot-screen {
   position: fixed;
   inset: 0;
@@ -151,7 +125,7 @@ svg {
   border: 2px solid #dad4c529;
   border-top-color: #dad4c5;
   border-radius: 50%;
-  animation: spin 1s linear infinite;
+  animation: rotate 1s linear infinite;
 }
 .addon-preview-head {
   display: flex;
@@ -1167,11 +1141,6 @@ li {
     transform: rotate(360deg);
   }
 }
-@keyframes shimmer {
-  to {
-    background-position: -200% 0;
-  }
-}
 @media (min-width: 700px) {
   .hero {
     height: 448px;
@@ -1280,7 +1249,7 @@ li {
   min-height: 48px;
 }
 .spin {
-  animation: spin 1s linear infinite;
+  animation: rotate 1s linear infinite;
 }
 [data-motion='reduced'] .spin {
   animation: none;
@@ -1549,7 +1518,7 @@ main {
 .skeleton {
   background: linear-gradient(100deg, #ffffff06 20%, #ffffff14 45%, #ffffff06 70%);
   background-size: 200% 100%;
-  animation: shimmer 1.6s linear infinite;
+  animation: none;
   border-radius: 8px;
 }
 .skeleton-art {
@@ -1846,7 +1815,7 @@ main {
   margin: auto;
   flex: 1;
   padding: 16px 28px 24px;
-  animation: pageEnter 0.3s ease;
+
 }
 .onboarding-body h1 {
   font-size: 36px;
@@ -3168,18 +3137,3 @@ dialog.trailer-dialog {
 .poster-grid.windowed { overflow-anchor: none }
 .poster-grid.windowed .poster > small { white-space: nowrap }
 .media-image .image-previous { position: absolute; inset: 0 }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="reduced"]) .detail-actions button[aria-pressed]:active svg,
-  :root:not([data-motion="reduced"]) .poster:active > .media-image {
-    transform: scale(.965);
-    transition: transform 80ms ease-out;
-  }
-  :root:not([data-motion="reduced"]) .detail-actions button[aria-pressed="true"] svg {
-    animation: saved-feedback 180ms ease-out;
-  }
-}
-@keyframes saved-feedback {
-  0% { transform: scale(.9) }
-  45% { transform: scale(1.12) }
-  100% { transform: scale(1) }
-}

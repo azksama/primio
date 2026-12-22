@@ -909,5 +909,6 @@
   "Séance terminée": "セッション終了",
   "Ouvrir la discussion": "チャットを開く",
   "Aucun message pour le moment": "まだメッセージがありません",
-  "Lecture synchronisée": "同期再生中"
+  "Lecture synchronisée": "同期再生中",
+  "{d} j {h} h {m} m": "{d}日 {h}時間 {m}分"
 }

@@ -43,9 +43,11 @@ export function parseAddonMeta(value: unknown, fallback?: Meta): Meta | null {
   if (typeof id !== 'string' || !id || typeof type !== 'string' || !type || typeof name !== 'string') return null
   const meta: Meta = {
     id, type, name,
-    ...textFields(value, ['poster', 'logo', 'background', 'description', 'releaseInfo', 'imdbRating',
+    ...textFields(value, ['poster', 'logo', 'background', 'description', 'releaseInfo', 'released', 'imdbRating',
       'runtime', 'originalLanguage', 'original_language', 'ratingSource']),
     ...numberFields(value, ['rating', 'seasonCount']),
+    ...(typeof value.imdbRating === 'number' && Number.isFinite(value.imdbRating)
+      ? { imdbRating: String(value.imdbRating) } : {}),
     ...(value.category === 'anime' ? { category: 'anime' } : {}),
   }
   for (const field of ['malId', 'idMal'] as const) {

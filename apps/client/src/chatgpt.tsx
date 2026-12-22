@@ -1,3 +1,4 @@
+import { Choice } from './components'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Sparkles } from 'lucide-react'
@@ -66,19 +67,19 @@ const names = (items: Meta[]) => [...new Set(items.map(m => m.name.trim().slice(
 export function ChatPicks({scope,seeds,options,renderItem,configure}: {
   scope:string; seeds:Meta[]; options:Meta[]; renderItem:(m: Meta) => ReactNode; configure:()=>void
 }) {
-  const [selection,setSelection] = useState<{liked:string[];options:Meta[]}>()
-  if (!seeds.length || !options.length) return null
+  const [selection,setSelection] = useState<{liked:string[];options:Meta[]; covers:Meta[]}>()
+  if (!names(seeds).length || !options.length) return null
   return <>
-    <button className="chat-action" onClick={() => setSelection({
-      liked:names(seeds).slice(0,8), options:options.filter(m => names([m]).length).slice(0,30)
+    <button className="chat-action" title={t('Suggestions de ChatGPT')} aria-haspopup="dialog" onClick={() => setSelection({
+      liked:names(seeds).slice(0,8), covers:seeds, options:options.filter(m => names([m]).length).slice(0,30)
     })}><Sparkles size={16}/>ChatGPT</button>
     {selection && <PickDialog scope={scope} {...selection} renderItem={renderItem}
       onClose={() => setSelection(undefined)} configure={() => {setSelection(undefined); configure()}}/>}
   </>
 }
 
-function PickDialog({ scope,liked,options,renderItem,configure,onClose }: {
-  scope:string; liked:string[]; options:Meta[];renderItem:(m:Meta)=>ReactNode;configure:()=>void;onClose:()=>void
+function PickDialog({ scope,liked,covers,options,renderItem,configure,onClose }: {
+  scope:string; liked:string[]; covers:Meta[]; options:Meta[];renderItem:(m:Meta)=>ReactNode;configure:()=>void;onClose:()=>void
 }) {
   const [models,setModels] = useState<Model[]>()
   const [model,setModel] = useState('')
@@ -95,7 +96,7 @@ function PickDialog({ scope,liked,options,renderItem,configure,onClose }: {
     void (async () => {
       const account = await request<Connection>(scope, 'status')
       if (!current) return
-      if (!account.connected || !account.allowed) {setConfig(true); return}
+      if (!account?.connected || !account.allowed) {setConfig(true); return}
       const list = await request<Model[]>(scope,'models')
       if (!current) return
       if (!list.length) throw Error()
@@ -109,7 +110,9 @@ function PickDialog({ scope,liked,options,renderItem,configure,onClose }: {
     setNotice('')
     try {
       const ids = await request<number[]>(scope, 'recommend', { model, liked:selected, options:candidates })
-      setResults(ids.map(id => options[id]).filter(Boolean))
+      const chosen=[...new Set(ids)].map(id=>options[id]).filter(Boolean)
+      if(!chosen.length){setNotice(t('Aucune suggestion disponible pour le moment.'));return}
+      setResults(chosen)
     } catch(e) {setNotice(problem(e));if (e === 'login' || e === 'permission') setConfig(true)}
     finally {setBusy(false)}
   }
@@ -120,16 +123,25 @@ function PickDialog({ scope,liked,options,renderItem,configure,onClose }: {
       <p className="muted">{t('Seuls les titres sélectionnés et les candidats ci-dessous seront envoyés à OpenAI. Cette demande utilise votre forfait ChatGPT.')}</p>
       {config ? <button className="primary" onClick={configure}>{t('Services connectés')}</button>
         : models ? <>
-          {liked.map(name => <label className="relay-option" key={name}><input type="checkbox" checked={selected.includes(name)}
-            disabled={busy} onChange={e => setSelected(e.target.checked ? [...selected,name] : selected.filter(n => n !== name))}/>{name}</label>)}
+          <div className="chat-seeds">
+            {liked.map(name=>{
+              const cover=covers.find(m=>m.name.trim().slice(0,120)===name)?.poster
+              return <label key={name}>
+                {cover && <img alt="" src={cover} referrerPolicy="no-referrer"/>}
+                <span>{name}</span>
+                <input type="checkbox" checked={selected.includes(name)} disabled={busy}
+                  onChange={e=>setSelected(e.target.checked?[...selected,name]:selected.filter(n=>n!==name))}/>
+              </label>
+            })}
+          </div>
           <details><summary>{t('{n} titres à classer',{n:candidates.length})}</summary><p>{candidates.join(' · ')}</p></details>
-          <select aria-label={t('Modèle')} value={model} disabled={busy} onChange={e => setModel(e.target.value)}>
-            {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
+          <Choice label={t('Modèle')} value={model} disabled={busy} onChange={setModel}
+            options={models.map(m=>[m.id,m.name])} />
           <button className="primary" disabled={!selected.length || !candidates.length || busy || !model} onClick={() => void submit()}>
             {t(busy ? 'Chargement…' : 'Obtenir mes suggestions')}</button>
         </> : <p>{t('Chargement…')}</p>}
     </>}
+    {results && <button className="secondary" onClick={()=>setResults(undefined)}>{t('Retour')}</button>}
     {notice && <p role="alert">{notice}</p>}
     <Usage/>
   </Dialog>

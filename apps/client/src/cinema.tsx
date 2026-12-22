@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeft, UsersRound, Bell, Bookmark, CalendarDays, ChevronDown, ChevronRight, Compass,
+import { ArrowLeft, Bell, Bookmark, CalendarDays, ChevronDown, ChevronRight, Compass,
   Download, History, House, Puzzle, Search, Settings, Users, X } from 'lucide-react'
 import { t } from './i18n'
 import { avatarUrl, durationLabel } from './preferences'
@@ -19,10 +19,9 @@ interface NavigationProps {
   profile: {name: string; avatar?: string}
   navigate: (next: Destination) => void
   back?: () => void
-  party: () => void
   profiles: () => void
 }
-export function Navigation({ page, tab, profile, navigate, profiles, party, back }: NavigationProps) {
+export function Navigation({ page, tab, profile, navigate, profiles, back }: NavigationProps) {
   const [open, setOpen] = useState(false)
   const search = () => {
     navigate('explore')
@@ -48,6 +47,7 @@ export function Navigation({ page, tab, profile, navigate, profiles, party, back
         <div className="nav-tools">
           {page === 'library' && <button className="icon mobile-history" aria-label={t('Historique')} onClick={() => navigate('history')}><History /></button>}
           <button className="icon nav-search" aria-keyshortcuts="Control+k" title={t('Recherche rapide') + ' (Ctrl+K)'} aria-label={t('Rechercher')} onClick={search}><Search /></button>
+          <button className="icon nav-notifications" aria-label={t('Notifications')} title={t('Notifications')} aria-current={page==='notifications'?'page':undefined} onClick={()=>navigate('notifications')}><Bell /></button>
           <button className="icon nav-download" aria-label={t('Téléchargements')} aria-current={page === 'downloads' ? 'page' : undefined} onClick={() => navigate('downloads')}><Download /></button>
           <button className="nav-profile" aria-label={profile.name + ' · ' + t('Paramètres')} aria-haspopup="dialog"
             onClick={() => setOpen(true)}>{avatar}<ChevronDown /></button>
@@ -56,11 +56,9 @@ export function Navigation({ page, tab, profile, navigate, profiles, party, back
       {open && <DialogShell title={profile.name} className="profile-menu" onClose={() => setOpen(false)}>
         <div className="dialog-head">{avatar}<strong>{profile.name}</strong><button className="icon" aria-label={t('Fermer')} onClick={() => setOpen(false)}><X /></button></div>
         <button className="row" onClick={() => { setOpen(false); profiles() }}><Users />{t('Changer de profil')}<ChevronRight /></button>
-        <button className="row" data-destination="party" onClick={() => {setOpen(false); party()}}><UsersRound />Watch Party<ChevronRight /></button>
         {([
-          [Settings, 'settings', t('Réglages')], [Bell, 'notifications', t('Notifications')],
-          [History, 'history', t('Historique')], [Puzzle, 'plugins', t('Plugins')],
-          [Compass, 'addons', t('Addons')], [Download, 'downloads', t('Téléchargements')],
+          [Puzzle, 'plugins', t('Plugins')], [Puzzle, 'addons', t('Addons')],
+          [History, 'history', t('Historique')], [Settings, 'settings', t('Réglages')],
         ] as const).map(([Icon, id, label]) =>
           <button className="row" data-destination={id} key={id} onClick={() => { setOpen(false); navigate(id) }}><Icon />{label}<ChevronRight /></button>)}
       </DialogShell>}

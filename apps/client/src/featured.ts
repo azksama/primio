@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { canonicalGenre, distinctGenres } from './genres'
+import { ratedTitles, type PersonalRating } from './profile-media'
 import { catalog } from './addons'
 import { catalogTargets } from './catalog-pager'
 import { isAnime, isJapaneseAnimation } from './preferences'
@@ -94,123 +96,195 @@ export function useFeaturedSwipe(index: number, count: number, select: (index: n
   }
 }
 
-function rankTitles(library: Meta[]) {
-  const saved = new Set(library.map(collectionKey))
-  const genres = new Map<string, Set<string>>()
-  for (const meta of library) {
-    const category = isAnime(meta) ? 'anime' : meta.type
-    const favorite = genres.get(category) ?? new Set<string>()
-    for (const genre of meta.genres ?? []) favorite.add(genre)
-    genres.set(category, favorite)
-  }
-  return (meta: Meta) => {
-    const category = isAnime(meta) ? 'anime' : meta.type
-    if (category === 'anime' && !isJapaneseAnimation(meta)) return
-    const favorite = genres.get(category)
-    let score = saved.has(collectionKey(meta)) ? -100 : 0
-    for (const genre of meta.genres ?? []) if (favorite?.has(genre)) score++
-    return { meta, category, score }
-  }
+const categories = ['movie', 'series', 'anime']
+const kind = (m: Meta) => (isAnime(m) ? 'anime' : m.type)
+export function imdbScore(meta: Meta) {
+  const value = Number(
+    meta.imdbRating?.replace(',', '.') ??
+      (meta.ratingSource?.toLowerCase() === 'imdb' ? meta.rating : undefined),
+  )
+  return value > 0 && value <= 10 ? value : 0
 }
 
-export function featuredSelection(items: Meta[], library: Meta[]) {
-  const best = new Map<string, { meta: Meta; score: number }>()
-  const rank = rankTitles(library)
-  for (const meta of items) {
-    const item = rank(meta)
-    if (item && item.score > (best.get(item.category)?.score ?? -Infinity))
-      best.set(item.category, item)
+function premiere(m: Meta) {
+  const date = Date.parse(m.released || '')
+  return Number.isFinite(date)
+    ? date
+    : Date.parse(m.releaseInfo?.match(/\d{4}(?:-\d{2}-\d{2})?/)?.[0] ?? '') || 0
+}
+
+function candidates(
+  items: Meta[],
+  library: Meta[],
+  ratings: PersonalRating[] = [],
+  history: Meta[] = [],
+) {
+  const saved = new Set(library.map(collectionKey))
+  const scores = new Map(ratedTitles(ratings).map((r) => [collectionKey(r.meta), r.score]))
+  const known = new Map(items.map((m) => [collectionKey(m), m]))
+  const genres = new Map<string, Map<string, number>>()
+  const preferences = new Map(
+    [...ratedTitles(ratings).map((r) => r.meta), ...history, ...library].map((m) => [
+      collectionKey(m),
+      m,
+    ]),
+  )
+  for (const [id, meta] of preferences) {
+    const source = meta.genres?.length ? meta : (known.get(id) ?? meta)
+    const category = kind(source)
+    const counts = genres.get(category) ?? new Map<string, number>()
+    const score = scores.get(id) ?? 6
+    if (score < 5) continue
+    for (const g of distinctGenres(source.genres ?? []).map(canonicalGenre)) {
+      if (category === 'anime' && g === 'Animation') continue
+      counts.set(g, (counts.get(g) ?? 0) + (score >= 7 ? 3 : 1))
+    }
+    genres.set(category, counts)
   }
-  return ['movie', 'series', 'anime'].flatMap((category) => {
-    const meta = best.get(category)?.meta
-    return meta ? [{ category, meta }] : []
+  const now = Date.now()
+  const seen = new Set<string>()
+  return items.flatMap((meta) => {
+    const id = collectionKey(meta),
+      category = kind(meta),
+      date = premiere(meta)
+    if (
+      seen.has(id) ||
+      date > now ||
+      (scores.get(id) ?? 5) < 5 ||
+      (category === 'anime' && !isJapaneseAnimation(meta))
+    )
+      return []
+    seen.add(id)
+    const weights = genres.get(category)
+    const affinity = distinctGenres(meta.genres ?? []).reduce(
+      (sum, g) => sum + (weights?.get(canonicalGenre(g)) ?? 0),
+      0,
+    )
+    return [
+      {
+        meta,
+        category,
+        affinity,
+        saved: saved.has(id),
+        date,
+        year: date ? new Date(date).getUTCFullYear() : 0,
+        score: imdbScore(meta),
+      },
+    ]
   })
 }
 
-// The presence of catalog results doesn't mean any of them can be featured.
-// Give each selected shelf a turn, even when several share the same type.
+type Ranked = ReturnType<typeof candidates>[number]
+const byTaste = (a: Ranked, b: Ranked) =>
+  Number(a.saved) - Number(b.saved) || b.affinity - a.affinity || b.score - a.score
+const pick = ({ meta, category }: Ranked) => ({ meta, category })
+
+export function featuredSelection(items: Meta[], library: Meta[]) {
+  const pool = candidates(items, library)
+  return categories.flatMap((category) =>
+    pool
+      .filter((m) => m.category === category)
+      .sort(byTaste)
+      .slice(0, 1)
+      .map(pick),
+  )
+}
+
 export function bannerSelection(
   groups: Meta[][],
   automatic: Meta[],
   library: Meta[],
   dismissed: string[],
-  resume?: Meta,
+  continuing: Meta[] = [],
+  ratings: PersonalRating[] = [],
+  history: Meta[] = [],
 ) {
   const excluded = new Set(dismissed)
-  const allowed = (m: Meta) => !excluded.has(m.type + ':' + m.id)
-  if (groups.length) {
-    const rank = rankTitles(library)
-    const queues = groups.map((group) =>
-      group
-        .filter(allowed)
-        .map(rank)
-        .filter((item) => item !== undefined)
-        .sort((a, b) => b.score - a.score),
+  const watching = new Set(continuing.map(collectionKey))
+  const allowed = (m: Meta) => !excluded.has(m.type + ':' + m.id) && !watching.has(collectionKey(m))
+  const custom = groups.flat().filter(allowed)
+  const pool = candidates([...custom, ...automatic.filter(allowed)], library, ratings, history)
+  const pinned = new Set(custom.map(collectionKey))
+  const sources = groups.map((group) => new Set(group.map(collectionKey)))
+  const represented = new Set<number>()
+  const byRecent = (a: Ranked, b: Ranked) =>
+    b.year - a.year || b.score - a.score || b.date - a.date || byTaste(a, b)
+  const used = new Set<string>()
+  function choose(category: string, compare: typeof byTaste) {
+    const list = pool.filter((x) => x.category === category && !used.has(collectionKey(x.meta)))
+    const pinnedList = list.filter((x) => pinned.has(collectionKey(x.meta)))
+    const source = sources.findIndex(
+      (ids, i) => !represented.has(i) && pinnedList.some((x) => ids.has(collectionKey(x.meta))),
     )
-    const seen = new Set<string>()
-    const chosen: { category: string; meta: Meta }[] = []
-    const limit = Math.max(4, groups.length)
-    let previous = -1
-    while (chosen.length < limit && previous !== chosen.length) {
-      previous = chosen.length
-      for (const queue of queues) {
-        while (queue.length) {
-          const { meta, category } = queue.shift()!
-          const key = collectionKey(meta)
-          if (seen.has(key)) continue
-          seen.add(key)
-          chosen.push({ meta, category: category === 'continue' ? 'other' : category })
-          break
-        }
-        if (chosen.length === limit) break
-      }
-    }
-    if (chosen.length) return chosen
+    const eligible =
+      source < 0 ? pinnedList : pinnedList.filter((x) => sources[source].has(collectionKey(x.meta)))
+    const best = (eligible.length ? eligible : list).sort(compare)[0]
+    if (source >= 0) represented.add(source)
+    if (!best) return []
+    used.add(collectionKey(best.meta))
+    return [pick(best)]
   }
-  const defaults = featuredSelection(automatic.filter(allowed), library)
-  return resume && allowed(resume)
-    ? [
-        { category: 'continue', meta: resume },
-        ...defaults.filter((entry) => collectionKey(entry.meta) !== collectionKey(resume)),
-      ]
-    : defaults
+  const top = categories.flatMap((category) => choose(category, byRecent))
+  const personal = categories.flatMap((category) => choose(category, byTaste))
+  const result = [...top, ...personal]
+  // Keep the user's custom banner in front, even with only one eligible category.
+  if (pinned.size)
+    result.sort(
+      (a, b) =>
+        Number(pinned.has(collectionKey(b.meta))) - Number(pinned.has(collectionKey(a.meta))),
+    )
+  // Fill remaining space only from explicitly selected catalogs.
+  for (const entry of pool.filter((x) => pinned.has(collectionKey(x.meta))).sort(byTaste)) {
+    if (result.length >= 6) break
+    if (!used.has(collectionKey(entry.meta))) result.push(pick(entry))
+  }
+  return result
 }
 
+const noRatings: PersonalRating[] = []
 export function useFeatured(
   addons: Addon[],
   movies: Meta[],
   library: Meta[],
   active: boolean,
   dismissed: string[] = [],
-  resume?: Meta,
+  continuing: Meta[] = [],
   banner: Meta[][] = [],
+  anime: Meta[] = [],
+  ratings: PersonalRating[] = noRatings,
+  history: Meta[] = [],
 ) {
-  const [others, setOthers] = useState<Meta[]>([])
+  const [series, setSeries] = useState<Meta[]>([])
   useEffect(() => {
     let cancelled = false
-    const targets = [
-      ...catalogTargets(addons, 'series', 'all', '').slice(0, 2),
-      ...catalogTargets(addons, 'series', 'all', '', true).slice(0, 2),
-    ]
+    setSeries([])
+    const targets = catalogTargets(addons, 'series', 'all', '')
+      .filter((t) => !t.anime)
+      .slice(0, 2)
     void Promise.allSettled(
-      targets.map(async (target) => {
-        const items = await catalog(target.addon, target.catalog.type, target.catalog.id)
-        return target.anime ? items.map((m) => ({ ...m, category: 'anime' as const })) : items
-      }),
+      targets.map((t) => catalog(t.addon, t.catalog.type, t.catalog.id)),
     ).then((results) => {
-      if (!cancelled && results.some((r) => r.status === 'fulfilled'))
-        setOthers(results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
+      if (!cancelled) setSeries(results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
     })
     return () => {
       cancelled = true
     }
   }, [addons])
+  const watching = JSON.stringify(continuing.map(collectionKey))
   const items = useMemo(
-    () => bannerSelection(banner, [...movies, ...others], library, dismissed, resume),
-    [movies, others, library, banner, resume, JSON.stringify(dismissed)],
+    () =>
+      bannerSelection(
+        banner,
+        [...movies, ...series, ...anime],
+        library,
+        dismissed,
+        continuing,
+        ratings,
+        history,
+      ),
+    [movies, series, anime, library, banner, watching, JSON.stringify(dismissed), ratings, history],
   )
   const clock = useFeaturedClock(items.length, active)
   const index = clock.index % Math.max(1, items.length)
-  const pageStart = Math.floor(index / 4) * 4
-  return { current: items[index], items, ...clock, index, pageStart }
+  return { current: items[index], items, ...clock, index }
 }

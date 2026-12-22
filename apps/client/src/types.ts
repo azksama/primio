@@ -31,6 +31,7 @@ export interface Meta {
   logo?: string
   background?: string
   description?: string
+  released?: string
   releaseInfo?: string
   rating?: number
   ratingSource?: string

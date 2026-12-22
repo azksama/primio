@@ -909,5 +909,6 @@
   "Séance terminée": "Sessão encerrada",
   "Ouvrir la discussion": "Abrir chat",
   "Aucun message pour le moment": "Nenhuma mensagem ainda",
-  "Lecture synchronisée": "Reprodução sincronizada"
+  "Lecture synchronisée": "Reprodução sincronizada",
+  "{d} j {h} h {m} m": "{d} d {h} h {m} min"
 }

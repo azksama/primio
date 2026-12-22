@@ -49,6 +49,8 @@ const labels = [
 const normalize = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '')
   .toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 const aliases: Record<string, string> = {
+  'sciencefictionfantastique': 'Sci-Fi & Fantasy', 'scifietfantastique': 'Sci-Fi & Fantasy',
+  'sciencefictionfantasy': 'Sci-Fi & Fantasy', 'actionaventure': 'Action & Adventure',
   scifi: 'Science Fiction', sciencefiction: 'Science Fiction', sf: 'Science Fiction',
   shonen: 'Shounen', shoujo: 'Shoujo', shojo: 'Shoujo', sport: 'Sports',
   animated: 'Animation', anime: 'Animation', '애니메이션': 'Animation',
@@ -62,4 +64,18 @@ export function canonicalGenre(value: string) {
 export function genreLabel(value: string) {
   const row = labels.find(row => row[0] === canonicalGenre(value))
   return row?.[Math.max(0, languages.indexOf(locale()))] ?? value
+}
+
+// Display a single label, preserving the original string for catalog requests.
+export function distinctGenres(values: string[]) {
+  const unique = new Map<string, string>()
+  for (const raw of values) {
+    const key = normalize(canonicalGenre(raw))
+    if (key && !unique.has(key)) unique.set(key, raw)
+  }
+  for (const [combined, a, b] of [['Sci-Fi & Fantasy', 'Science Fiction', 'Fantasy'], ['Action & Adventure', 'Action', 'Adventure']]) {
+    if (!unique.has(normalize(combined))) continue
+    for (const part of [a, b]) unique.delete(normalize(part))
+  }
+  return [...unique.values()]
 }

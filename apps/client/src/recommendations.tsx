@@ -5,12 +5,98 @@ import { t } from './i18n'
 import { ThumbsDown } from './icons'
 import { useEffect, useState, type ReactNode } from 'react'
 import { collectionKey } from './library-key'
-import { metadata } from './addons'
-import { isAnimation, isAnime, isJapaneseAnimation, isRelatedAnime, needsAnimeMetadata, matchesCategory } from './preferences'
+import { metadata, mergeMetadata } from './addons'
+import {
+  isAnimation,
+  isAnime,
+  isJapaneseAnimation,
+  isRelatedAnime,
+  needsAnimeMetadata,
+  matchesCategory,
+} from './preferences'
 import { Deferred } from './progressive'
 import { affinity, discoveryPool, enrichDiscovery } from './discovery'
 import type { Addon, Meta, Progress, UserState } from './types'
+
+// The banner and the anime shelf share one pool. Never show an unverified origin,
+// even temporarily. Four workers publish independent results without a batch barrier.
+export function useAnimePool(
+  addons: Addon[],
+  enabled: boolean,
+  scope: string,
+  library: Meta[],
+  dismissed: string[] = [],
+) {
+  const [pool, setPool] = useState<{ items: Meta[]; busy: boolean; scope: string }>({
+    items: [],
+    busy: true,
+    scope,
+  })
+  const excluded = JSON.stringify([...library.map(collectionKey), ...dismissed])
+  useEffect(() => {
+    let active = true
+    setPool((old) => ({
+      items: enabled && old.scope === scope && addons.length ? old.items : [],
+      busy: enabled && addons.length > 0,
+      scope,
+    }))
+    if (!enabled || !addons.length) return
+    const saved = new Set(library.map(collectionKey))
+    const blocked = new Set(dismissed)
+    const allowed = (m: Meta) => !saved.has(collectionKey(m)) && !blocked.has(m.type + ':' + m.id)
+    const verified = new Map<string, Meta>()
+    const show = (items: Meta[]) => {
+      if (!active) return
+      for (const m of items) if (isJapaneseAnimation(m)) verified.set(collectionKey(m), m)
+      if (verified.size) setPool({ items: [...verified.values()], busy: true, scope })
+    }
+    void (async () => {
+      const checked = new Set<string>()
+      let eligible = 0
+      async function fill(items: Meta[]) {
+        show(items)
+        eligible = [...verified.values()].filter(allowed).length
+        const pending = items.filter(
+          (m) => allowed(m) && !checked.has(collectionKey(m)) && needsAnimeMetadata(m),
+        )
+        let issued = 0
+        const worker = async () => {
+          while (active && pending.length && eligible + issued < 12 && checked.size < 24) {
+            const m = pending.shift()!
+            const key = collectionKey(m)
+            if (verified.has(key) || checked.has(key)) continue
+            checked.add(key)
+            issued++
+            const detail = await metadata(addons, m, { verifyOrigin: true }).catch(() => undefined)
+            issued--
+            if (!active || !detail) continue
+            const full = mergeMetadata(detail, m)
+            if (!isJapaneseAnimation(full)) continue
+            eligible++
+            show([full])
+          }
+        }
+        await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker))
+      }
+      let first: Promise<void> | undefined
+      const candidates = await discoveryPool(addons, '', [], 'anime', 'all', true, (items) => {
+        if (active) first = fill(items)
+      })
+      await first
+      if (active) await fill(candidates)
+    })()
+      .catch(() => {})
+      .finally(() => {
+        if (active) setPool({ items: [...verified.values()], busy: false, scope })
+      })
+    return () => {
+      active = false
+    }
+  }, [addons, enabled, scope, excluded])
+  return pool.scope === scope ? pool : { items: [], busy: true, scope }
+}
 type Props = {
+  animePool?: ReturnType<typeof useAnimePool>
   ratings?: PersonalRating[]
   heading?: string
   chatScope?: string
@@ -32,7 +118,12 @@ export function Recommendations(props: Props) {
   )
 }
 function RecommendationShelf({
-  chatScope, configureChat, category, ratings, heading,
+  chatScope,
+  configureChat,
+  category,
+  ratings,
+  heading,
+  animePool,
   addons,
   library,
   progress,
@@ -43,12 +134,12 @@ function RecommendationShelf({
 }: Props) {
   const [items, setItems] = useState<Meta[]>([]),
     [seeds, setSeeds] = useState<Meta[]>([]),
-    [busy, setBusy] = useState(true),
-    [mood, setMood] = useState('similar'),
-    [watched, setWatched] = useState(false)
+    [loading, setBusy] = useState(true),
+    [mood, setMood] = useState('similar')
+  const busy = animePool?.busy ?? loading
   const historyKey = JSON.stringify(progress.map((p) => [p.id, p.type, p.position > 0, p.watched]))
-  const libraryKey = JSON.stringify(library.map(m => [m.type, m.id, m.name, m.category]))
-  const addonKey = JSON.stringify(addons.map(a => [a.url, a.enabled, a.manifest.version]))
+  const libraryKey = JSON.stringify(library.map((m) => [m.type, m.id, m.name, m.category]))
+  const addonKey = JSON.stringify(addons.map((a) => [a.url, a.enabled, a.manifest.version]))
   useEffect(() => {
     let active = true
     setBusy(true)
@@ -61,36 +152,56 @@ function RecommendationShelf({
             .map((p) => [p.id, p]),
         ).values(),
       ].slice(0, 4)
-      const ratingsByTitle=ratedTitles(ratings)
-      const favorites=ratingsByTitle.filter(r=>r.score>=7 && matchesCategory(r.meta,category)).map(r=>r.meta)
-      const low=new Set(ratingsByTitle.filter(r=>r.score<5).map(r=>collectionKey(r.meta)))
+      const ratingsByTitle = ratedTitles(ratings)
+      const favorites = ratingsByTitle
+        .filter((r) => r.score >= 7 && matchesCategory(r.meta, category))
+        .map((r) => r.meta)
+      const low = new Set(
+        ratingsByTitle.filter((r) => r.score < 5).map((r) => collectionKey(r.meta)),
+      )
       const usual = history.length
         ? history
         : library.filter((m) => matchesCategory(m, category)).slice(0, 4)
-      const selected = [...new Map([...favorites,...usual].filter(m=>!low.has(collectionKey(m))).map(m=>[collectionKey(m),m])).values()].slice(0,4)
+      const selected = [
+        ...new Map(
+          [...favorites, ...usual]
+            .filter((m) => !low.has(collectionKey(m)))
+            .map((m) => [collectionKey(m), m]),
+        ).values(),
+      ].slice(0, 4)
       const display = (pool: Meta[]) => {
         if (!active) return
-        const seen = new Set([...selected, ...library, ...ratingsByTitle.map(r=>r.meta)].map(m => m.type + ':' + m.id))
-        setItems(pool.filter(m => {
-          const key = m.type + ':' + m.id
-          if (!(category === 'anime' ? isJapaneseAnimation(m) : matchesCategory(m, category)) || seen.has(key)) return false
-          seen.add(key)
-          return true
-        }))
+        const seen = new Set(
+          [...selected, ...library, ...ratingsByTitle.map((r) => r.meta)].map(
+            (m) => m.type + ':' + m.id,
+          ),
+        )
+        setItems(
+          pool.filter((m) => {
+            const key = m.type + ':' + m.id
+            if (
+              !(category === 'anime' ? isJapaneseAnimation(m) : matchesCategory(m, category)) ||
+              seen.has(key)
+            )
+              return false
+            seen.add(key)
+            return true
+          }),
+        )
       }
       setSeeds(selected)
-      setWatched(history.length > 0)
-      const seedDetails = Promise.all(selected.map(m => metadata(addons, m).catch(() => m)))
-        .then(full => { if (active) setSeeds(full) })
+      const seedDetails = Promise.all(selected.map((m) => metadata(addons, m).catch(() => m))).then(
+        (full) => {
+          if (active) setSeeds(full)
+        },
+      )
+      if (category === 'anime') return seedDetails
       const candidates = await discoveryPool(addons, '', [], category, 'all', true, display)
       if (!active) return
       display(candidates)
-      const pending = category === 'anime'
-        ? candidates.filter(needsAnimeMetadata)
-        : candidates
-      const enriched = await enrichDiscovery(addons, pending, 24, () => active, category === 'anime')
+      const enriched = await enrichDiscovery(addons, candidates, 24, () => active)
       await seedDetails
-      display(category === 'anime' ? [...candidates.filter(isJapaneseAnimation), ...enriched] : enriched)
+      display(enriched)
     })()
       .catch(() => {})
       .finally(() => {
@@ -100,12 +211,21 @@ function RecommendationShelf({
       active = false
     }
   }, [category, addonKey, libraryKey, historyKey, ratings])
-  const available = groupAnimeCards(items.filter(m => !dismissed.includes(m.type + ':' + m.id)))
-  const sharedCast = available.some(m => m.cast?.some(actor => seeds.some(s => s.cast?.includes(actor))))
+  const ignored = new Set(
+    [...library, ...seeds, ...ratedTitles(ratings).map((r) => r.meta)].map(collectionKey),
+  )
+  const available = groupAnimeCards(
+    (animePool?.items ?? items).filter(
+      (m) => !ignored.has(collectionKey(m)) && !dismissed.includes(m.type + ':' + m.id),
+    ),
+  )
+  const sharedCast = available.some((m) =>
+    m.cast?.some((actor) => seeds.some((s) => s.cast?.includes(actor))),
+  )
   const currentMood = mood === 'cast' && !sharedCast ? 'similar' : mood
   const ranked = available
     .map((m) => ({ meta: m, ...affinity(m, seeds, currentMood) }))
-    .filter(m => currentMood !== 'cast' || m.reasons.includes('Acteurs en commun'))
+    .filter((m) => currentMood !== 'cast' || m.reasons.includes('Acteurs en commun'))
     .sort((a, b) => b.score - a.score)
     .slice(0, 12)
   if (!busy && !ranked.length) return null
@@ -113,26 +233,29 @@ function RecommendationShelf({
     <section className="shelf">
       <div className="section-head">
         <h2>
-          {heading || t(
-            category === 'movie'
-              ? 'Films pour vous'
-              : category === 'anime'
-                ? 'Animes pour vous'
-                : 'Séries pour vous',
-          )}
+          {heading ||
+            t(
+              category === 'movie'
+                ? 'Films pour vous'
+                : category === 'anime'
+                  ? 'Animes pour vous'
+                  : 'Séries pour vous',
+            )}
         </h2>
-        <button onClick={onExplore}>{t('Tout voir')}</button>
+        <div className="shelf-links">
+          {chatScope && configureChat && (
+            <ChatPicks
+              scope={chatScope}
+              seeds={seeds}
+              options={ranked.map((entry) => entry.meta)}
+              renderItem={renderItem}
+              configure={configureChat}
+            />
+          )}
+          <button onClick={onExplore}>{t('Tout voir')}</button>
+        </div>
       </div>
-      {!!seeds.length && (
-        <p className="recommendation-hint">
-          {t(ratings?.length ? 'Inspiré par' : watched ? 'Parce que vous avez regardé' : 'Parce que vous avez ajouté')}
-          {' : '}
-          {seeds.slice(0, 2).map((m) => m.name).join(', ')}
-        </p>
-      )}
       <div className="recommendation-moods" role="group" aria-label={t('Votre envie')}>
-        {chatScope && configureChat && <ChatPicks scope={chatScope} seeds={seeds} options={available}
-          renderItem={renderItem} configure={configureChat} />}
         {[
           ['similar', 'Même ambiance'],
           ['darker', 'Plus sombre'],
@@ -145,7 +268,7 @@ function RecommendationShelf({
           </button>
         ))}
       </div>
-      {busy && !items.length ? (
+      {busy && !ranked.length ? (
         <p role="status">{t('Recherche…')}</p>
       ) : ranked.length ? (
         <div className="poster-rail" aria-busy={busy}>
@@ -154,7 +277,12 @@ function RecommendationShelf({
               {renderItem(meta)}
               {reasons.includes('Acteurs en commun') && <small>{t('Acteurs en commun')}</small>}
               <div className="recommendation-poster-actions">
-                <button className="recommendation-dismiss glass" aria-label={t('Je ne suis pas intéressé') + ' · ' + meta.name} title={t('Je ne suis pas intéressé')} onClick={() => onDismiss(meta)}>
+                <button
+                  className="recommendation-dismiss glass"
+                  aria-label={t('Je ne suis pas intéressé') + ' · ' + meta.name}
+                  title={t('Je ne suis pas intéressé')}
+                  onClick={() => onDismiss(meta)}
+                >
                   <ThumbsDown size={19} />
                 </button>
               </div>
@@ -168,7 +296,18 @@ function RecommendationShelf({
   )
 }
 
-export function RelatedTitles({ meta, addons, movies, poster }: {
+const rotations = new Map<string, number>()
+function rememberRotation(key: string, next: number) {
+  if (rotations.size >= 100) rotations.delete(rotations.keys().next().value!)
+  rotations.set(key, next + 1)
+}
+
+export function RelatedTitles({
+  meta,
+  addons,
+  movies,
+  poster,
+}: {
   meta: Meta
   addons: Addon[]
   movies: Meta[]
@@ -176,10 +315,37 @@ export function RelatedTitles({ meta, addons, movies, poster }: {
 }) {
   const anime = isAnime(meta)
   const [verified, setVerified] = useState<Meta[]>([])
+  const [rotation] = useState(() => rotations.get(collectionKey(meta)) ?? 0)
   const limit = meta.type === 'movie' ? 12 : 2
   const key = collectionKey(meta)
+  useEffect(() => rememberRotation(key, rotation), [key, rotation])
   useEffect(() => {
-    if (!anime) return
+    if (!anime) {
+      if (
+        meta.type === 'movie' &&
+        movies.some(
+          (item) =>
+            item.type === 'movie' &&
+            collectionKey(item) !== key &&
+            affinity(item, [meta]).score > 0,
+        )
+      )
+        return
+      let active = true
+      void discoveryPool(
+        addons,
+        '',
+        movies.filter((m) => m.type === meta.type),
+        meta.type,
+      )
+        .then((pool) => {
+          if (active) setVerified(pool)
+        })
+        .catch(() => {})
+      return () => {
+        active = false
+      }
+    }
     let active = true
     setVerified([])
     void (async () => {
@@ -187,24 +353,40 @@ export function RelatedTitles({ meta, addons, movies, poster }: {
         discoveryPool(addons, '', movies, 'anime'),
         discoveryPool(addons, '', [], 'series'),
       ])
-      const pool = [...new Map([...series, ...tagged].map(m => [collectionKey(m), m])).values()]
+      const pool = [...new Map([...series, ...tagged].map((m) => [collectionKey(m), m])).values()]
       if (!active) return
-      const candidates = pool.filter(m => collectionKey(m) !== key)
+      const candidates = pool
+        .filter((m) => collectionKey(m) !== key)
         .sort((a, b) => Number(isAnime(b)) - Number(isAnime(a)))
       const matches = candidates.filter(isRelatedAnime)
       setVerified(matches)
-      if (matches.length >= limit) return
+      if (matches.length >= limit * 2) return
       // Only verified entries can reach the screen, including while details load.
-      const missing = candidates.filter(m => needsAnimeMetadata(m) && (isAnime(m) || !m.genres?.length || isAnimation(m)))
+      const missing = candidates.filter(
+        (m) => needsAnimeMetadata(m) && (isAnime(m) || !m.genres?.length || isAnimation(m)),
+      )
       const full = await enrichDiscovery(addons, missing, 16, () => active, true)
       if (active) setVerified([...matches, ...full.filter(isRelatedAnime)])
     })().catch(() => {})
-    return () => { active = false }
+    return () => {
+      active = false
+    }
   }, [anime, key, addons, movies, limit])
-  const items = anime
-    ? verified.filter(m => collectionKey(m) !== key)
-        .sort((a, b) => affinity(b, [meta]).score - affinity(a, [meta]).score)
-    : movies.filter(m => collectionKey(m) !== key && m.genres?.some(g => meta.genres?.includes(g)))
+  const pool = anime ? verified : verified.length ? verified : movies
+  const ranked = pool
+    .filter(
+      (m) =>
+        collectionKey(m) !== key && (anime ? isRelatedAnime(m) : matchesCategory(m, meta.type)),
+    )
+    .map((m) => ({ m, score: affinity(m, [meta]).score }))
+    .filter((x) => anime || x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit * 3)
+  const offset = ranked.length
+    ? (rotation * Math.max(1, Math.min(Math.floor(limit / 2), Math.floor(ranked.length / 2)))) %
+      ranked.length
+    : 0
+  const items = [...ranked.slice(offset), ...ranked.slice(0, offset)].map((x) => x.m)
   if (!items.length) return null
   return (
     <div className="film-related">

@@ -194,6 +194,7 @@ export async function discoveryPool(
           target.catalog.type,
           target.catalog.id,
           query ? { search: query } : undefined,
+          type === 'anime' && !!target.anime,
         )
       )
         .slice(0, 100)

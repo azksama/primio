@@ -58,54 +58,16 @@ export function DiscoveryControls({
   )
   return (
     <div className="discovery-controls">
-      {type && (
-        <label>
-          {t('Type')}
-          <select
-            aria-label={t('Type')}
-            value={value.type ?? ''}
-            onChange={(e) => onChange({ ...value, type: e.target.value, genre: undefined })}
-          >
-            {[
-              ['', 'Tous'],
-              ['movie', 'Films'],
-              ['series', 'Séries'],
-              ['anime', 'Animes'],
-            ].map(([v, l]) => (
-              <option key={v} value={v}>
-                {t(l)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {type && (
-        <label>
-          {t('Genre')}
-          <select
-            aria-label={t('Genre')}
-            value={value.genre ?? ''}
-            onChange={(e) => onChange({ ...value, genre: e.target.value })}
-          >
-            {[
-              '',
-              'Action',
-              'Adventure',
-              'Comedy',
-              'Drama',
-              'Fantasy',
-              'Horror',
-              'Romance',
-              'Science Fiction',
-              'Thriller',
-            ].filter(g => value.type !== 'series' || !['Horror','Romance','Thriller'].includes(g)).map((g) => (
-              <option key={g} value={g}>
-                {g ? genreLabel(g) : t('Tous')}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      {type && <>
+        <Choice separateLabel label={t('Type')} value={value.type??''}
+          onChange={type=>onChange({...value,type,genre:undefined})}
+          options={['','movie','series','anime'].map((v,i)=>[v,t(['Tous','Films','Séries','Animes'][i])])}/>
+        <Choice separateLabel label={t('Genre')} value={value.genre??''}
+          onChange={genre=>onChange({...value,genre})}
+          options={['','Action','Adventure','Comedy','Drama','Fantasy','Horror','Romance','Science Fiction','Thriller']
+            .filter(g=>value.type!=='series'||!['Horror','Romance','Thriller'].includes(g))
+            .map(g=>[g,g?genreLabel(g):t('Tous')])}/>
+      </>}
       {numeric('from', 'Année minimum', 1900, 2100)}
       {numeric('to', 'Année maximum', 1900, 2100)}
       {numeric('rating', 'Note minimale', 0, 10, 0.5)}

@@ -1,3 +1,4 @@
+import { Choice } from './components'
 import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { api, isAndroid, isDesktop, readSecure, writeSecure } from './platform'
@@ -117,13 +118,9 @@ export function DiscordSettings({ service }: {service: ReturnType<typeof useDisc
       if (invalid) return
       try { await save(draft); setResult(t('Enregistré')) } catch { setResult(t('Impossible d’enregistrer')) }
     }} onChange={() => setResult('')}>
-      <label>{t('Activité partagée')}
-        <select value={draft.mode} onChange={e => setDraft({...draft,mode:e.target.value as Privacy})}>
-          <option value="off">{t('Désactivé')}</option>
-          <option value="app">{t('Primio uniquement')}</option>
-          <option value="title">{t('Afficher le titre')}</option>
-        </select>
-      </label>
+      <Choice label={t('Activité partagée')} value={draft.mode}
+        options={[[ 'off',t('Désactivé') ],['app',t('Primio uniquement')],['title',t('Afficher le titre')]]}
+        onChange={v=>{setDraft({...draft,mode:v as Privacy}); setResult('')}}/>
       {desktop && <label className="relay-option"><input type="checkbox" checked={draft.relay} disabled={!account}
         onChange={e => setDraft({...draft,relay:e.target.checked})}/>{t('Relayer mes lectures Android')}</label>}
       {!account && <small>{t('Connectez-vous pour utiliser le relais Android.')}</small>}

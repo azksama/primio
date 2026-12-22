@@ -45,7 +45,8 @@ try {
   await goTo(page, 'Explore')
   if (await filters.getAttribute('aria-expanded') !== 'true') await filters.click()
   await page.locator('.random-pick').getByRole('button', { name: 'Refine my picks' }).click()
-  await page.locator('.random-pick').getByLabel('Type',{exact:true}).selectOption('movie')
+  await page.locator('.random-pick').getByRole('button',{name:'Type',exact:true}).click()
+  await page.locator('.random-pick .choice-options button').filter({hasText:'Movies'}).click()
   await page
     .locator('.random-pick')
     .getByRole('button', { name: 'Surprise me', exact: true })

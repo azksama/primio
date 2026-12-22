@@ -1,3 +1,4 @@
+import { Choice } from './components'
 import { useEffect, useState } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -22,9 +23,8 @@ export function UpdateChannel({ onChange }: { onChange: () => void }) {
       .catch(() => setError(true))
   }, [])
   return <div className="update-channel">
-    <label>{t('Canal de mise à jour')}
-      <select value={channel || 'stable'} disabled={!channel || busy} onChange={async event => {
-        const value = event.target.value
+    <Choice label={t('Canal de mise à jour')} value={channel || 'stable'} disabled={!channel || busy}
+      options={[[ 'stable', t('Stable') ], [ 'preview', t('Bêta') ]]} onChange={async value=>{
         setBusy(true)
         setError(false)
         try {
@@ -33,11 +33,7 @@ export function UpdateChannel({ onChange }: { onChange: () => void }) {
           onChange()
           window.dispatchEvent(new Event('primio-check-update'))
         } catch { setError(true) } finally { setBusy(false) }
-      }}>
-        <option value="stable">{t('Stable')}</option>
-        <option value="preview">{t('Bêta')}</option>
-      </select>
-    </label>
+      }}/>
     <small>{t('La bêta inclut les versions de test. Revenir au canal stable conserve la version installée jusqu’à la prochaine mise à jour stable plus récente.')}</small>
     {error && <small role="alert">{t('Impossible d’enregistrer')}</small>}
   </div>

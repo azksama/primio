@@ -1058,5 +1058,6 @@
   "Séance terminée": "Party ended",
   "Ouvrir la discussion": "Open chat",
   "Aucun message pour le moment": "No messages yet",
-  "Lecture synchronisée": "Playback synced"
+  "Lecture synchronisée": "Playback synced",
+  "{d} j {h} h {m} m": "{d}d {h}h {m}m"
 }

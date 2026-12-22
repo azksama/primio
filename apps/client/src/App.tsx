@@ -15,8 +15,9 @@ import { QuickSearch } from './quick-search'
 import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room } from './watch-party'
 import { UsersRound, Layers3, FolderPlus } from 'lucide-react'
 import { Captions, ChevronLeft as Previous, ChevronRight as Next, Info as DetailsIcon, Ellipsis } from 'lucide-react'
-import { useFeatured, useFeaturedSwipe } from './featured'
-import { genreLabel } from './genres'
+import { allowMotion, motionOut, useBannerImage } from './motion'
+import { useFeatured, useFeaturedSwipe, imdbScore } from './featured'
+import { genreLabel, distinctGenres } from './genres'
 import {
   EmailVerification,
   type VerificationChallenge,
@@ -63,7 +64,7 @@ import {
 } from './discovery-panel'
 import { matchesDiscovery, type DiscoveryFilters } from './discovery'
 import { loadLocale, localeReady, setLocale } from './i18n'
-import { Recommendations, RelatedTitles } from './recommendations'
+import { Recommendations, RelatedTitles, useAnimePool } from './recommendations'
 import { episodeQueue, playbackTitle, watchVideoId } from './episodes'
 import { version } from '../package.json'
 import { MediaImage, CardSkeleton } from './media-image'
@@ -242,7 +243,11 @@ export default function App() {
   const [libraryStatus, setLibraryStatus] = useState('all')
   const [librarySort, setLibrarySort] = useState('manual')
   const [libraryDescending, setLibraryDescending] = useState(false)
-  const [collectionId, setCollectionId] = useState('')
+  const [collectionId, selectCollection] = useState('')
+  function setCollectionId(id:string) {
+    selectCollection(id)
+    setLibraryFilter('all')
+  }
   useInterfaceFont(state.settings.interfaceFont)
   useEffect(() => {
     const c = state.collections?.find(c => c.id === collectionId)
@@ -269,7 +274,7 @@ export default function App() {
     )
   }
   useTvMode(state.settings.tvMode)
-  const [slideDirection, setSlideDirection] = useState('left')
+  const swipeDirection = useRef<'left'|'right'|null>(null)
   const pageRef = useRef<HTMLDivElement>(null)
   const posterOrigin = useRef<DOMRect | null>(null)
   const navigationHistory = useRef<Tab[]>([])
@@ -707,13 +712,10 @@ export default function App() {
       if (previous) navigate(previous, false)
       else if (tab !== 'home') navigate(tab === 'calendar' ? 'library' : ['explore', 'library', 'settings', 'notifications', 'continue'].includes(tab) ? 'home' : 'settings', false)
     }
-    setSlideDirection('right')
   }
   function navigate(next: Tab, remember = true) {
     savePageScroll()
     if (remember && next !== tab) navigationHistory.current = [...navigationHistory.current, tab].slice(-50)
-    const order: Tab[] = ['home', 'explore', 'library', 'calendar']
-    setSlideDirection(order.indexOf(next) >= order.indexOf(tab) ? 'left' : 'right')
     ++detailSequence.current
     setDetailLoading(false)
     setDetailActions(false)
@@ -741,6 +743,7 @@ export default function App() {
     ready && state.settings.swipeNavigation && !onboarding && !profileGate && !profileLocked && !playback,
     direction => isSubpage ? direction === 'right' : !!navigationTabs[navigationTabs.indexOf(tab) + (direction === 'left' ? 1 : -1)],
     direction => {
+      swipeDirection.current = direction
       if (isSubpage) goBack()
       else navigate(navigationTabs[navigationTabs.indexOf(tab) + (direction === 'left' ? 1 : -1)])
     },
@@ -813,7 +816,12 @@ export default function App() {
     const id = setTimeout(() => setQuickAdd(undefined), 9000)
     return () => clearTimeout(id)
   }, [quickAdd])
-  function bookmark(meta: Meta) {
+  function bookmark(meta: Meta, control?:HTMLButtonElement) {
+    if(control && !saved(meta) && allowMotion()){
+      requestAnimationFrame(()=>control.isConnected && control.querySelector('svg')?.animate(
+        [{transform:'scale(.94)'},{transform:'scale(1.11)',offset:.45},{transform:'none'}],
+        {duration:180,easing:motionOut}))
+    }
     setQuickAdd(saved(meta) ? undefined : { meta, open: false })
     setState((s) => ({
       ...s,
@@ -1507,8 +1515,7 @@ export default function App() {
       fail(e)
     } finally { setLoggingOut(false) }
   }
-  const latest = state.settings.showContinue ? continuing[0] : undefined
-  const resumeMeta = latest && (latest.meta ?? [...catalogue, ...state.library].find(m => m.id === latest.id && m.type === latest.type) ?? latest)
+  const animePool=useAnimePool(catalogAddons,ready&&online,playbackScope,state.library,state.settings.dismissedRecommendations)
   const home=useHomeRows(catalogAddons,state.settings.homeRows,ready&&online,state.settings.uiLanguage)
   const editor=<HomeEditor key={playbackScope} addons={catalogAddons} settings={state.settings}
     save={homeRows=>setState(s=>({...s,settings:{...s.settings,homeRows,showContinue:!homeRows.find(r=>r.id==='resume')?.hidden}}))}/>
@@ -1518,13 +1525,12 @@ export default function App() {
     state.library,
     tab === 'home' && !selected && !playback,
     state.settings.dismissedRecommendations,
-    resumeMeta,
+    continuing,
     home.featured,
+    animePool.items, state.settings.ratings, state.progress,
   )
-  const resume = featured.current?.category === 'continue' ? latest : undefined
-  const hero = featured.current?.meta,
+  const hero = useBannerImage(featured.current?.meta,playbackScope),
     saved = (m: Meta) => state.library.some((x) => x.id === m.id && x.type === m.type)
-  const heroEpisode = hero?.videos?.find(v => v.id === resume?.videoId)
   const detailsId = useMemo(() => selected && watchVideoId(selected, state.progress), [selected, state.progress])
   const detailsProgress = selected && detailsId ? findProgress(state.progress, selected.type, detailsId) : undefined
   const currentEpisode = selected?.videos?.find(v => v.id === detailsId)
@@ -1629,6 +1635,41 @@ export default function App() {
       )}
     </header>
   )
+  const settingsDirectory = (
+    <aside className="settings-directory">
+      <button className="settings-intro" onClick={() => setProfileGate(true)}>
+        <img src={avatarUrl(activeProfile.avatar)} alt="" />
+        <span><strong>{activeProfile.name}</strong><small>{t('Changer de profil')}</small></span><ChevronRight />
+      </button>
+      {(
+        [
+          [Play, 'player', t('Lecture'), t('Lecteur')],
+          [Captions, 'subtitles', t('Sous-titres'), t('Langue des sous-titres')],
+          [SlidersHorizontal, 'options', t('Options'), t('Apparence et navigation')],
+          [Puzzle, 'addons', t('Addons'), t('Catalogues et sources')],
+          [Sparkles, 'plugins', t('Plugins'), t('Personnaliser Primio')],
+          [UserRound, 'account', t('Compte et profils'), t('Connexion, synchronisation et profils')],
+          [RefreshCw, 'integrations', t('Services connectés'), 'ChatGPT · Discord · Trakt · AniList · MyAnimeList'],
+          [Download, 'downloads', t('Téléchargements'), t('Vidéos hors connexion et stockage')],
+          [History, 'history', t('Historique'), t('Retrouver vos visionnages')],
+          [Bell, 'notifications', t('Notifications'), t('Sorties')],
+          [SlidersHorizontal, 'diagnostics', t('Diagnostic'), t('Rapports et assistance')],
+        ] as const
+      ).map(([Icon, id, label, description]) => (
+        <button key={id} aria-label={label + " " + description} aria-current={tab === id ? "page" : undefined} className="settings-link glass" onClick={() => navigate(id)}>
+          <Icon />
+          <span>
+            <strong>{label}</strong>
+            <small>{description}</small>
+          </span>
+          <ChevronRight />
+        </button>
+      ))}
+      <button className="settings-link glass" data-destination="party" onClick={()=>setInvitation({})}>
+        <UsersRound /><span><strong>Watch Party</strong></span><ChevronRight />
+      </button>
+    </aside>
+  )
   const navigationTab = tab === 'history' ? 'library' : tab === 'anime' ? 'explore'
     : ['notifications', 'continue'].includes(tab) ? 'home' : tab
   const page = selected ? 'detail' : pluginPage ? 'plugin' : tab
@@ -1672,19 +1713,30 @@ export default function App() {
   useLayoutEffect(() => {
     const from = posterOrigin.current
     posterOrigin.current = null
-    if (!selected || !from || !from.width || document.documentElement.dataset.motion === 'reduced' ||
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const art = pageRef.current?.querySelector<HTMLElement>('.detail-art > .media-image')
-    if (!art?.animate) return
-    const to = art.getBoundingClientRect()
-    if (!to.width || !to.height) return
-    const x = from.left + from.width / 2 - to.left - to.width / 2
-    const y = from.top + from.height / 2 - to.top - to.height / 2
-    const transition = art.animate([
-      { transform: 'translate(' + x + 'px, ' + y + 'px) scale(' + Math.min(1, from.width / to.width) + ')', opacity: .7 },
-      { transform: 'none', opacity: 1 },
-    ], { duration: 185, easing: 'cubic-bezier(.2,.8,.2,1)' })
-    return () => transition.cancel()
+    const swipe=swipeDirection.current
+    swipeDirection.current=null
+    if (!allowMotion()) return
+    if (swipe) {
+      const transition=pageRef.current?.animate([
+        {transform:'translateX('+(swipe==='left'?16:-16)+'px)',opacity:.78},
+        {transform:'none',opacity:1},
+      ],{duration:160,easing:motionOut})
+      return ()=>transition?.cancel()
+    }
+    if (!selected || !from?.width) return
+    const poster=pageRef.current?.querySelector<HTMLElement>('.detail-poster')
+    if(!poster?.animate)return
+    const to=poster.getBoundingClientRect()
+    if(!to.width||!to.height||to.bottom<=0)return
+    const x=from.left+from.width/2-to.left-to.width/2
+    const y=from.top+from.height/2-to.top-to.height/2
+    const move=poster.animate([
+      {transform:'translate('+x+'px,'+y+'px) scale('+from.width/to.width+')'},
+      {transform:'none'},
+    ],{duration:185,easing:motionOut})
+    const fade=pageRef.current?.querySelector('.detail-art > .media-image')?.animate(
+      [{opacity:0},{opacity:1}],{duration:160,easing:motionOut})
+    return ()=>{move.cancel();fade?.cancel()}
   }, [screenKey])
   const featuredSwipe = useFeaturedSwipe(featured.index, featured.items.length, featured.setIndex)
   const homePage = (
@@ -1697,7 +1749,7 @@ export default function App() {
         data-category={featured.current?.category}
         {...featuredSwipe}
       >
-        <MediaImage src={hero?.background ?? (hideSpoilers ? undefined : resume?.episodeThumbnail) ?? hero?.poster ?? '/brand/orbit.webp'} fallback={hero?.poster} eager />
+        <MediaImage key={playbackScope} src={hero?.background ?? hero?.poster ?? '/brand/orbit.webp'} fallback={hero?.poster} eager retain />
         <div className="hero-copy">
           {hero && <span className="eyebrow">
             {[isAnime(hero) ? t('Anime') : hero.type === 'movie' ? t('Film') : t('Série'),
@@ -1706,21 +1758,16 @@ export default function App() {
           <h1 className="serif" data-length={(hero?.name.length ?? 20) > 24 ? 'long' : (hero?.name.length ?? 20) > 11 ? 'medium' : 'short'}>
             {hero?.name ?? t('Votre cinéma, autrement.')}
           </h1>
-          {resume && episodeCode(resume) && <div className="headline-episode">
-            <span className="wide-episode">{t('Saison {n}', { n: resume.season ?? 1 })}, {t('Épisode {n}', { n: resume.episode! }).toLocaleLowerCase()}</span>
-            <span className="short-episode">{episodeCode(resume)}</span>
-            {!hideSpoilers && heroEpisode?.title && <><i />{heroEpisode.title}</>}
-          </div>}
-          <p>{(!hideSpoilers && heroEpisode?.overview) || hero?.description || (!hero && t('Tous vos univers, au même endroit.'))}</p>
+          {hero && imdbScore(hero)>0 && <span className="hero-rating">IMDb · ★ {imdbScore(hero).toFixed(1)}/10</span>}
+          <p>{hero?.description || (!hero && t('Tous vos univers, au même endroit.'))}</p>
           <div className="hero-actions">
             <button className="primary" disabled={(addonsLoading || busy) && !hero}
-              onClick={() => hero ? chooseSources(hero, resume?.videoId) : navigate('addons')}>
-              <Play />{!hero ? t('Explorer les addons') : resume?.position ? t('Reprendre') : t('Regarder')}
+              onClick={() => hero ? chooseSources(hero) : navigate('addons')}>
+              <Play />{!hero ? t('Explorer les addons') : t('Regarder')}
             </button>
             {hero && <>
               <button className="secondary hero-details" onClick={() => details(hero)}><DetailsIcon />{t('Détails')}</button>
-              <Remaining item={resume} />
-              <button className="icon hero-bookmark" aria-label={saved(hero) ? t('Retirer de ma liste') : t('Ajouter à ma liste')} onClick={() => bookmark(hero)}>
+              <button className="icon hero-bookmark" aria-label={saved(hero) ? t('Retirer de ma liste') : t('Ajouter à ma liste')} onClick={e => bookmark(hero,e.currentTarget)}>
                 <Bookmark fill={saved(hero) ? 'currentColor' : 'none'} />
               </button>
             </>}
@@ -1729,18 +1776,12 @@ export default function App() {
         {featured.items.length > 1 && (
           <div className="hero-pagination" aria-label={t('Recommandations')}>
             <button className="hero-step" aria-label={t('Précédent')} onClick={() => featured.setIndex(featured.index - 1)}><Previous /></button>
-            {featured.items.slice(featured.pageStart, featured.pageStart + 4).map((item, index) => (
+            {featured.items.map((item, index) => (
               <button
                 key={collectionKey(item.meta)} className="hero-dot"
-                aria-label={home.featured.length ? item.meta.name : t(
-                  item.category === 'continue' ? 'Reprendre' : item.category === 'movie'
-                    ? 'Film'
-                    : item.category === 'series'
-                      ? 'Série'
-                      : 'Anime',
-                )}
+                aria-label={item.meta.name}
                 aria-pressed={item === featured.current}
-                onClick={() => featured.setIndex(featured.pageStart + index)}
+                onClick={() => featured.setIndex(index)}
               >
                 <span /><MediaImage src={item.meta.background ?? item.meta.poster} />
               </button>
@@ -1772,14 +1813,11 @@ export default function App() {
             </div>
             <div className="continue-grid">
               {continuing
-                .filter(p => !latest || continuing.length === 1 || p !== latest || !featured.items.some(item => item.category === 'continue'))
                 .slice(0, 10)
                 .map((p) => (
                   <ContinueCard
                     key={p.type + p.videoId}
                     item={p} onDetails={() => details(p.meta ?? p)}
-                    addons={catalogAddons}
-                    hideSpoilers={hideSpoilers}
                     onPlay={() => chooseSources(p.meta ?? p, p.videoId)}
                   />
                 ))}
@@ -1827,6 +1865,7 @@ export default function App() {
         <Recommendations heading={title}
           key={(token ? email : 'local') + ':' + state.activeProfileId + category}
           category={category}
+          animePool={category==='anime'?animePool:undefined}
           ratings={state.settings.ratings}
           chatScope={isTauri() ? playbackScope : undefined}
           configureChat={() => navigate('integrations')}
@@ -2062,7 +2101,7 @@ export default function App() {
           />
         ) : (
           <CatalogFeed
-            key={JSON.stringify([tab, kind, catalogChoice, genre, searchQuery, catalogAddons])}
+            key={JSON.stringify([animeFilter, kind, catalogChoice, genre, searchQuery, catalogAddons])}
             targets={catalogTargets(
               catalogAddons,
               kind,
@@ -2154,10 +2193,10 @@ export default function App() {
         data-page={page}
         ref={pageRef}
         onClickCapture={event => {
-          posterOrigin.current = (event.target as Element).closest('.poster')?.getBoundingClientRect() ?? null
+          posterOrigin.current = event.detail ? (event.target as Element).closest('.poster')?.querySelector('.media-image')?.getBoundingClientRect() ?? null : null
         }}
         inert={!ready || onboarding || profileGate || profileLocked}
-        className={'page-slide slide-' + slideDirection}
+        className="page-slide"
       >
         {visitedPages.current.has(state.activeProfileId + ':home') && homePage}
         {visitedPages.current.has(state.activeProfileId + ':explore') && explorePage}
@@ -2184,7 +2223,7 @@ export default function App() {
                 {[selected.releaseInfo, seasonLabel(selected), selected.runtime].filter(Boolean).join(' · ')}
               {!!selected.genres?.length && (
                 <div className="chips detail-genres">
-                  {selected.genres.map((g) => (
+                  {distinctGenres(selected.genres).map((g) => (
                     <button
                       key={g}
                       onClick={() => {
@@ -2229,7 +2268,7 @@ export default function App() {
                 </button>
                 <button className="secondary detail-save" aria-label={saved(selected) ? t('Retirer de ma liste') : t('Ajouter à ma liste')}
                   title={t(saved(selected) ? 'Retirer de ma liste' : 'Ajouter à ma liste')}
-                  aria-pressed={saved(selected)} onClick={() => bookmark(selected)}>
+                  aria-pressed={saved(selected)} onClick={e => bookmark(selected,e.currentTarget)}>
                   {saved(selected) ? <Check /> : <Plus />}
                   <span>{t(saved(selected) ? 'Dans ma liste' : 'Ma liste')}</span>
                   {saved(selected) && <span className="compact-label">{t('Ma liste')}</span>}
@@ -2343,7 +2382,6 @@ export default function App() {
                 />
               ) : null}
               <aside className="detail-about">
-                {selected.type === 'movie' && <RelatedTitles key={collectionKey(selected)} meta={selected} addons={catalogAddons} movies={catalogue} poster={poster} />}
                 <div className="film-facts">
                 {!!(selected.director?.length || selected.cast?.length || selected.country || selected.originalLanguage) && <h2>{t('À propos')}</h2>}
               {selected.cast?.length || selected.director?.length || selected.country || selected.originalLanguage ? (
@@ -2366,7 +2404,7 @@ export default function App() {
               ) : null}
 
                 </div>
-                {selected.type !== 'movie' && <RelatedTitles key={collectionKey(selected)} meta={selected} addons={catalogAddons} movies={catalogue} poster={poster} />}
+                <RelatedTitles key={collectionKey(selected)} meta={selected} addons={catalogAddons} movies={catalogue} poster={poster} />
               </aside>
             </section>
           </main>
@@ -2400,8 +2438,7 @@ export default function App() {
               {continuing.length ? (
                 <div className="continue-grid continue-all">
                   {continuing.map(p => (
-                    <ContinueCard key={p.type + ':' + p.videoId} item={p} onDetails={() => details(p.meta ?? p)} addons={catalogAddons}
-                      hideSpoilers={hideSpoilers} onPlay={() => chooseSources(p.meta ?? p, p.videoId)} />
+                    <ContinueCard key={p.type + ':' + p.videoId} item={p} onDetails={() => details(p.meta ?? p)} onPlay={() => chooseSources(p.meta ?? p, p.videoId)} />
                   ))}
                 </div>
               ) : <Empty title={t('Aucun contenu en cours')}>{t('Aucun résultat')}</Empty>}
@@ -2415,9 +2452,10 @@ export default function App() {
             </section>
           </main>
         ) : tab === 'notifications' ? (
-          <main>
+          <main className="preferences-page panel-notifications">
             {heading(t('Notifications'))}
-            <section className="page-content notification-center">
+            <section className="page-content settings-content notification-center">
+              {settingsDirectory}
               <NotificationCenter
                 releases={releases}
                 settings={state.settings}
@@ -2519,7 +2557,6 @@ export default function App() {
                   setLibraryStatus(c?.statusFilter ?? 'all')
                 }}
               />
-              {activeCollection?.rules && collectionMetadata.loading && <p className="muted" role="status">{t('Analyse des métadonnées…')}</p>}
               <div className="section-head library-subhead"><h2>{t('Mes titres')}</h2>
                 <button className="icon" aria-label={t('Filtres')} aria-expanded={libraryTools} onClick={() => setLibraryTools(open => !open)}><SlidersHorizontal /></button>
               </div>
@@ -2657,7 +2694,7 @@ export default function App() {
             </section>
           </main>
         ) : tab === 'addons' ? (
-          <main>
+          <main className="preferences-page panel-addons">
             <div className="management-heading">
               {heading(t('Vos addons'))}
               <div className="management-action">
@@ -2673,7 +2710,8 @@ export default function App() {
                 </button>
               </div>
             </div>
-            <section className="page-content addon-content">
+            <section className="page-content settings-content addon-content">
+              {settingsDirectory}
               <p className="intro">{t('Un cinéma à votre image.')}</p>
               <p className="muted">
                 {t('Catalogues, sources et sous-titres, réunis dans Primio.')}
@@ -2795,7 +2833,7 @@ export default function App() {
             </section>
           </main>
         ) : tab === 'plugins' ? (
-          <main>
+          <main className="preferences-page panel-plugins">
             <div className="management-heading">
               {heading(t(pluginView === 'store' ? 'Magasin de plugins' : 'Plugins Primio'))}
               <div className="management-action">
@@ -2823,7 +2861,8 @@ export default function App() {
                 </label>
               </div>
             </div>
-            <section className="page-content addon-content">
+            <section className="page-content settings-content addon-content">
+              {settingsDirectory}
               {pluginView === 'store' ? <PluginStore
                 installed={installedPlugins}
                 onInstall={setPluginCandidate}
@@ -2831,7 +2870,6 @@ export default function App() {
                 onRemove={p => setPlugins(list => list.filter(x => x.id !== p.id))}
               /> : <InstalledPlugins
                 installed={installedPlugins}
-                onStore={() => { setPluginView('store'); scrollToTop() }}
                 onToggle={p => setPlugins(list => p.enabled === false ? enableInstalledPlugin(list, p) : list.map(x => x.id === p.id ? { ...x, enabled: false } : x))}
                 onRemove={p => setPlugins(list => list.filter(x => x.id !== p.id))}
                 onConfigure={plugin => setPluginConfiguration({ plugin, profileId:state.activeProfileId })}
@@ -2860,58 +2898,7 @@ export default function App() {
                 'page-content settings-content' + (tab === 'settings' ? ' settings-hub' : '')
               }
             >
-              {['settings', 'player', 'subtitles', 'options', 'account', 'diagnostics', 'integrations'].includes(tab) && (
-                <aside className="settings-directory">
-                  <button className="settings-intro" onClick={() => setProfileGate(true)}>
-                    <img src={avatarUrl(activeProfile.avatar)} alt="" />
-                    <span><strong>{activeProfile.name}</strong><small>{t('Changer de profil')}</small></span><ChevronRight />
-                  </button>
-                  {(
-                    [
-                      [
-                        UserRound,
-                        'account',
-                        t('Compte et profils'),
-                        t('Connexion, synchronisation et profils'),
-                      ],
-                      [Puzzle, 'addons', t('Addons'), t('Catalogues et sources')],
-                      [
-                        SlidersHorizontal,
-                        'diagnostics',
-                        t('Diagnostic'),
-                        t('Rapports et assistance'),
-                      ],
-                      [
-                        RefreshCw,
-                        'integrations',
-                        t('Services connectés'),
-                        'Trakt · AniList · MyAnimeList',
-                      ],
-                      [Sparkles, 'plugins', t('Plugins'), t('Personnaliser Primio')],
-                      [Play, 'player', t('Lecture'), t('Lecteur')],
-                      [Captions, 'subtitles', t('Sous-titres'), t('Langue des sous-titres')],
-                      [Bell, 'notifications', t('Notifications'), t('Sorties')],
-                      [History, 'history', t('Historique'), t('Retrouver vos visionnages')],
-                      [
-                        Download,
-                        'downloads',
-                        t('Téléchargements'),
-                        t('Vidéos hors connexion et stockage'),
-                      ],
-                      [SlidersHorizontal, 'options', t('Options'), t('Apparence et navigation')],
-                    ] as const
-                  ).map(([Icon, id, label, description]) => (
-                    <button key={id} aria-label={label + " " + description} aria-current={tab === id ? "page" : undefined} className="settings-link glass" onClick={() => navigate(id)}>
-                      <Icon />
-                      <span>
-                        <strong>{label}</strong>
-                        <small>{description}</small>
-                      </span>
-                      <ChevronRight />
-                    </button>
-                  ))}
-                </aside>
-              )}
+              {settingsDirectory}
               {tab === 'settings' && (
                 <>
                   <button className="settings-link glass" onClick={() => setImportOpen(true)}>
@@ -2921,10 +2908,6 @@ export default function App() {
                       <small>Stremio · MyAnimeList · AniList · Trakt</small>
                     </span>
                     <ChevronRight />
-                  </button>
-                  <button className="row" onClick={() => setProfileGate(true)}>
-                    {t('Changer de profil')}
-                    <UserRound />
                   </button>
                   <button className="row" onClick={() => setOnboarding(true)}>
                     {t('Revoir le guide de bienvenue')}
@@ -3090,7 +3073,7 @@ export default function App() {
         )}
       </div>
       {ready && !onboarding && !profileGate && !profileLocked && (
-        <Navigation back={selected && isDesktop() ? goBack : undefined} party={() => setInvitation({})} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
+        <Navigation back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
       {ready && expired && !reminderHidden && !onboarding && !profileGate && !profileLocked && !authOpen && !selected &&
         !['account', 'history', 'library'].includes(tab) && <div className="reconnect-float">{reconnectNotice}</div>}
@@ -3203,7 +3186,7 @@ export default function App() {
         />
       )}
       {sourceTarget && (
-        <Dialog
+        <Dialog className="source-dialog"
           title={sourceTarget.party ? 'Watch Party · '+t('Choisir une source') : t('Choisir une source')}
           onClose={() => {
             if (sourceTarget.party) void partyRequest(token,'leave',{code:sourceTarget.party.code}).catch(() => {})

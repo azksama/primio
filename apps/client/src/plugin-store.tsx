@@ -15,27 +15,26 @@ export function upgradeStorePlugin(p: PrimioPlugin) {
     : p
 }
 
-export function InstalledPlugins({ installed, onConfigure, onToggle, onRemove, onStore }: {
+export function InstalledPlugins({ installed, onConfigure, onToggle, onRemove }: {
   installed: PrimioPlugin[]; onConfigure: (p: PrimioPlugin | null) => void;
-  onToggle: (p: PrimioPlugin) => void; onRemove: (p: PrimioPlugin) => void; onStore: () => void;
+  onToggle: (p: PrimioPlugin) => void; onRemove: (p: PrimioPlugin) => void;
 }) {
   const configurationButton = (p: PrimioPlugin | null) => <button className="secondary plugin-configure" aria-haspopup="dialog" onClick={() => onConfigure(p)}>
     <Settings size={17} />{t('Configurer')}
   </button>
   return <section className="installed-plugins" aria-label={t('Plugins installés')}>
     <article className="installed-plugin">
-      <div className="installed-plugin-heading"><span className="plugin-art" aria-hidden="true"><Sparkles /></span><div className="store-copy"><h2>Primio Intro Skipper</h2><p>{t('Passer les intros et les génériques.')}</p><small>{t('Plugin intégré')} · 0.2.1</small></div><span className="plugin-enabled"><Check size={16} />{t('Activé')}</span></div>
+      <div className="installed-plugin-heading"><span className="plugin-art" aria-hidden="true"><Sparkles /></span><div className="store-copy"><div className="installed-title"><h2>Primio Intro Skipper</h2><small>0.2.1</small></div><p>{t('Passer les intros et les génériques.')}</p></div><span className="plugin-enabled"><Check size={16} />{t('Activé')}</span></div>
       <div className="store-actions">{configurationButton(null)}</div>
     </article>
     {installed.map(p => <article className="installed-plugin" key={p.id}>
-      <div className="installed-plugin-heading"><PluginIcon plugin={p} /><div className="store-copy"><h2>{t(p.name)}</h2><p>{t(p.description)}</p><small>{p.author} · {p.version}</small></div></div>
+      <div className="installed-plugin-heading"><PluginIcon plugin={p} /><div className="store-copy"><div className="installed-title"><h2>{t(p.name)}</h2><small>{p.version}</small></div><p>{t(p.description)}</p><small>{p.author}</small></div></div>
       <div className="store-actions">
         <button className="secondary" aria-pressed={p.enabled !== false} onClick={() => onToggle(p)}>{p.enabled !== false && <Check size={16} />}{t(p.enabled !== false ? 'Activé' : 'Activer')}</button>
         {configurablePlugin(p) && configurationButton(p)}
         <button className="icon plugin-uninstall" aria-label={t('Désinstaller ') + t(p.name)} onClick={() => onRemove(p)}><Trash2 size={18} /></button>
       </div>
     </article>)}
-    {!installed.length && <div className="plugins-empty"><p>{t('Aucun plugin supplémentaire installé.')}</p><button className="secondary" onClick={onStore}>{t('Découvrir les plugins')}</button></div>}
   </section>
 }
 
@@ -112,7 +111,9 @@ export function PluginStore({
         {list.map((p) => {
           const existing = installed.find((i) => i.id === p.id),
             enabled = existing?.enabled !== false
-          const badges = marketplace.entries.find(entry => entry.manifest.id === p.id)
+          const badges = marketplace.entries.find(entry => entry.manifest === p ||
+            (entry.manifest.id === p.id && entry.manifest.version === p.version &&
+            entry.manifest.name === p.name && entry.manifest.author === p.author))
           return (
             <article key={p.id} className="store-entry">
               {p.theme ? (
@@ -136,8 +137,13 @@ export function PluginStore({
                 </div>
               ) : <PluginIcon plugin={p} />}
               <div className="store-copy">
-                <h3>{t(p.name)}</h3>
-                {badges && <div className="plugin-badges">{badges.official && <span>{t('Officiel')}</span>}{badges.verified && <span><Check size={12} />{t('Vérifié')}</span>}{badges.featured && <span>{t('Mis en avant')}</span>}</div>}
+                <div className="plugin-title">
+                  <h3>{t(p.name)}</h3>
+                  {badges && <div className="plugin-badges">
+                    {badges.official && <span className="official"><Check size={12}/>{t('Officiel')}</span>}
+                    {badges.featured && <span>{t('Mis en avant')}</span>}
+                  </div>}
+                </div>
                 <p>{t(p.description)}</p>
                 <small>
                   {p.author} · {p.version}

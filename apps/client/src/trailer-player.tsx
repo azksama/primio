@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeft } from './icons'
+import { X } from './icons'
 import { DialogShell } from './dialog-shell'
 import { trailerEmbedUrl } from './content'
 import { t } from './i18n'
@@ -18,13 +18,11 @@ export function TrailerPlayer({
   return (
     <DialogShell title={t('Bande-annonce')} className="trailer-dialog" onClose={onClose}>
       <header className="trailer-heading">
-        <button className="icon glass" aria-label={t('Retour')} onClick={onClose}>
-          <ArrowLeft />
-        </button>
         <div>
           <small>{t('Bande-annonce')}</small>
           <h2>{name}</h2>
         </div>
+        <button className="icon glass" aria-label={t('Fermer')} onClick={onClose}><X /></button>
       </header>
       {embed ? (
         <iframe

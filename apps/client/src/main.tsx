@@ -14,6 +14,9 @@ import '@fontsource/barlow-condensed/latin-800.css'
 import '@fontsource/barlow-condensed/latin-ext-800.css'
 import './cinema.css'
 import './neumorphic.css'
+import './refinements.css'
+import { trackInput } from './motion'
+trackInput()
 import { isAndroid } from './platform'
 if (isAndroid()) {
   document.documentElement.classList.add('native-android')

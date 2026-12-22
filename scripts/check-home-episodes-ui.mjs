@@ -43,7 +43,14 @@ try {
     await page.clock.install()
     await page.goto(process.env.PRIMIO_UI_URL ?? 'http://127.0.0.1:9477')
     const hero = page.locator('.hero'), dots = hero.locator('.hero-pagination button[aria-pressed]')
-    await expect(dots).toHaveCount(4)
+    await expect(dots).toHaveCount(6)
+    await expect(hero.locator('.hero-rating')).toContainText('IMDb')
+    await expect(hero.locator('h1')).not.toHaveText('QA Movie 0')
+    await expect(page.locator('.continue-card strong').first()).toHaveText('QA Movie 0')
+    expect(await page.locator('.continue-cover').first().evaluate(el=>{
+      const r=el.getBoundingClientRect(), p=el.querySelector('.play-disc').getBoundingClientRect()
+      return Math.abs(r.height/r.width-1.5)<.02 && Math.abs(p.x+p.width/2-r.x-r.width/2)<1 && Math.abs(p.y+p.height/2-r.y-r.height/2)<1
+    })).toBe(true)
     await expect.poll(() => hero.locator('h1').evaluate(node => getComputedStyle(node).fontFamily)).toContain('Manrope')
     const initial = await hero.getAttribute('data-category')
     await page.clock.fastForward(15_100)
@@ -106,6 +113,7 @@ try {
     await expect(watched).toHaveAttribute('aria-pressed', 'false')
     await watched.click()
     await expect(bar).toHaveAttribute('aria-valuenow', '100')
+    await expect(page.locator('.episode-complete').first()).toBeVisible()
     await page.locator('.episode-options').first().click()
     await expect(watched).toHaveAttribute('aria-pressed', 'true')
     await watched.click()

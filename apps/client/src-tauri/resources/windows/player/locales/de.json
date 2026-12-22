@@ -909,5 +909,6 @@
   "Séance terminée": "Sitzung beendet",
   "Ouvrir la discussion": "Chat öffnen",
   "Aucun message pour le moment": "Noch keine Nachrichten",
-  "Lecture synchronisée": "Wiedergabe synchronisiert"
+  "Lecture synchronisée": "Wiedergabe synchronisiert",
+  "{d} j {h} h {m} m": "{d} T. {h} Std. {m} Min."
 }

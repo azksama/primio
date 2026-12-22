@@ -1,7 +1,7 @@
 import { groupAnimeCards } from './anime-seasons'
 import { sortCatalog, type CatalogSort } from './catalog-sort'
 import { t } from './i18n'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LoaderCircle } from './icons'
 import { createCatalogPager, type CatalogTarget } from './catalog-pager'
 import type { Meta } from './types'
@@ -17,8 +17,8 @@ export function Deferred({ children }: { children: ReactNode }) {
       return
     }
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
+      (entries) => {
+        if (entries.at(-1)?.isIntersecting) {
           setVisible(true)
           observer.disconnect()
         }
@@ -61,6 +61,7 @@ export function ProgressiveList<T>({
   loading = false,
   error = false,
   onLoadMore,
+  anchorPages = false,
 }: {
   items: T[]
   renderItem: (item: T) => ReactNode
@@ -69,35 +70,84 @@ export function ProgressiveList<T>({
   hasMore?: boolean
   loading?: boolean
   error?: boolean
+  anchorPages?: boolean
   onLoadMore?: () => void
 }) {
   const [limit, setLimit] = useState(batchSize)
   const trigger = useRef<HTMLButtonElement>(null)
-  const windowed = className === 'poster-grid' && items.length >= 48 && typeof ResizeObserver !== 'undefined'
+  const windowed =
+    className === 'poster-grid' && items.length >= 48 && typeof ResizeObserver !== 'undefined'
   const localMore = !windowed && limit < items.length
   const more = localMore || hasMore
+  const anchor = useRef<HTMLSpanElement>(null)
+  const pending = useRef<number | null>(null)
+  const armed = useRef(false)
+  const visible = windowed ? items.length : Math.min(items.length, limit)
+  const loadNext = () => {
+    if (loading || pending.current !== null) return
+    if (anchorPages) {
+      armed.current = false
+      pending.current = visible
+    }
+    if (localMore) setLimit((value) => value + batchSize)
+    else onLoadMore?.()
+  }
+  useLayoutEffect(() => {
+    if (loading || pending.current === null) return
+    const old = pending.current
+    pending.current = null
+    const grid = anchor.current?.nextElementSibling
+    if (!grid?.getClientRects().length || visible <= old || !old) return
+    // PosterWindow commits its new bottom spacer in a layout effect. Let it
+    // expand the scroll range before aligning the first newly appended row.
+    const frame = requestAnimationFrame(() => {
+      if (!grid.getClientRects().length) return
+      const first = grid.firstElementChild
+      if (!first) return
+      const css = getComputedStyle(grid)
+      const columns = css.gridTemplateColumns.split(' ').length
+      const stride = first.getBoundingClientRect().height + (parseFloat(css.rowGap) || 0)
+      const container = grid.closest<HTMLElement>('.desktop .page-slide')
+      const toolbar = document.querySelector('.cinema-nav')?.getBoundingClientRect()
+      const inset = innerWidth >= 800 ? (toolbar?.bottom ?? 0) + 12 : 12
+      const distance = grid.getBoundingClientRect().top + Math.floor(old / columns) * stride - inset
+      ;(container ?? window).scrollBy({ top: distance, behavior: 'instant' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [loading, visible])
   useEffect(() => {
     const element = trigger.current
     if (!element || loading || error || !more || !('IntersectionObserver' in window)) return
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return
+      (entries) => {
+        const entry = entries.at(-1)
+        if (!entry?.isIntersecting) {
+          if (element.getClientRects().length) armed.current = true
+          return
+        }
+        // Never chain loads on a short, duplicate or empty page. The button
+        // remains usable until the bottom has left and re-entered the viewport.
+        if (anchorPages && !armed.current) return
         observer.disconnect()
-        if (localMore) setLimit((value) => value + batchSize)
-        else onLoadMore?.()
+        loadNext()
       },
-      { rootMargin: '300px' },
+      { rootMargin: anchorPages ? '0px' : '300px' },
     )
     observer.observe(element)
     return () => observer.disconnect()
-  }, [more, localMore, limit, items.length, loading, error, batchSize, onLoadMore])
-  const skeletons = loading && Array.from({ length: items.length ? 3 : 6 }, (_, index) => (
-    <CardSkeleton key={'loading-' + index} episode={className === 'episode-list'} />
-  ))
+  }, [more, localMore, limit, items.length, loading, error, batchSize, anchorPages])
+  const skeletons =
+    loading &&
+    Array.from({ length: items.length ? 3 : 6 }, (_, index) => (
+      <CardSkeleton key={'loading-' + index} episode={className === 'episode-list'} />
+    ))
   return (
     <>
+      {anchorPages && <span hidden ref={anchor} />}
       {windowed ? (
-        <PosterWindow items={items} renderItem={renderItem} loading={loading}>{skeletons}</PosterWindow>
+        <PosterWindow items={items} renderItem={renderItem} loading={loading}>
+          {skeletons}
+        </PosterWindow>
       ) : (
         <div className={className} aria-busy={loading}>
           {items.slice(0, limit).map(renderItem)}
@@ -105,12 +155,7 @@ export function ProgressiveList<T>({
         </div>
       )}
       {more && (
-        <button
-          ref={trigger}
-          className="secondary load-more"
-          disabled={loading}
-          onClick={() => (localMore ? setLimit((value) => value + batchSize) : onLoadMore?.())}
-        >
+        <button ref={trigger} className="secondary load-more" disabled={loading} onClick={loadNext}>
           {loading ? (
             <>
               <LoaderCircle className="spin" /> {t('Chargement…')}
@@ -146,6 +191,7 @@ export function CatalogFeed({
 }) {
   const [state, setState] = useState({
     items: [] as Meta[],
+    batches: [] as number[],
     hasMore: targets.length > 0,
     failed: false,
     loading: true,
@@ -160,11 +206,14 @@ export function CatalogFeed({
       busy = true
       setState((s) => ({ ...s, loading: true, failed: false }))
       pager
-        .load(items => {
-          if (active) setState(current => ({ ...current, items }))
-        })
+        .load()
         .then((result) => {
-          if (active) setState({ ...result, loading: false })
+          if (active)
+            setState((prev) => ({
+              ...result,
+              batches: [...prev.batches, result.items.length],
+              loading: false,
+            }))
         })
         .finally(() => {
           busy = false
@@ -175,6 +224,24 @@ export function CatalogFeed({
       active = false
     }
   }, [])
+  // Keep the already visible prefix stable on append. An explicit sort
+  // change re-sorts everything loaded so far, then freezes that prefix again.
+  const sortedUntil = useMemo(() => state.items.length, [sort?.key, sort?.direction])
+  const items = useMemo(() => {
+    const groups = groupAnimeCards(filterItem ? state.items.filter(filterItem) : state.items)
+    const positions = new Map(state.items.map((m, i) => [m.type + ':' + m.id, i]))
+    let start = 0
+    const ordered: Meta[] = []
+    for (const end of state.batches) {
+      if (end < sortedUntil) continue
+      let i = start
+      while (i < groups.length && (positions.get(groups[i].type + ':' + groups[i].id) ?? i) < end)
+        i++
+      ordered.push(...sortCatalog(groups.slice(start, i), sort))
+      start = i
+    }
+    return ordered
+  }, [state.items, state.batches, sort?.key, sort?.direction, filterItem])
   return (
     <>
       {state.failed && (
@@ -183,7 +250,8 @@ export function CatalogFeed({
         </p>
       )}
       <ProgressiveList
-        items={sortCatalog(groupAnimeCards(filterItem ? state.items.filter(filterItem) : state.items), sort)}
+        items={items}
+        anchorPages
         renderItem={renderItem}
         className="poster-grid"
         hasMore={state.hasMore}

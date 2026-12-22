@@ -5,7 +5,7 @@ import { durationLabel } from './preferences'
 import { LanguageFlag } from './language-flag'
 import { cleanDescription } from './content'
 import { DialogShell } from './dialog-shell'
-import { isDesktop } from './platform'
+import { isAndroid } from './platform'
 import { t, locale, appLanguages, languageName } from './i18n'
 import { ProgressiveList } from './progressive'
 import { findProgress, isWatched, viewingFraction } from './progress'
@@ -48,6 +48,8 @@ export function AddonIcon({ logo }: { logo?: string }) {
 export function Choice({
   label,
   separateLabel = false,
+  disabled = false,
+  hideLabel = false,
   floating = true,
   flags = false,
   value,
@@ -56,6 +58,8 @@ export function Choice({
 }: {
   label: string
   separateLabel?: boolean
+  disabled?: boolean
+  hideLabel?: boolean
   floating?: boolean
   flags?: boolean
   value: string
@@ -63,9 +67,10 @@ export function Choice({
   onChange: (value: string) => void
 }) {
   const [open, setOpen] = useState(false)
+  const sheet = isAndroid()
   const container = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (!open) return
+    if (!open || sheet) return
     const root = container.current
     const menu = root?.querySelector<HTMLElement>('.choice-options')
     const button = root?.querySelector<HTMLButtonElement>(':scope > button')
@@ -86,6 +91,7 @@ export function Choice({
       const above = rect.top - margin - gap
       const up = below < Math.min(290, menu.scrollHeight + 4) && above > below
       const width = Math.min(window.innerWidth - 2*margin, Math.max(rect.width, 190))
+      menu.style.transformOrigin = up ? 'left bottom' : 'left top'
       menu.style.minWidth = width + 'px'
       menu.style.maxWidth = Math.min(window.innerWidth - 2*margin, Math.max(width, 360)) + 'px'
       menu.style.maxHeight = Math.max(50, Math.min(384, up ? above : below)) + 'px'
@@ -94,6 +100,8 @@ export function Choice({
       menu.style.inset = (y - (topLayer ? 0 : host.top)) + 'px auto auto ' + (x - (topLayer ? 0 : host.left)) + 'px'
     }
     position()
+    if (document.documentElement.dataset.input !== 'keyboard' && document.documentElement.dataset.motion !== 'reduced' && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      menu.animate([{opacity:0,transform:'scale(.975)'},{opacity:1,transform:'none'}],{duration:160,easing:'cubic-bezier(.23,1,.32,1)'})
     const selected = menu.querySelector<HTMLButtonElement>('[aria-pressed=true]')
     if (selected && selected.offsetTop + selected.offsetHeight > menu.clientHeight)
       menu.scrollTop = Math.max(0, selected.offsetTop - 6)
@@ -132,45 +140,14 @@ export function Choice({
       window.removeEventListener('primio:back', back, true)
     }
   }, [open, floating, separateLabel])
-  return (
-    <div onBlur={e => {
-      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false)
-    }} onKeyDown={e => {
-      const options = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.choice-options button'))
-      if (!options.length || !['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return
-      e.preventDefault()
-      const index = options.indexOf(document.activeElement as HTMLButtonElement)
-      const next = e.key === 'Home' ? 0 : e.key === 'End' || (e.key === 'ArrowUp' && index < 0)
-        ? options.length - 1 : (index + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
-      options[next]?.focus({ preventScroll:true })
-      options[next]?.scrollIntoView({block:'nearest'})
-    }} className={'choice' + (separateLabel ? ' separate-label' : '') + (separateLabel || floating ? ' floating' : '') + (open ? ' is-open' : '')} ref={container}>
-      {separateLabel && <span className="filter-label">{label}</span>}
-      <button
-        type="button"
-        className="row"
-        aria-label={label}
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        {!separateLabel && <span>{label}</span>}
-        <span className="choice-value">
-          {flags && <LanguageFlag code={value} />}
-          <span>
-            {appLanguages.some(([id, name]) => id === value && options.some((o) => o[1] === name))
-              ? options.find(([id]) => id === value)?.[1]
-              : languageName(value, options.find(([id]) => id === value)?.[1] ?? value)}
-          </span>
-          <ChevronDown />
-        </span>
-      </button>
-      {open && (
+  const choices = open && (
         <div className="choice-options glass" role="group" aria-label={label}>
           {options.map(([id, name]) => (
             <button
               type="button"
               key={id}
               aria-pressed={value === id}
+              autoFocus={sheet && value === id}
               className={value === id ? 'selected' : ''}
               onClick={() => {
                 onChange(id)
@@ -188,6 +165,49 @@ export function Choice({
             </button>
           ))}
         </div>
+  )
+  return (
+    <div onBlur={e => {
+      if(sheet)return
+      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+    }} onKeyDown={e => {
+      const options = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.choice-options button'))
+      if (!options.length || !['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return
+      e.preventDefault()
+      const index = options.indexOf(document.activeElement as HTMLButtonElement)
+      const next = e.key === 'Home' ? 0 : e.key === 'End' || (e.key === 'ArrowUp' && index < 0)
+        ? options.length - 1 : (index + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
+      options[next]?.focus({ preventScroll:true })
+      options[next]?.scrollIntoView({block:'nearest'})
+    }} className={'choice' + (separateLabel ? ' separate-label' : '') + (separateLabel || floating ? ' floating' : '') + (open ? ' is-open' : '')} ref={container}>
+      {separateLabel && <span className="filter-label">{label}</span>}
+      <button
+        type="button"
+        className="row"
+        aria-label={label}
+        disabled={disabled}
+        aria-haspopup={sheet ? 'dialog' : undefined}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {!hideLabel && !separateLabel && <span>{label}</span>}
+        <span className="choice-value">
+          {flags && <LanguageFlag code={value} />}
+          <span>
+            {appLanguages.some(([id, name]) => id === value && options.some((o) => o[1] === name))
+              ? options.find(([id]) => id === value)?.[1]
+              : languageName(value, options.find(([id]) => id === value)?.[1] ?? value)}
+          </span>
+          <ChevronDown />
+        </span>
+      </button>
+      {open && (
+        sheet ? (
+          <DialogShell title={label} className="choice-sheet" onClose={()=>setOpen(false)}>
+            <div className="dialog-head"><h2>{label}</h2><button className="icon" type="button" aria-label={t('Fermer')} onClick={()=>setOpen(false)}><X/></button></div>
+            {choices}
+          </DialogShell>
+        ) : choices
       )}
     </div>
   )
@@ -244,12 +264,12 @@ export function Episodes({
   useEffect(() => {
     if (!next) return
     const refresh = () => setNow(Date.now())
-    const id = setTimeout(refresh, Math.min(until, 1000))
+    const id = setTimeout(refresh, Math.min(until, until % 60000 || 60000))
     document.addEventListener('visibilitychange', refresh)
     return () => { clearTimeout(id); document.removeEventListener('visibilitychange', refresh) }
   }, [next, until])
-  const pad = (n: number) => String(Math.floor(n) % 60).padStart(2, '0')
-  const countdown = [Math.floor(until / 3600000), pad(until / 60000), pad(until / 1000)].join(':')
+  const minutes = Math.max(0, Math.ceil(until / 60000))
+  const countdown = t('{d} j {h} h {m} m', {d: Math.floor(minutes/1440), h: Math.floor(minutes/60)%24, m: minutes%60})
   const available = seasons(meta),
     [season, setSeason] = useState(meta.videos?.find(v => v.id === currentId)?.season ?? available.find((s) => s > 0) ?? available[0])
   const focusedSeason=meta.videos?.find(v=>v.id===currentId)?.season
@@ -300,6 +320,7 @@ export function Episodes({
               <button className="episode-card" onClick={() => onPlay(v.id)}>
                 <div className="episode-image">
                   <MediaImage src={visible ? v.thumbnail : undefined} fallback={meta.background ?? meta.poster} />
+                  {watched && <span className="episode-complete"><CircleCheck />{t('Vu')}</span>}
                   <span className="episode-play"><Play size={18} /></span>
                   <span className="episode-progress" role="progressbar" aria-label={t('Progression du visionnage')}
                     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(viewingFraction(history) * 100)}>
@@ -318,7 +339,6 @@ export function Episodes({
                   )}
                   <small>
                     {score?.(v.id) && <span className="episode-rating">★ {score(v.id)}/10 · </span>}
-                    {watched && <><CircleCheck />{t('Vu')} · </>}
                     {[
                       v.runtime ||
                         (v.duration

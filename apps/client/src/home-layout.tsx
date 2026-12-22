@@ -87,7 +87,7 @@ export function useHomeRows(
         const { id, source, banner } = queue.shift()!
         if (!source) continue
         const { addon, catalog: c, anime } = source
-        const items = await catalog(addon, c.type, c.id).catch(() => [])
+        const items = await catalog(addon, c.type, c.id, undefined, !!anime).catch(() => [])
         if (!active) return
         const list = items
           .slice(0, 30)

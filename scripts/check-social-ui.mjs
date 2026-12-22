@@ -100,6 +100,7 @@ try {
   if(width>600){
     await page.locator('.nav-back').click()
     await page.locator('.nav-profile').click()
+    await page.locator('.profile-menu [data-destination=settings]').click()
     await page.locator('[data-destination=party]').click()
     await party.locator('input').fill('https://example.invalid/watch#ABCDEFGHIJKLMNOP')
     await expect(party.locator('.primary')).toBeDisabled()

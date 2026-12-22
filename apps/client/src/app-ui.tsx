@@ -16,8 +16,8 @@ export function Dialog({
   children: ReactNode
   onClose: () => void
 }) {
-  return (
-    <DialogShell title={title} onClose={onClose} className={className}>
+  const content = (
+    <>
       <div className="dialog-head">
         <h2>{title}</h2>
         <button className="icon" aria-label={t('Fermer')} onClick={onClose}>
@@ -30,6 +30,11 @@ export function Dialog({
         </p>
       )}
       {children}
+    </>
+  )
+  return (
+    <DialogShell title={title} onClose={onClose} className={className}>
+      {className==='source-dialog'?<div className="source-scroll">{content}</div>:content}
     </DialogShell>
   )
 }

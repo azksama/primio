@@ -104,15 +104,11 @@ try {
     for (let i = 0; i < 3; i++) {
       await page.evaluate(() => document.querySelector('[role="status"][aria-label="Loading"]')?.scrollIntoView({ block:'center' }))
       await expect
-        .poll(() => page.locator('.recommendation-hint').count())
+        .poll(() => page.locator('.recommendation-moods').count())
         .toBeGreaterThanOrEqual(i + 1)
     }
     await expect(page.locator('.recommendation-item').first()).toBeVisible()
-    expect(
-      (await page.locator('.recommendation-hint').allTextContents()).every(
-        (text) => (text.match(/QA (Movie|Series|Anime)/g) ?? []).length <= 2,
-      ),
-    ).toBe(true)
+    await expect(page.locator('.recommendation-hint')).toHaveCount(0)
     await page.locator('.continue-grid').scrollIntoViewIfNeeded()
     await capture('home')
     await goTo(page, 'Explore')
@@ -126,7 +122,7 @@ try {
     expect(after.y).toBe(before.y)
     expect(
       await page
-        .locator('.explorer-sort .choice-options')
+        .locator(width<1100?'.explorer-sort dialog.choice-sheet[open]':'.explorer-sort .choice-options')
         .evaluate((n) => getComputedStyle(n).position),
     ).toBe('fixed')
     await capture('explorer-sort')
@@ -137,7 +133,12 @@ try {
     const heading = await page.locator('.library-title').boundingBox()
     expect(Math.abs(count.y + count.height / 2 - heading.y - heading.height / 2)).toBeLessThanOrEqual(1)
     const weekend = page.locator('.collection-covers button').filter({ hasText: 'Weekend' })
+    if (!await page.locator('.library-tools .chips').isVisible()) await page.locator('.library-subhead .icon').click()
+    const types=page.locator('.library-tools .chips button')
+    await types.last().click()
+    await expect(types.last()).toHaveAttribute('aria-pressed','true')
     await weekend.click()
+    await expect(types.first()).toHaveAttribute('aria-pressed','true')
     await expect(weekend).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('main:visible .poster-grid .poster')).toHaveCount(1)
     await capture('collection-cards')
@@ -209,7 +210,7 @@ try {
       await goTo(page, 'Home')
       await expect(page.locator('.shelf .poster-rail[aria-busy=true]').first()).toBeAttached()
       expect(await page.locator('.recommendation-item .poster strong').allTextContents()).toEqual(previous)
-      await page.locator('.recommendation-hint').first().scrollIntoViewIfNeeded()
+      await page.locator('.recommendation-moods').first().scrollIntoViewIfNeeded()
       await capture('recommendations-refresh')
       await expect(page.locator('.shelf .poster-rail[aria-busy=true]')).toHaveCount(0, { timeout:10000 })
       await page.evaluate(() => window.__qaDelay(false))

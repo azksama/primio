@@ -1,0 +1,758 @@
+/* Shared Cinema interactions. Geometry stays constant when a button is pressed. */
+:root {
+  --motion-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --motion-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+.window-actions {
+  padding: 4px 8px;
+  gap: 4px;
+}
+.window-actions button {
+  height: 28px;
+  border-radius: 7px;
+}
+.hero > .media-image img:not(.image-previous),
+.detail-art > .media-image img:not(.image-previous) {
+  position: relative;
+}
+.hero > .media-image img {
+  transition: none;
+}
+.hero-rating {
+  display: inline-flex;
+  font-size: 0.98rem;
+  font-weight: 650;
+  color: #ffe098;
+  margin-top: 8px;
+  letter-spacing: 0.01em;
+}
+.hero-copy .hero-rating + p {
+  margin-top: 8px;
+}
+.shelf .continue-grid {
+  grid-auto-columns: calc((100% + var(--gap)) / var(--tiles) - var(--gap));
+}
+.app .continue-grid.continue-all {
+  display: grid;
+  grid-template-columns: repeat(var(--tiles), minmax(0, 1fr));
+  gap: 26px var(--gap);
+}
+.continue-entry .continue-cover {
+  aspect-ratio: 2/3;
+}
+.continue-cover .media-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.continue-entry .play-disc {
+  top: 50%;
+  left: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  width: clamp(38px, 3.8vw, 54px);
+  height: auto;
+  aspect-ratio: 1;
+  background: #070a0db8;
+  border-color: #fff8;
+}
+.continue-entry .play-disc svg {
+  margin-left: 2px;
+  width: 46%;
+  height: 46%;
+}
+.continue-entry .continue-more {
+  bottom: auto;
+  top: calc(100% - 51px);
+  right: -5px;
+}
+.continue-card .continue-cover progress {
+  height: 4px;
+  bottom: 9px;
+}
+.continue-card .continue-cover:after {
+  pointer-events: none;
+}
+.shelf-links {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.shelf .section-head .chat-action {
+  min-height: 36px;
+  border-radius: 50px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 6px 12px;
+  gap: 6px;
+}
+.shelf-links .chat-action svg {
+  width: 17px;
+  color: var(--accent-ui);
+}
+dialog.chat-picks {
+  width: min(94vw, 540px);
+}
+.chat-seeds {
+  display: grid;
+  gap: 7px;
+  margin: 18px 0;
+}
+.chat-seeds label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 9px;
+  border-radius: 12px;
+  background: var(--control);
+  cursor: pointer;
+  min-height: 48px;
+}
+.chat-seeds label:has(:checked) {
+  background: rgb(var(--accent-rgb) / 0.09);
+}
+.chat-seeds label img {
+  width: 34px;
+  aspect-ratio: 2/3;
+  border-radius: 5px;
+}
+.chat-seeds label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.chat-seeds input {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--accent);
+  margin-left: auto;
+}
+.chat-picks .choice {
+  margin: 8px 0 16px;
+}
+.chat-picks .choice .row {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--control);
+  padding-inline: 14px;
+}
+.chat-picks .metadata-help {
+  display: block;
+  margin: 4px auto;
+  color: var(--caption);
+}
+.detail-copy .watch-controls .status-choice {
+  display: flex;
+  width: auto;
+  min-width: 0;
+}
+.status-choice .choice {
+  margin: 0;
+  width: auto;
+  max-width: 100%;
+}
+.status-choice .choice > .row {
+  border: 1px solid var(--line);
+  background: var(--control);
+  padding: 8px 12px;
+  min-height: 40px;
+  border-radius: var(--radius);
+  gap: 8px;
+  margin: 0;
+  font-weight: 600;
+}
+.status-choice .choice-value {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text);
+}
+.status-choice .choice-value svg {
+  width: 16px;
+  margin: 0;
+}
+.episode-entry[data-watched='true'] .episode-image .media-image {
+  opacity: 0.55;
+}
+.episode-entry[data-watched='true'] .episode-copy strong {
+  color: var(--caption);
+}
+.episode-image .episode-complete {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  left: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+.episode-complete svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.4;
+}
+.episode-entry[data-watched='true'] .episode-play {
+  display: none;
+}
+dialog.trailer-dialog {
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface);
+  width: min(94vw, 1040px, calc((94dvh - 94px) * 16 / 9));
+  max-width: none;
+  max-height: 94dvh;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+}
+.trailer-dialog .trailer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 20px;
+  margin: 0;
+}
+.trailer-dialog .trailer-heading small {
+  color: var(--accent-ui);
+  font-weight: 600;
+}
+.trailer-dialog .trailer-heading h2 {
+  font-size: 1.2rem;
+  margin: 2px 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trailer-dialog .trailer-heading .icon {
+  flex: none;
+  background: var(--raised);
+  border: 0;
+}
+.trailer-dialog :is(video, iframe) {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  aspect-ratio: 16/9;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+  object-fit: contain;
+}
+.trailer-dialog .error {
+  margin: 16px 24px 24px;
+}
+.cinema .search-toolbar :is(.search-box, .search-filter-toggle) {
+  height: 52px;
+  min-height: 52px;
+  margin: 0;
+}
+.cinema .search-toolbar .search-filter-toggle {
+  width: 52px;
+  flex: none;
+}
+.cinema .browse-tools :is(.type-chips button, .choice > .row, .sort-direction) {
+  min-height: 44px;
+  height: 44px;
+  padding-block: 0;
+  margin: 0;
+  box-sizing: border-box;
+}
+.cinema .browse-tools .type-chips {
+  padding-block: 0;
+}
+.cinema .browse-tools :is(.explorer-filters, .explorer-sort) {
+  align-items: center;
+}
+.cinema .browse-tools .type-chips button {
+  flex: none;
+}
+.page-slide[data-page='explore'] .poster-grid {
+  overflow-anchor: none;
+}
+.page-slide[data-page='explore'] .load-more {
+  overflow-anchor: none;
+}
+
+/* Clip the scrolling surface inside the dialog's rounded outline. */
+dialog.source-dialog:has(.source-target-title) {
+  padding: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+dialog.source-dialog .source-scroll {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0 30px 0;
+  min-height: 0;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  flex: 1 1 auto;
+}
+.source-scroll > * {
+  flex: none;
+}
+.source-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.source-scroll::-webkit-scrollbar-track {
+  margin-block: 18px;
+  background: transparent;
+}
+.source-scroll::-webkit-scrollbar-thumb {
+  background: var(--raised);
+  border-radius: 8px;
+}
+.source-scroll .source-confirm {
+  bottom: 0;
+  padding: 16px 0 22px;
+  gap: 12px;
+}
+.source-scroll .source-confirm button {
+  min-height: 50px;
+}
+.source-scroll .source-confirm .primary {
+  flex: 1;
+}
+.source-scroll .source-confirm .secondary {
+  flex: 0.6;
+}
+.source-scroll > :last-child:not(:has(.source-confirm)) {
+  margin-bottom: 20px;
+}
+@media (min-width: 800px) {
+  .source-scroll .source-target-title {
+    min-height: 200px;
+    padding-bottom: 30px;
+  }
+  .source-scroll .source-target-title:after {
+    background:
+      linear-gradient(
+        0deg,
+        var(--surface) 0%,
+        color-mix(in srgb, var(--surface) 88%, transparent) 10%,
+        transparent 77%
+      ),
+      linear-gradient(90deg, #05090ec4, transparent);
+  }
+}
+.choice .choice-options.glass {
+  color: var(--text);
+  background: var(--control);
+  border-radius: 14px;
+  box-shadow: 0 16px 46px #0007;
+  border: 1px solid var(--line);
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.choice .choice-options.glass[popover] {
+  position: fixed;
+  transform: none;
+  width: max-content;
+  margin: 0;
+}
+dialog.choice-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0 auto;
+  width: min(100%, 560px);
+  max-width: 100%;
+  max-height: min(80dvh, 720px);
+  padding: 10px 12px calc(14px + var(--bottom));
+  overflow: hidden;
+  border-radius: 24px 24px 0 0;
+}
+dialog.choice-sheet .dialog-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 6px 6px 10px 12px;
+  gap: 14px;
+}
+dialog.choice-sheet .dialog-head h2 {
+  font-size: 1.22rem;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.cinema .choice.floating dialog.choice-sheet .choice-options.glass {
+  display: block;
+  position: static;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  overflow-y: auto;
+  padding: 0;
+  margin: 0;
+}
+.cinema .choice dialog.choice-sheet .choice-options button {
+  min-height: 52px;
+  padding: 12px 16px;
+  font-size: 1rem;
+}
+.choice-sheet .choice-options.glass button[aria-pressed='true'] {
+  color: var(--accent-ui);
+  background: rgb(var(--accent-rgb) / 0.1);
+}
+.cinema .preferences-page .settings-content:not(.settings-hub) {
+  width: 100%;
+  max-width: none;
+  gap: var(--panel-gap);
+}
+.cinema .preferences-page .settings-directory .settings-intro {
+  order: 0;
+}
+.preferences-page .settings-content .settings-link span {
+  min-width: 0;
+}
+.preferences-page .settings-content .settings-link[aria-current='page'] {
+  background: rgb(var(--accent-rgb) / 0.1);
+  color: var(--accent-ui);
+}
+.cinema .preferences-page .settings-directory .settings-link {
+  justify-content: flex-start;
+}
+.cinema .preferences-page .settings-directory .settings-link > svg:first-child {
+  width: 21px;
+  height: 21px;
+}
+.preferences-page .management-action {
+  flex-wrap: wrap;
+}
+.panel-plugins .management-action .file-picker {
+  flex: 1 1 170px;
+  width: auto;
+  min-width: 0;
+}
+.panel-plugins .management-action .icon {
+  background: var(--control);
+  border-radius: var(--radius);
+  height: 50px;
+}
+.trailer-heading > div {
+  min-width: 0;
+}
+@media (min-width: 380px) and (max-width: 799px) {
+  .cinema .shelf .section-head button.chat-action {
+    font-size: 0.84rem;
+    gap: 4px;
+    padding-inline: 9px;
+  }
+}
+.preferences-page .management-heading {
+  margin-bottom: 0;
+}
+.cinema .preferences-page .plugin-title {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.plugin-title .plugin-badges,
+.plugin-title h3 {
+  margin: 0;
+}
+.plugin-title .plugin-badges:empty {
+  display: none;
+}
+.plugin-title .plugin-badges {
+  gap: 6px;
+}
+.plugin-badges .official {
+  background: rgb(var(--accent-rgb) / 0.12);
+  color: var(--accent-ui);
+  border-color: transparent;
+  font-weight: 650;
+}
+.installed-title {
+  display: flex;
+  gap: 6px 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.installed-title h2 {
+  margin: 0;
+}
+.installed-title small {
+  font-size: 0.84rem;
+  color: var(--caption);
+  font-weight: 500;
+  letter-spacing: normal;
+}
+.installed-plugin {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+}
+.installed-plugin-heading {
+  flex: 1 1 270px;
+  min-width: 0;
+  align-items: center;
+}
+.installed-plugin > .store-actions {
+  margin: 0 0 0 auto;
+  padding: 0;
+}
+.installed-plugin .plugin-enabled {
+  white-space: nowrap;
+}
+@media (min-width: 1000px) {
+  .cinema .preferences-page .settings-content:not(.settings-hub):has(.settings-directory) {
+    display: block;
+    position: relative;
+  }
+  .preferences-page .management-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-right: var(--gutter);
+  }
+  .preferences-page .management-heading > .page-head {
+    flex: 1 1 540px;
+    min-width: 0;
+    width: auto;
+    padding-right: 0;
+  }
+  .preferences-page .management-heading .management-action {
+    margin-left: auto;
+    padding: 0;
+  }
+  .preferences-page .storage-options {
+    margin-top: 24px;
+  }
+}
+@media (max-width: 999px) {
+  .preferences-page .management-heading .management-action {
+    padding: 0 var(--gutter);
+    margin: 0 0 14px;
+  }
+}
+@media (min-width: 800px) and (max-width: 1330px) {
+  .hero:has(.hero-pagination) {
+    padding-bottom: 99px;
+  }
+  .hero-pagination {
+    bottom: 16px;
+  }
+}
+@media (max-width: 799px) {
+  .cinema-nav:not(.nav-main) .nav-notifications,
+  .cinema-nav:is([data-page='explore'], [data-page='anime'], [data-page='library'])
+    .nav-notifications {
+    display: none;
+  }
+  .hero-copy .hero-rating {
+    margin: 0 0 2px;
+    font-size: 0.94rem;
+  }
+  .hero-pagination button.hero-dot {
+    width: clamp(33px, 10vw, 44px);
+    height: 44px;
+  }
+  .hero-pagination .featured-pause {
+    margin: 0;
+    left: calc(50% + 50vw - 52px);
+  }
+  .app .continue-grid.continue-all {
+    grid-template-columns: repeat(var(--content-columns, 3), minmax(0, 1fr));
+  }
+  .continue-entry .continue-more {
+    width: 34px;
+    top: auto;
+    bottom: 3px;
+  }
+  .episode-image .episode-complete {
+    left: 4px;
+    bottom: 4px;
+    font-size: 0.73rem;
+    padding: 3px 6px;
+  }
+  .episode-complete svg {
+    width: 13px;
+    height: 13px;
+  }
+  .shelf-links {
+    gap: 2px;
+  }
+  .shelf .section-head button.chat-action {
+    padding: 6px;
+    min-width: 36px;
+    justify-content: center;
+    font-size: 0;
+    gap: 0;
+  }
+  .shelf .section-head .chat-action svg {
+    width: 20px;
+    height: 20px;
+  }
+  dialog.source-dialog .source-scroll {
+    padding: 0 var(--gutter);
+    max-height: calc(90dvh - 15px);
+  }
+  .source-dialog .source-scroll .source-confirm {
+    padding-bottom: calc(16px + var(--bottom));
+  }
+  dialog.source-dialog:has(.source-target-title) {
+    display: flex;
+    flex-direction: column;
+  }
+  dialog.source-dialog:before {
+    flex: none;
+    margin: 10px auto 4px;
+  }
+  .source-scroll .source-target-title {
+    order: -1;
+  }
+  .source-scroll .dialog-head {
+    order: -2;
+  }
+  .cinema .search-toolbar :is(.search-box, .search-filter-toggle) {
+    height: 46px;
+    min-height: 46px;
+  }
+  .cinema .search-toolbar .search-filter-toggle {
+    width: 46px;
+  }
+}
+@media (max-width: 379px) {
+  .cinema-nav.nav-main .nav-tools {
+    gap: 0;
+  }
+  .cinema-nav.nav-main .nav-tools .icon {
+    width: 36px;
+    min-width: 36px;
+  }
+  .cinema-nav.nav-main .brand-link {
+    padding: 0;
+  }
+  .cinema-nav.nav-main .cinema-brand {
+    font-size: 23px;
+  }
+  .installed-plugin-heading {
+    flex-wrap: wrap;
+  }
+  .installed-plugin-heading .store-copy {
+    flex: 1 1 130px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduced'], [data-input='keyboard'])
+    :is(button, .file-picker):not(:disabled) {
+    transition:
+      background-color 145ms ease,
+      color 145ms ease,
+      border-color 145ms ease,
+      opacity 125ms ease,
+      scale 130ms var(--motion-out);
+  }
+  :root:not([data-motion='reduced'], [data-input='keyboard']) .poster > .media-image {
+    transition:
+      transform 130ms var(--motion-out),
+      opacity 140ms ease;
+  }
+  :root:not([data-motion='reduced'], [data-input='keyboard']) button:not(:disabled):active {
+    opacity: 0.92;
+    scale: 0.975;
+    transition-duration: 100ms;
+  }
+  :root:not([data-motion='reduced'], [data-input='keyboard']) button.poster:active {
+    scale: 1;
+  }
+  :root:not([data-motion='reduced'], [data-input='keyboard']) .poster:active > .media-image {
+    transform: scale(0.97);
+  }
+  :root:not([data-motion='reduced'], [data-input='keyboard']) dialog[open]:not(.quick-search) {
+    animation: pm-dialog 180ms var(--motion-out);
+  }
+  :root:not([data-motion='reduced'], [data-input='keyboard']) dialog.profile-menu {
+    transform-origin: top right;
+    animation-duration: 160ms;
+  }
+  :root:not([data-motion='reduced'], [data-input='keyboard']) dialog.choice-sheet[open] {
+    animation: pm-sheet 240ms var(--motion-drawer);
+  }
+  @media (max-width: 799px) {
+    :root:not([data-motion='reduced'], [data-input='keyboard'])
+      dialog[open]:is(.profile-menu, .source-dialog) {
+      animation: pm-sheet 240ms var(--motion-drawer);
+    }
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(
+      .row,
+      .choice-value,
+      .detail-action,
+      .icon,
+      .secondary,
+      .settings-link,
+      .window-actions button
+    ):enabled:hover {
+    background-color: var(--raised);
+  }
+  .window-actions .window-close:hover {
+    background-color: #b14643;
+  }
+  .poster .media-image img,
+  .continue-cover .media-image img {
+    transition:
+      transform 200ms var(--motion-out),
+      opacity 180ms ease;
+  }
+  :root:not([data-motion='reduced']) :is(.poster, .continue-card):hover .media-image img {
+    transform: scale(1.035);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.poster, .continue-card):hover .media-image img {
+    transform: none !important;
+  }
+}
+dialog[data-closing='true'] {
+  pointer-events: none;
+}
+@keyframes pm-dialog {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pm-sheet {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}

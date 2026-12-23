@@ -81,7 +81,7 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
     if(args.headers.isNotEmpty())intent.putExtra("headers",args.headers.flatMap{listOf(it.key,it.value)}.toTypedArray())
     val targets=activity.packageManager.queryIntentActivities(intent,0).filter{it.activityInfo.packageName!=activity.packageName}
     require(targets.isNotEmpty())
-    val chooser=PrimioSheet(activity,"Lire avec")
+    val chooser=PrimioSheet(activity,tr("Lire avec"))
     targets.forEach{info->chooser.option(info.loadLabel(activity.packageManager).toString()){activity.startActivity(Intent(intent).setClassName(info.activityInfo.packageName,info.activityInfo.name));chooser.dismiss()}}
     chooser.show()
    }else{

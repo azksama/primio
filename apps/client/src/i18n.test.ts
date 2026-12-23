@@ -34,6 +34,24 @@ describe('Application languages and profile images', () => {
       }
     }
   })
+  it('includes the detail, room and player controls in every non-French dictionary', () => {
+    const keys = [
+      'État de visionnage', 'À voir', 'En cours', 'Terminé', 'Noter', 'Avis', 'Bande-annonce',
+      'Une séance est déjà en cours dans ce salon.', 'Lire ensemble', 'Lire avec', 'Changer de source',
+      'Vitesse', 'Ajuster à l’écran', 'Remplir l’écran', 'Recherche de téléviseurs…',
+      'Fond', 'Jaune', 'Sous-titre ', 'Votre prochaine histoire commence ici.',
+      'Openings, endings et récaps · AniSkip', 'Proposer de passer les récaps',
+      'Passer automatiquement les récaps',
+    ]
+    for (const [language] of appLanguages) {
+      if (language === 'fr') continue
+      // t() falls back to English, which would mask a missing entry.
+      const copy = JSON.parse(readFileSync('src/locales/' + language + '.json', 'utf8'))
+      for (const key of keys) {
+        expect(copy[key], language + ' · ' + key).toMatch(/\S/)
+      }
+    }
+  })
   it('migrates duplicate and missing avatars without losing profiles or their libraries', () => {
     const base = createState()
     const profiles = Array.from({ length: 6 }, (_, i) => ({

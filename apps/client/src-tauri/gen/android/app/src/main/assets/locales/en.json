@@ -1111,5 +1111,11 @@
   "Saison ": "Season ",
   "Lire ensemble": "Play together",
   "Réagir": "React",
-  "vus": "watched"
+  "vus": "watched",
+  "Une séance est déjà en cours dans ce salon.": "A session is already in progress in this room.",
+  "Lire avec": "Play with",
+  "Fond": "Background",
+  "Jaune": "Yellow",
+  "Sous-titre ": "Subtitle ",
+  "Votre prochaine histoire commence ici.": "Your next story starts here."
 }

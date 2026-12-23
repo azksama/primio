@@ -284,8 +284,20 @@ dialog.detail-options .watch-controls .status-choice{padding-right:12px}
  .feature-detail .detail-body .detail-about{gap:32px}
  .feature-detail .film-related h3{margin-top:38px}
 }
-@media(max-width:365px){
+@media(max-width:420px){
+ dialog.detail-options .watch-controls{flex-wrap:nowrap;gap:8px}
+ dialog.detail-options .watch-controls .choice-value{gap:6px}
+ dialog.detail-options .watch-controls .status-choice{min-width:0;padding-right:8px}
+ dialog.detail-options .status-choice :is(.choice,.row,.choice-value){min-width:0;max-width:100%}
+ dialog.detail-options .watch-controls .choice-value>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+ dialog.detail-options .watch-controls :is(.personal-score,.reviews-toggle){flex:none}
+}
+@media(max-width:389px){
+ dialog.detail-options[open]{padding-inline:14px}
+ dialog.detail-options .watch-controls{gap:6px}
  dialog.detail-options .watch-controls :is(.choice>.row,.personal-score,.reviews-toggle){font-size:.85rem;gap:5px}
  dialog.detail-options .watch-controls .choice-value{gap:5px}
+}
+@media(max-width:365px){
  .feature-detail .reviews-summary .secondary{padding-inline:9px;font-size:.82rem}
 }

@@ -283,7 +283,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   labels.addView(remaining,LinearLayout.LayoutParams(-2,-2))
   bottom.addView(labels)
   playerActions=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-  playerActions.addView(PrimioIconButton(this,"source",tr("Source")){requestEpisode(options.optString("currentVideoId"),false)},LinearLayout.LayoutParams(dp(48),dp(48)))
+  playerActions.addView(PrimioIconButton(this,"source",tr("Changer de source")){requestEpisode(options.optString("currentVideoId"),false)},LinearLayout.LayoutParams(dp(48),dp(48)))
   playerActions.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
   finishAt=text("",13f).apply{
    setSingleLine()

@@ -14,6 +14,23 @@ import org.junit.runner.RunWith
 class PlayerLaunchTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun playerLabelsFollowTheSelectedLanguage() {
+        val settings = context.getSharedPreferences("primio-settings", 0)
+        val before = settings.getString("language", null)
+        try {
+            settings.edit().putString("language", "es").apply()
+            assertEquals("Reproducir con", PrimioI18n.text(context, "Lire avec"))
+            assertEquals("En curso", PrimioI18n.text(context, "En cours"))
+            assertEquals("Cambiar de fuente", PrimioI18n.text(context, "Changer de source"))
+            settings.edit().putString("language", "ja").apply()
+            assertEquals("視聴中", PrimioI18n.text(context, "En cours"))
+            settings.edit().putString("language", "fr").apply()
+            assertEquals("Lire avec", PrimioI18n.text(context, "Lire avec"))
+        } finally {
+            settings.edit().putString("language", before).apply()
+        }
+    }
+
     @Test fun largeQueuesStayLocalAndAreIsolated() {
         val rows = JSONArray()
         repeat(2400) { i ->

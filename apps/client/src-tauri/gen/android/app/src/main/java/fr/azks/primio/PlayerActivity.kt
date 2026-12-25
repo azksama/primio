@@ -170,6 +170,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private var cacheLimit=0L
  private var cacheActive=false
  private var nextProgress=0L
+ private var nextHeartbeat=0L
  private var lastSentPosition=Double.NaN
  private var rewind=10
  private var forward=10
@@ -354,7 +355,14 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   val detector=GestureDetector(this,object:GestureDetector.SimpleOnGestureListener(){
    override fun onDown(e:MotionEvent):Boolean {startVolume=audio.getStreamVolume(AudioManager.STREAM_MUSIC);startBrightness=window.attributes.screenBrightness.takeIf{it>=0}?:0.5f;vertical=false;return true}
    override fun onSingleTapConfirmed(e:MotionEvent):Boolean{if(scrubbing)return true;if(overlay.visibility==View.VISIBLE)overlay.visibility=View.GONE else showControls();return true}
-   override fun onDoubleTap(e:MotionEvent):Boolean{if(!burstTap)jump(e.x>root.width/2);return true}
+   override fun onDoubleTap(e:MotionEvent):Boolean{
+    if(e.x>=root.width/3f&&e.x<=root.width*2f/3f){
+     seekBurstAt=0
+     command("cycle","pause")
+     showControls()
+    }else if(!burstTap)jump(e.x>root.width/2)
+    return true
+   }
    override fun onScroll(first:MotionEvent?,e:MotionEvent,dx:Float,dy:Float):Boolean {
     if(first==null||scrubbing)return false
     val delta=first.y-e.y
@@ -366,7 +374,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   })
   detector.setIsLongpressEnabled(false)
   layer.setOnTouchListener{_,event->
-   if(event.actionMasked==MotionEvent.ACTION_DOWN){downX=event.x;downY=event.y;downTime=event.eventTime;startPosition=position;burstTap=event.eventTime-seekBurstAt in 0..700&&seekBurstAhead==(event.x>root.width/2)}
+   if(event.actionMasked==MotionEvent.ACTION_DOWN){downX=event.x;downY=event.y;downTime=event.eventTime;startPosition=position;burstTap=event.eventTime-seekBurstAt in 0..700&&(event.x<root.width/3f||event.x>root.width*2f/3f)&&seekBurstAhead==(event.x>root.width/2)}
    if(event.actionMasked==MotionEvent.ACTION_DOWN){
     stopHold()
     handler.postDelayed(holdSpeed,450)
@@ -558,9 +566,11 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   pause.symbol=if(paused)"play" else "pause"
   // mpv's disk cache is append-only. Stop disk writes with headroom for packets in flight.
   if(cacheActive&&(last.optLong("cacheBytes")>=cacheLimit*9/10||cacheDir.usableSpace<256_000_000L)){command("set","cache-on-disk","no");cacheActive=false}
-  if(loaded&&duration>0&&position!=lastSentPosition&&((!wasPaused&&last.optBoolean("paused"))||SystemClock.elapsedRealtime()>=nextProgress)){
+  val elapsed=SystemClock.elapsedRealtime()
+  if(loaded&&duration>0&&((position!=lastSentPosition&&((!wasPaused&&last.optBoolean("paused"))||elapsed>=nextProgress))||elapsed>=nextHeartbeat)){
    emit(false)
-   nextProgress=SystemClock.elapsedRealtime()+2000
+   nextProgress=elapsed+2000
+   nextHeartbeat=elapsed+10000
   }
  }catch(e:Exception){loadingLabel.text="Connexion au lecteur…"}}
  private fun format(seconds:Double):String {val n=seconds.toInt().coerceAtLeast(0);return if(n>=3600)String.format(Locale.ROOT,"%d:%02d:%02d",n/3600,n/60%60,n%60)else String.format(Locale.ROOT,"%02d:%02d",n/60,n%60)}

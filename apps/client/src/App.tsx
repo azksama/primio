@@ -74,6 +74,7 @@ import {
   lazy,
   Suspense,
   type ComponentType,
+  useCallback,
   useLayoutEffect,
   useEffect,
   useMemo,
@@ -150,9 +151,33 @@ import { UpdateChannel } from './update-panel'
 import { DetailStorage } from './detail-storage'
 import { sourcePreloader, shouldPrepare } from './source-prefetch'
 import { detailSlot } from './detail-cache'
-import { catalog, inspectAddon, cachedMetadata, clearMetadataCache, usableDetail, metadata, subtitles, playbackUrl, type StreamResults } from './addons'
+import { createDetailPreloader } from './detail-preload'
+import { DetailPreloadProvider, usePreloadTarget } from './detail-preload-context'
+import { currentDevicePlatform, useRemotePlayback, type RemotePlayback } from './handoff'
+import { catalog, inspectAddon, cachedMetadata, clearMetadataCache, metadataKey, usableDetail, metadata, subtitles, playbackUrl, type StreamResults } from './addons'
 import { api, openLink, readSecure, writeSecure, isAndroid, isDesktop, scrollToTop } from './platform'
 import type { Addon, Meta, Stream, UserState, Subtitle } from './types'
+
+function PosterTile({ meta, watched, onOpen }: { meta: Meta; watched: boolean; onOpen: (m: Meta) => void }) {
+  const preload = usePreloadTarget<HTMLButtonElement>(meta)
+  return (
+    <button
+      className="poster"
+      aria-label={meta.name}
+      onClick={() => onOpen(meta)}
+      {...preload}
+    >
+      <MediaImage src={meta.poster} poster />
+      {watched && (
+        <span className="watched-badge">
+          <Check size={14} /> {t('Vu')}
+        </span>
+      )}
+      <strong>{meta.name}</strong>
+      <small>{meta.releaseInfo ?? (meta.type === 'series' ? t('Série') : t('Film'))}</small>
+    </button>
+  )
+}
 
 // A slow panel must never hide the navigation, the active page or a playing video.
 function panel<P extends object>(load: () => Promise<ComponentType<P>>) {
@@ -304,7 +329,13 @@ export default function App() {
   const startingCircle = useRef(false)
   const sourceEpisode = sourceTarget?.meta.videos?.find(v => v.id === sourceTarget.id)
   const sourceProgress = sourceTarget && findProgress(state.progress, sourceTarget.meta.type, sourceTarget.id)
-  const resumeAt = sourceTarget?.party ? Math.floor(sourceTarget.party.position) : sourceProgress && !isWatched(sourceProgress) && state.settings.rememberPosition ? Math.floor(sourceProgress.position) : 0
+  const resumeAt = sourceTarget?.party
+    ? Math.floor(sourceTarget.party.position)
+    : sourceTarget && sourceResume.current?.videoId === sourceTarget.id
+      ? Math.floor(sourceResume.current.position)
+      : sourceProgress && !isWatched(sourceProgress) && state.settings.rememberPosition
+        ? Math.floor(sourceProgress.position)
+        : 0
   const [sourceList, setSourceList] = useState<Stream[]>([]),
     [sourceLoading, setSourceLoading] = useState(false),
     [sourceGroups, setSourceGroups] = useState<StreamResults['groups']>([]),
@@ -762,16 +793,89 @@ export default function App() {
       else navigate(navigationTabs[navigationTabs.indexOf(tab) + (direction === 'left' ? 1 : -1)])
     },
   )
+  const detailPreloader = useMemo(() => createDetailPreloader(), [])
+  const knownMetasRef = useRef<Meta[]>([])
+  knownMetasRef.current = [...catalogue, ...state.library]
+  const canPreloadDetails =
+    ready && !onboarding && !profileGate && !profileLocked && !playback && online && !addonsLoading && !selected
+  useEffect(() => {
+    detailPreloader.clear()
+  }, [detailPreloader, playbackScope, language, catalogAddons])
+  const preloadDetail = useCallback(
+    (meta: Meta) => {
+      if (!canPreloadDetails || !catalogAddons.length) return
+      const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+      if (connection?.saveData) return
+      const key = metadataKey(catalogAddons, meta)
+      const scope = JSON.stringify([playbackScope, language])
+      const account = token ? email : 'local'
+      detailPreloader.enqueue(key, async (alive) => {
+        const slot = await detailSlot(catalogAddons, meta, scope).catch(() => undefined)
+        if (!alive()) return undefined
+        const cached = await slot?.read().catch(() => undefined)
+        if (!alive()) return undefined
+        if (cached?.fresh && usableDetail(cached.detail)) return cached.detail
+        const detail = await metadata(catalogAddons, meta)
+        if (!alive()) return undefined
+        if (detail.metadataStatus === 'unavailable' || !usableDetail(detail)) return undefined
+        let result = detail
+        try {
+          const grouped = await expandSeasons(
+            catalogAddons,
+            meta,
+            detail,
+            knownMetasRef.current,
+            alive,
+          )
+          if (!alive()) return undefined
+          result = grouped ?? (await resolveNumbering(detail, account, alive))
+        } catch {
+          /* The ungrouped title is still usable. */
+        }
+        if (!alive()) return undefined
+        return result
+      })
+    },
+    [canPreloadDetails, catalogAddons, detailPreloader, email, language, playbackScope, token],
+  )
+  const unqueueDetail = useCallback(
+    (meta: Meta) => {
+      if (!catalogAddons.length) return
+      detailPreloader.unqueue(metadataKey(catalogAddons, meta))
+    },
+    [catalogAddons, detailPreloader],
+  )
   async function details(meta: Meta, refresh = false) {
     setRefreshingDetail(refresh)
     if (!refresh) setDetailSection('main')
     savePageScroll()
     const seq = ++detailSequence.current
     const active = () => seq === detailSequence.current
-    const preview = !refresh && cachedMetadata(catalogAddons, meta)
+    const preloaded = !refresh ? detailPreloader.consume(metadataKey(catalogAddons, meta)) : {}
+    // Clear preloaded detail cache immediately upon entering any content.
+    detailPreloader.clear()
+    const preview = !refresh && (preloaded.ready ?? cachedMetadata(catalogAddons, meta))
     setSelected(preview || meta)
     setDetailLoading(!preview)
     const scope = JSON.stringify([playbackScope, language])
+    if (!refresh && preloaded.ready && usableDetail(preloaded.ready)) {
+      void detailSlot(catalogAddons, meta, scope)
+        .then((s) => s.save(preloaded.ready!))
+        .catch(() => {})
+      return
+    }
+    if (!refresh && preloaded.pending) {
+      const awaited = await preloaded.pending.catch(() => undefined)
+      if (!active()) return
+      if (awaited && usableDetail(awaited)) {
+        setSelected(awaited)
+        setDetailLoading(false)
+        void detailSlot(catalogAddons, meta, scope)
+          .then((s) => s.save(awaited))
+          .catch(() => {})
+        return
+      }
+    }
     const slot = await detailSlot(catalogAddons, meta, scope).catch(() => undefined)
     const cached = await slot?.read().catch(() => undefined)
     if (!active()) return
@@ -815,6 +919,23 @@ export default function App() {
 
   const discord = useDiscord(playbackScope, token, ready && !onboarding && !profileGate && !profileLocked && !loggingOut && !expired, playback)
   const unlocked = ready && !onboarding && !profileGate && !profileLocked && !playback
+  const handoff = useRemotePlayback(playbackScope, token, unlocked && !!token && online && !loggingOut && !expired)
+  function resumeRemotePlayback(remote: RemotePlayback) {
+    const known = [...state.library, ...catalogue].find(
+      (item) => item.id === remote.id && item.type === remote.type,
+    )
+    const meta: Meta = known ?? {
+      id: remote.id,
+      type: remote.type,
+      name: remote.name,
+      poster: remote.poster,
+      category: remote.category,
+      seasonCount: remote.seasonCount,
+    }
+    sourceResume.current = { videoId: remote.videoId, position: remote.position }
+    handoff.clear()
+    void chooseSources(meta, remote.videoId)
+  }
   useEffect(() => {
     if (ready && !onboarding && !profileGate && !profileLocked)
       void import('./collections').catch(() => {})
@@ -1227,6 +1348,8 @@ export default function App() {
           }),
           progressContext: JSON.stringify({
             sessionId: p.sessionId,
+            playbackSession: mediaSession,
+            platform: currentDevicePlatform(),
             discordRelay: discord.relay,
             profileId: state.activeProfileId,
             accountId: token ? email : 'local',
@@ -1668,21 +1791,12 @@ export default function App() {
     return () => { clearTimeout(timer); preloader.clear() }
   }, [preload, detailsId, preloader])
   const poster = (m: Meta) => (
-    <button
+    <PosterTile
       key={m.type + ':' + m.id}
-      className="poster"
-      aria-label={m.name}
-      onClick={() => details(m)}
-    >
-      <MediaImage src={m.poster} poster />
-      {isWatched(findProgress(state.progress, m.type, m.id)) && (
-        <span className="watched-badge">
-          <Check size={14} /> {t('Vu')}
-        </span>
-      )}
-      <strong>{m.name}</strong>
-      <small>{m.releaseInfo ?? (m.type === 'series' ? t('Série') : t('Film'))}</small>
-    </button>
+      meta={m}
+      watched={isWatched(findProgress(state.progress, m.type, m.id))}
+      onOpen={details}
+    />
   )
   const activeCollection = state.collections?.find(c => c.id === collectionId)
   const preloadCollections = ready && online && !addonsLoading && !onboarding && !profileGate && !profileLocked &&
@@ -1881,6 +1995,9 @@ export default function App() {
     return ()=>{move.cancel();fade?.cancel()}
   }, [screenKey])
   const featuredSwipe = useFeaturedSwipe(featured.index, featured.items.length, featured.setIndex)
+  useEffect(() => {
+    if (canPreloadDetails && tab === 'home' && hero) preloadDetail(hero)
+  }, [canPreloadDetails, tab, hero, preloadDetail])
   const homePage = (
     <main
       key={state.activeProfileId + ':home'}
@@ -2283,6 +2400,7 @@ export default function App() {
     </main>
   )
   return (
+    <DetailPreloadProvider enabled={canPreloadDetails} preload={preloadDetail} unqueue={unqueueDetail}>
     <div
       className={
         'app cinema posters-' +
@@ -2809,6 +2927,7 @@ export default function App() {
                     <SelectablePoster
                       key={collectionKey(m)}
                       label={m.name}
+                      meta={m}
                       selected={selectedLibrary.includes(collectionKey(m))}
                       selecting={selectingLibrary}
                       onSelect={() => selectLibraryItem(m)}
@@ -3770,6 +3889,18 @@ export default function App() {
             </span>
             <button className="icon" aria-label={t('Fermer')} onClick={() => setQuickAdd(undefined)}><X /></button>
           </div>)}
+      {unlocked && handoff.remote && (
+        <button
+          type="button"
+          className={'resume-here' + (!isSubpage ? ' above-menu' : '')}
+          aria-label={`${t('Reprendre ici')} · ${handoff.remote.name}`}
+          title={handoff.remote.name}
+          onClick={() => resumeRemotePlayback(handoff.remote!)}
+        >
+          <Play size={16} aria-hidden="true" />
+          <span>{t('Reprendre ici')}</span>
+        </button>
+      )}
       {toast && (
         <div className="toast glass" role="status">
           <Check size={18} />
@@ -3777,5 +3908,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </DetailPreloadProvider>
   )
 }

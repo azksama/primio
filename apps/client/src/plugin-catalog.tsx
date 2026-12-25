@@ -1,9 +1,20 @@
 import { useEffect, useState } from 'react'
 import { catalog, inspectAddon } from './addons'
+import { usePreloadTarget } from './detail-preload-context'
 import { t } from './i18n'
 import { MediaImage } from './media-image'
 import { Deferred, ProgressiveList } from './progressive'
 import type { Meta } from './types'
+
+function PluginPoster({ meta, onSelect }: { meta: Meta; onSelect: (meta: Meta) => void }) {
+  const preload = usePreloadTarget<HTMLButtonElement>(meta)
+  return (
+    <button className="poster" aria-label={meta.name} onClick={() => onSelect(meta)} {...preload}>
+      <MediaImage src={meta.poster} />
+      <strong>{meta.name}</strong>
+    </button>
+  )
+}
 
 interface PluginCatalogProps {
   block: { manifest: string; type: string; catalogId: string; title: string }
@@ -44,12 +55,7 @@ function PluginCatalogContent({ block, onSelect }: PluginCatalogProps) {
         <ProgressiveList
           items={items}
           className="poster-grid"
-          renderItem={(meta) => (
-            <button className="poster" key={meta.id} aria-label={meta.name} onClick={() => onSelect(meta)}>
-              <MediaImage src={meta.poster} />
-              <strong>{meta.name}</strong>
-            </button>
-          )}
+          renderItem={(meta) => <PluginPoster key={meta.id} meta={meta} onSelect={onSelect} />}
         />
       )}
     </section>

@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Bell, RefreshCw } from './icons'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { version } from '../package.json'
 import { metadata } from './addons'
+import { usePreloadTarget } from './detail-preload-context'
 import { readSecure, writeSecure, api, openLink } from './platform'
 import { isWatched, findProgress } from './progress'
 import { Toggle } from './components'
@@ -256,8 +257,9 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
 }
 type Releases = ReturnType<typeof useReleases>
 function Entry({ entry, onSelect }: { entry: ReleaseEntry; onSelect: (meta: Meta) => void }) {
+  const preload = usePreloadTarget<HTMLButtonElement>(entry.meta)
   return (
-    <button className="release-item glass" onClick={() => onSelect(entry.meta)}>
+    <button className="release-item glass" onClick={() => onSelect(entry.meta)} {...preload}>
       {(entry.meta.background || entry.meta.poster) && <img referrerPolicy="no-referrer" src={entry.meta.background || entry.meta.poster} alt="" loading="lazy" />}
       <span>
         <strong>{entry.meta.name}</strong>

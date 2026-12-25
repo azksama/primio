@@ -1,6 +1,7 @@
 import { Ellipsis, Play } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { episodeCode } from './cinema'
+import { usePreloadTarget } from './detail-preload-context'
 import { MediaImage } from './media-image'
 import { t } from './i18n'
 import type { ContinueItem } from './continue-watching'
@@ -13,6 +14,7 @@ export function ContinueCard({
   onPlay: () => void
   onDetails: () => void
 }) {
+  const preload = usePreloadTarget<HTMLButtonElement>(item.meta ?? item)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const origin = useRef({ x: 0, y: 0 }),
     heldAt = useRef(0)
@@ -25,6 +27,7 @@ export function ContinueCard({
     <article className="continue-entry">
       <button
         className="continue-card"
+        {...preload}
         onPointerDown={(e) => {
           if (e.button !== 0) return
           cancel()

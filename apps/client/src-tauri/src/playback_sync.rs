@@ -101,6 +101,18 @@ async fn upload(app: tauri::AppHandle, event: Value) -> Result<(), String> {
     ) {
         body["presence"] = json!({"mode":mode,"session":session,"closed":event["closed"]==true});
     }
+    if let (Some(session), Some(platform @ ("windows" | "android"))) = (
+        context["playbackSession"]
+            .as_str()
+            .filter(|v| !v.is_empty()),
+        context["platform"].as_str(),
+    ) {
+        body["playback"] = json!({
+            "session": session,
+            "platform": platform,
+            "closed": event["closed"] == true,
+        });
+    }
     crate::network::api_request("/account/progress", "POST", body, Some(token.into()))
         .await
         .map_err(|e| e.message)?;

@@ -654,7 +654,17 @@ mp.add_forced_key_binding('MBTN_LEFT_DBL','primio-double',function()
     stop_hold()
     if pip then restore_player();return end
     if panel or not loaded or scrub then return end
-    local mx=mp.get_mouse_pos();double_up=true;jump(mx/scale>width/2)
+    if press and press.hit then return end
+    local mx=mp.get_mouse_pos()
+    local x=mx/scale
+    double_up=true
+    if x>=width/3 and x<=width*2/3 then
+        mp.commandv('cycle','pause')
+        last_move=mp.get_time()
+        render()
+    else
+        jump(x>width/2)
+    end
 end)
 local party=config.party and dofile(mp.find_config_file('primio-party.lua'))({
     hover=hover,tr=tr,rect=rect,label=label,button=button,icon=icon_button,wrap=wrap,shorten=shorten,glyph=icon,
@@ -906,13 +916,13 @@ mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
             local hit=hit_at()
             if math.abs(mx-press.x)<12 and math.abs(my-press.y)<12 then
                 if hit and press.hit then hit.action(mx,my)
-                elseif not panel and not pip and mp.get_time()-seek_feedback_at<.7 and (seek_feedback>0)==(mx>width/2) then jump(mx>width/2)end
+                elseif not panel and not pip and mp.get_time()-seek_feedback_at<.7 and (mx<width/3 or mx>width*2/3) and (seek_feedback>0)==(mx>width/2) then jump(mx>width/2)end
             end
             press=nil
         end
         last_move=mp.get_time();render()
     elseif event.event=='press' then
-        local hit=hit_at();if hit then hit.action(mx,my)elseif not panel and not pip and mp.get_time()-seek_feedback_at<.7 and (seek_feedback>0)==(mx>width/2)then jump(mx>width/2)end;last_move=mp.get_time();render()
+        local hit=hit_at();if hit then hit.action(mx,my)elseif not panel and not pip and mp.get_time()-seek_feedback_at<.7 and (mx<width/3 or mx>width*2/3) and (seek_feedback>0)==(mx>width/2)then jump(mx>width/2)end;last_move=mp.get_time();render()
     end
 end,{complex=true})
 mp.add_forced_key_binding('ESC','primio-close',function()if panel=='party' then party.escape() elseif scrub then end_scrub(false)elseif panel then panel=nil else leave_player()end end)

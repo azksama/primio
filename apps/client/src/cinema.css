@@ -309,6 +309,18 @@ dialog.detail-options .watched-toggle {margin:16px auto 0;width:100%}
 .quick-add span {min-width:0;flex:1}
 .quick-add strong, .quick-search strong {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .quick-add span button {display:flex;align-items:center;gap:7px;color:var(--accent);padding:7px 0 2px;text-align:left;background:none}
+.resume-here {
+  position:fixed;inset:auto var(--gutter) calc(24px + var(--bottom)) auto;z-index:74;
+  display:inline-flex;align-items:center;gap:9px;min-height:46px;padding:0 20px;
+  border:0;border-radius:999px;background:#ffffff;color:#0b0e12;
+  font-size:.96rem;font-weight:700;letter-spacing:-.01em;
+  box-shadow:0 12px 32px #00000080,0 2px 8px #00000040;
+  transition:transform .16s ease,background-color .16s ease,box-shadow .16s ease;
+}
+.resume-here svg {flex:none;fill:currentColor;stroke:none}
+.resume-here:hover {background:#f2f4f7;transform:translateY(-1px)}
+.resume-here:active {transform:scale(.97)}
+.resume-here:focus-visible {outline:2px solid var(--accent-ui);outline-offset:3px}
 dialog.quick-search {width:min(calc(100vw - 32px),590px);padding:12px;max-height:80dvh;overflow:hidden}
 .quick-input {display:flex;align-items:center;gap:12px;color:var(--accent);padding:0 0 6px 12px;border-bottom:1px solid var(--line)}
 .quick-input input {flex:1;min-width:0;padding:12px 0;font-size:1.1rem;background:none;color:var(--text);border:none;outline:none}
@@ -325,6 +337,8 @@ dialog.quick-search {width:min(calc(100vw - 32px),590px);padding:12px;max-height
   .detail-copy .status-choice {gap:8px;justify-content:space-between}
   .detail-copy .status-choice select {min-height:44px}
   .quick-add {bottom:calc(88px + var(--bottom));right:16px}
+  .resume-here {right:16px;bottom:calc(24px + var(--bottom))}
+  .resume-here.above-menu {bottom:calc(84px + var(--bottom))}
 }
 .episode-copy strong {width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .episode-entry .episode-card {min-width:0;grid-template-columns:clamp(136px,14.2vw,244px) minmax(0,1fr)}

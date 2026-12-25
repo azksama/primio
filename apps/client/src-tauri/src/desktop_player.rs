@@ -492,6 +492,7 @@ async fn run(
     let mut lines = BufReader::new(read).lines();
     let mut timer = tokio::time::interval(Duration::from_secs(2));
     let mut last_sent = None;
+    let mut last_heartbeat = std::time::Instant::now();
     let mut loaded = false;
     let opened_at = std::time::Instant::now();
     let mut last_advance = opened_at;
@@ -654,9 +655,10 @@ async fn run(
                 if (context["playbackReady"] != true && opened_at.elapsed()>Duration::from_secs(45)) || (buffering && last_advance.elapsed()>Duration::from_secs(60)) {
                     return Err("This source is not responding. Please choose another source.".into());
                 }
-                if *duration>0.0 && context["playbackReady"] == true && last_sent != Some(*position) {
+                if *duration>0.0 && context["playbackReady"] == true && (last_sent != Some(*position) || last_heartbeat.elapsed() >= Duration::from_secs(10)) {
                     publish(app,context,*position,*duration,false,None);
                     last_sent = Some(*position);
+                    last_heartbeat = std::time::Instant::now();
                 }
             }
         }

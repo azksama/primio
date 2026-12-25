@@ -3,6 +3,8 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { Share2 } from 'lucide-react'
 import {
   FolderPlus,
   Pencil,
@@ -19,6 +21,7 @@ import { DialogShell } from './dialog-shell'
 import { Choice } from './components'
 import { CollectionRulesEditor, CollectionSorting, newRules } from './collection-rule-editor'
 import { collectionMembers, needsCollectionMetadata, validRules } from './collection-rules'
+import { collectionShareUrl, type SharedCollection } from './collection-share'
 import { useCollectionMetadata } from './collection-metadata'
 import { collectionKey } from './library-key'
 import { t } from './i18n'
@@ -94,6 +97,62 @@ export function AddToCollection({
     </DialogShell>
   )
 }
+export function ImportCollectionDialog({
+  collection,
+  onImport,
+  onClose,
+}: {
+  collection: SharedCollection
+  onImport: (collection: SharedCollection) => void
+  onClose: () => void
+}) {
+  const items = collection.items ?? []
+  const preview = items.slice(0, 6)
+  return (
+    <DialogShell
+      title={t('Importer la collection')}
+      className="collection-dialog"
+      onClose={onClose}
+    >
+      <div className="dialog-head">
+        <h2>
+          <CollectionIcon name={collection.icon} />
+          {collection.name}
+        </h2>
+        <button
+          type="button"
+          className="icon glass"
+          aria-label={t('Fermer')}
+          onClick={onClose}
+        >
+          <X size={20} />
+        </button>
+      </div>
+      <p className="muted">
+        {collection.rules
+          ? t('Collection automatique')
+          : t(items.length === 1 ? '{n} titre' : '{n} titres', { n: items.length })}
+      </p>
+      {!collection.rules && preview.length > 0 && (
+        <div className="collection-preview">
+          <ul>
+            {preview.map((item, index) => (
+              <li key={item.type + ':' + item.id + ':' + index}>{item.name || item.id}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="collection-actions">
+        <button type="button" className="primary" onClick={() => onImport(collection)}>
+          {t('Importer la collection')}
+        </button>
+        <button type="button" className="secondary" onClick={onClose}>
+          {t('Annuler')}
+        </button>
+      </div>
+    </DialogShell>
+  )
+}
 export function Collections({
   state,
   setState,
@@ -101,6 +160,8 @@ export function Collections({
   onSelect,
   metas,
   addons,
+  onShare,
+  onNotify,
 }: {
   state: UserState
   setState: Dispatch<SetStateAction<UserState>>
@@ -108,6 +169,8 @@ export function Collections({
   onSelect: (id: string) => void
   metas: import('./types').Meta[]
   addons: Addon[]
+  onShare?: (collection: Collection) => void
+  onNotify?: (message: string) => void
 }) {
   const [editing, setEditing] = useState<string | null>(null),
     [name, setName] = useState(''),
@@ -117,6 +180,21 @@ export function Collections({
   const [rules, setRules] = useState<CollectionRules>(newRules)
   const [sorts, setSorts] = useState<CollectionSort[]>([{ key: 'manual', direction: 'asc' }])
   const collections = state.collections ?? []
+  const active = collections.find((c) => c.id === selected)
+  const share = async (collection: Collection) => {
+    if (onShare) {
+      onShare(collection)
+      return
+    }
+    try {
+      const url = collectionShareUrl(collection, state.library)
+      if (isTauri()) await invoke('copy_text', { text: url })
+      else await navigator.clipboard.writeText(url)
+      onNotify?.(t('Lien de la collection copié'))
+    } catch (e) {
+      onNotify?.(e instanceof Error ? e.message : t('Impossible de partager la collection.'))
+    }
+  }
   const enrichment = useCollectionMetadata(
     state.library,
     addons,
@@ -183,14 +261,24 @@ export function Collections({
         >
           <FolderPlus size={20} />
         </button>
-        {selected && collections.some((c) => c.id === selected) && (
+        {active && (
           <button
             className="icon glass"
             aria-label={t('Modifier la collection')}
             title={t('Modifier la collection')}
-            onClick={() => edit(selected)}
+            onClick={() => edit(active.id)}
           >
             <Pencil size={18} />
+          </button>
+        )}
+        {active && (
+          <button
+            className="icon glass"
+            aria-label={t('Partager la collection')}
+            title={t('Partager la collection')}
+            onClick={() => void share(active)}
+          >
+            <Share2 size={18} aria-hidden="true" />
           </button>
         )}
       </div>

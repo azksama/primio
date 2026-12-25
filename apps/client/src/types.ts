@@ -223,5 +223,5 @@ export interface CollectionRules {
   match: 'all' | 'any'
   groups: CollectionGroup[]
 }
-export type CollectionSortKey = 'manual' | 'name' | 'status' | 'rating' | 'year' | 'runtime'
+export type CollectionSortKey = 'manual' | 'name' | 'status' | 'rating' | 'year' | 'runtime' | 'recent'
 export interface CollectionSort { key: CollectionSortKey; direction: 'asc' | 'desc' }

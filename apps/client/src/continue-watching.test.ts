@@ -54,4 +54,34 @@ describe('Continue Watching episode handoff', () => {
     const progress = recordProgress([], series, 'e3', 100, 100, 1)
     expect(continueWatching(progress, [series], Date.parse('2030-01-01'))).toEqual([])
   })
+  it('proposes the next episode after an episode manually marked watched at zero', () => {
+    const progress = recordProgress([], series, 'e1', 0, 100, 1, true)
+    expect(progress[0]).toMatchObject({ position: 0, watched: true })
+    expect(continueWatching(progress, [series])[0]).toMatchObject({
+      videoId: 'e2', position: 0, watched: false, nextEpisode: true,
+    })
+  })
+  it('parses season and episode from the video id when metadata is missing', () => {
+    const progress = recordProgress(
+      [], { id: 'show', type: 'series', name: 'Show' }, 'show:1:1', 100, 100, 1,
+    )
+    expect(progress[0].episode).toBeUndefined()
+    expect(continueWatching(progress, [series])[0]).toMatchObject({
+      videoId: 'e2', season: 1, episode: 2, nextEpisode: true,
+    })
+  })
+  it('advances past the highest watched episode when an earlier episode is re-watched', () => {
+    const aired = {
+      ...series,
+      videos: series.videos!.map(v => v.id === 'e4'
+        ? { ...v, releaseUnconfirmed: false, released: '2026-10-02T00:00:00Z' }
+        : v),
+    }
+    let progress = recordProgress([], series, 'e1', 100, 100, 1, true)
+    progress = recordProgress(progress, series, 'e3', 100, 100, 2, true)
+    progress = recordProgress(progress, series, 'e1', 100, 100, 3, true)
+    expect(continueWatching(progress, [aired], Date.parse('2026-10-03'))[0]).toMatchObject({
+      videoId: 'e4', nextEpisode: true,
+    })
+  })
 })

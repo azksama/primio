@@ -107,16 +107,58 @@ async fn upload(app: tauri::AppHandle, event: Value) -> Result<(), String> {
             .filter(|v| !v.is_empty()),
         context["platform"].as_str(),
     ) {
-        body["playback"] = json!({
+        let mut playback = json!({
             "session": session,
             "platform": platform,
             "closed": event["closed"] == true,
         });
+        if event["paused"].is_boolean() {
+            playback["paused"] = event["paused"].clone();
+        }
+        body["playback"] = playback;
     }
     crate::network::api_request("/account/progress", "POST", body, Some(token.into()))
         .await
         .map_err(|e| e.message)?;
     Ok(())
+}
+
+// Ephemeral commands sent by another device for the currently active native player.
+pub async fn poll_remote_commands(app: &tauri::AppHandle, context: &Value) -> Vec<Value> {
+    let Ok(Some(raw)) = crate::secure_read(app.clone(), "session".into()).await else {
+        return Vec::new();
+    };
+    let Ok(session) = serde_json::from_str::<Value>(&raw) else {
+        return Vec::new();
+    };
+    let Some(token) = session["token"].as_str().filter(|value| !value.is_empty()) else {
+        return Vec::new();
+    };
+    if context["accountId"] != session["email"] {
+        return Vec::new();
+    }
+    let Some(profile_id) = context["profileId"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+    else {
+        return Vec::new();
+    };
+    let Some(playback_session) = context["playbackSession"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+    else {
+        return Vec::new();
+    };
+    let body = json!({
+        "profileId": profile_id,
+        "session": playback_session,
+        "pollCommands": true,
+    });
+    crate::network::api_request("/account/presence", "POST", body, Some(token.into()))
+        .await
+        .ok()
+        .and_then(|response| response["commands"].as_array().cloned())
+        .unwrap_or_default()
 }
 
 // A broken connection can appear as EOF. Allow for imprecise durations and short clips.

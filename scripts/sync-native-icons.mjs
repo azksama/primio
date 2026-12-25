@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
 const require=createRequire(new URL('../apps/client/package.json',import.meta.url))
-const names={skip:'NextIcon',clock:'Clock01Icon',send:'ArrowUp02Icon',right:'ArrowRight02Icon',episodes:'PlayListIcon',chat:'BubbleChatIcon',react:'SmilePlusIcon',info:'InformationCircleIcon',rewind10:'GoBackward10SecIcon',forward10:'GoForward10SecIcon',back:'ArrowLeft02Icon',play:'PlayIcon',pause:'PauseIcon',eye:'ViewIcon','eye-off':'ViewOffSlashIcon',close:'Cancel01Icon',source:'Exchange01Icon',speed:'DashboardSpeed01Icon',subtitles:'SubtitleIcon',forward:'Forward02Icon',rewind:'Backward02Icon',chevron:'ArrowDown01Icon',brightness:'Sun03Icon',volume:'VolumeHighIcon',mute:'VolumeOffIcon'}
+const names={skip:'NextIcon',clock:'Clock01Icon',send:'ArrowUp02Icon',right:'ArrowRight02Icon',episodes:'PlayListIcon',chat:'BubbleChatIcon',react:'SmilePlusIcon',info:'InformationCircleIcon',rewind10:'GoBackward10SecIcon',forward10:'GoForward10SecIcon',back:'ArrowLeft02Icon',play:'PlayIcon',pause:'PauseIcon',eye:'ViewIcon','eye-off':'ViewOffSlashIcon',close:'Cancel01Icon',lock:'SquareLock02Icon',unlock:'SquareUnlock02Icon',source:'Exchange01Icon',speed:'DashboardSpeed01Icon',subtitles:'SubtitleIcon',forward:'Forward02Icon',rewind:'Backward02Icon',chevron:'ArrowDown01Icon',brightness:'Sun03Icon',volume:'VolumeHighIcon',mute:'VolumeOffIcon'}
 const paths={}
 const windows={screen:'ComputerIcon',expand:'FullScreenIcon',tick:'Tick02Icon'}
 for(const [key,name] of Object.entries({...names,...windows})){

@@ -1,4 +1,5 @@
 import { allowMotion, motionOut } from './motion'
+import { hapticLight } from './haptics'
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { isDesktop } from './platform'
@@ -22,7 +23,13 @@ export function DialogShell({
   const dismiss = () => {
     const node = ref.current
     if (closing.current) return
-    if (!node || !allowMotion() || !node.matches('.source-dialog,.profile-menu,.choice-sheet')) {
+    if (
+      !node ||
+      !allowMotion() ||
+      !node.matches(
+        '.source-dialog,.profile-menu,.choice-sheet,.episode-detail-dialog,.remote-sheet',
+      )
+    ) {
       close.current()
       return
     }
@@ -43,6 +50,147 @@ export function DialogShell({
     }
   }
   close.current = onClose
+  useEffect(() => {
+    const dialog = ref.current
+    if (!dialog || isDesktop()) return
+    let active = false
+    let dragging = false
+    let startX = 0
+    let startY = 0
+    let startedAt = 0
+    let offset = 0
+    let scroller: HTMLElement | null = null
+    let resetTimer: ReturnType<typeof setTimeout> | undefined
+    let resetEnd: ((event: TransitionEvent) => void) | undefined
+
+    const clearReset = () => {
+      if (resetTimer !== undefined) {
+        clearTimeout(resetTimer)
+        resetTimer = undefined
+      }
+      if (resetEnd) {
+        dialog.removeEventListener('transitionend', resetEnd)
+        resetEnd = undefined
+      }
+    }
+    const scrollable = (target: EventTarget | null) => {
+      let node = target instanceof Element ? target : null
+      while (node && node !== dialog) {
+        if (node instanceof HTMLElement && node.scrollHeight > node.clientHeight + 1) return node
+        node = node.parentElement
+      }
+      return null
+    }
+    const springBack = () => {
+      clearReset()
+      dialog.style.transition = 'transform 180ms cubic-bezier(.23,1,.32,1)'
+      dialog.style.transform = ''
+      const clear = () => {
+        clearReset()
+        dialog.style.transition = ''
+        dialog.style.transform = ''
+      }
+      resetEnd = (event) => {
+        if (event.target === dialog && event.propertyName === 'transform') clear()
+      }
+      dialog.addEventListener('transitionend', resetEnd)
+      resetTimer = setTimeout(clear, 220)
+    }
+    const touchStart = (event: TouchEvent) => {
+      if (innerWidth >= 800 || closing.current) return
+      if (
+        !dialog.matches(
+          '.episode-detail-dialog,.source-dialog,.choice-sheet,.remote-sheet',
+        )
+      )
+        return
+      if (event.touches.length !== 1) return
+      const touch = event.touches[0]
+      active = true
+      dragging = false
+      offset = 0
+      startX = touch.clientX
+      startY = touch.clientY
+      startedAt = Date.now()
+      scroller = scrollable(event.target)
+    }
+    const touchMove = (event: TouchEvent) => {
+      if (!active) return
+      const touch = event.touches[0]
+      if (!touch) return
+      const dx = touch.clientX - startX
+      const dy = touch.clientY - startY
+      if (!dragging) {
+        if (dy < -8 || (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy))) {
+          active = false
+          return
+        }
+        if (dy <= 8 || dy <= Math.abs(dx) * 1.2) return
+        if (scroller && scroller.scrollTop > 0) return
+        dragging = true
+        clearReset()
+        dialog.style.transition = 'none'
+        dialog.style.transform = 'translateY(0px)'
+      }
+      if (dy <= 0) {
+        offset = 0
+        dialog.style.transform = 'translateY(0px)'
+        return
+      }
+      offset = dy
+      if (event.cancelable) event.preventDefault()
+      dialog.style.transition = 'none'
+      dialog.style.transform = `translateY(${offset}px)`
+    }
+    const release = (cancelled: boolean) => {
+      if (!active) return
+      active = false
+      if (!dragging) return
+      dragging = false
+      const elapsed = Math.max(1, Date.now() - startedAt)
+      const velocity = offset / elapsed
+      if (cancelled || !(offset > 90 || velocity > 0.55)) {
+        springBack()
+        return
+      }
+      hapticLight()
+      if (closing.current) return
+      closing.current = true
+      const node = dialog
+      const finish = () => {
+        if (ref.current !== node) return
+        node.style.transition = ''
+        node.style.transform = ''
+        close.current()
+      }
+      if (!allowMotion() || typeof node.animate !== 'function') {
+        finish()
+        return
+      }
+      try {
+        const exit = node.animate(
+          [{ transform: `translateY(${offset}px)` }, { transform: 'translateY(100%)' }],
+          { duration: 160, easing: motionOut, fill: 'forwards' },
+        )
+        exit.onfinish = finish
+      } catch {
+        finish()
+      }
+    }
+    const touchEnd = () => release(false)
+    const touchCancel = () => release(true)
+    dialog.addEventListener('touchstart', touchStart, { passive: true })
+    dialog.addEventListener('touchmove', touchMove, { passive: false })
+    dialog.addEventListener('touchend', touchEnd)
+    dialog.addEventListener('touchcancel', touchCancel)
+    return () => {
+      clearReset()
+      dialog.removeEventListener('touchstart', touchStart)
+      dialog.removeEventListener('touchmove', touchMove)
+      dialog.removeEventListener('touchend', touchEnd)
+      dialog.removeEventListener('touchcancel', touchCancel)
+    }
+  }, [])
   useLayoutEffect(() => {
     const dialog = ref.current
     if (!dialog) return

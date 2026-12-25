@@ -309,18 +309,6 @@ dialog.detail-options .watched-toggle {margin:16px auto 0;width:100%}
 .quick-add span {min-width:0;flex:1}
 .quick-add strong, .quick-search strong {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .quick-add span button {display:flex;align-items:center;gap:7px;color:var(--accent);padding:7px 0 2px;text-align:left;background:none}
-.resume-here {
-  position:fixed;inset:auto var(--gutter) calc(24px + var(--bottom)) auto;z-index:74;
-  display:inline-flex;align-items:center;gap:9px;min-height:46px;padding:0 20px;
-  border:0;border-radius:999px;background:#ffffff;color:#0b0e12;
-  font-size:.96rem;font-weight:700;letter-spacing:-.01em;
-  box-shadow:0 12px 32px #00000080,0 2px 8px #00000040;
-  transition:transform .16s ease,background-color .16s ease,box-shadow .16s ease;
-}
-.resume-here svg {flex:none;fill:currentColor;stroke:none}
-.resume-here:hover {background:#f2f4f7;transform:translateY(-1px)}
-.resume-here:active {transform:scale(.97)}
-.resume-here:focus-visible {outline:2px solid var(--accent-ui);outline-offset:3px}
 dialog.quick-search {width:min(calc(100vw - 32px),590px);padding:12px;max-height:80dvh;overflow:hidden}
 .quick-input {display:flex;align-items:center;gap:12px;color:var(--accent);padding:0 0 6px 12px;border-bottom:1px solid var(--line)}
 .quick-input input {flex:1;min-width:0;padding:12px 0;font-size:1.1rem;background:none;color:var(--text);border:none;outline:none}
@@ -337,8 +325,6 @@ dialog.quick-search {width:min(calc(100vw - 32px),590px);padding:12px;max-height
   .detail-copy .status-choice {gap:8px;justify-content:space-between}
   .detail-copy .status-choice select {min-height:44px}
   .quick-add {bottom:calc(88px + var(--bottom));right:16px}
-  .resume-here {right:16px;bottom:calc(24px + var(--bottom))}
-  .resume-here.above-menu {bottom:calc(84px + var(--bottom))}
 }
 .episode-copy strong {width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .episode-entry .episode-card {min-width:0;grid-template-columns:clamp(136px,14.2vw,244px) minmax(0,1fr)}
@@ -607,3 +593,503 @@ dialog.reviews-dialog {width:min(560px,94vw);text-align:left}
 .party-lobby .party-log p {margin:8px 0;overflow-wrap:anywhere;font-size:.9rem;line-height:1.45}
 .party-lobby .party-compose input {min-width:0;flex:1;margin:0;padding:12px;border-radius:12px;background:#ffffff08;border:1px solid var(--line);color:inherit}
 @media(max-width:390px){.party-lobby .party-toggle {font-size:.77rem}.party-toggle svg:first-child {display:none}}
+
+/* Multi-device handoff dock, remote and dialogs. */
+.handoff-dock {
+  position: fixed;
+  inset: auto var(--gutter) calc(24px + var(--bottom)) auto;
+  z-index: 74;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  font-family: inherit;
+}
+.handoff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100vw - 32px);
+  padding: 4px;
+  border: 1px solid #ffffffcc;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0b0e12;
+  box-shadow: 0 14px 36px #0000008c, 0 2px 10px #0000004d;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.handoff-pill .resume-here {
+  position: static;
+  inset: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 14px 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #0b0e12;
+  font-size: .94rem;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+  box-shadow: none;
+  transition: background-color .16s ease, transform .16s ease;
+}
+.handoff-pill .resume-here:hover { background: #0000000e; transform: none; }
+.handoff-pill .resume-here:active { transform: scale(.97); }
+.handoff-pill .resume-here:focus-visible,
+.handoff-pill .handoff-icon:focus-visible { outline: 2px solid var(--accent-ui); outline-offset: 2px; }
+.handoff-pill .resume-here svg { flex: none; width: 16px; height: 16px; fill: currentColor; stroke: none; }
+.handoff-pill .handoff-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #0b0e12b8;
+  transition: background-color .16s ease, color .16s ease, transform .12s ease;
+}
+.handoff-pill .handoff-icon::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 10px;
+  bottom: 10px;
+  width: 1px;
+  background: #0b0e1214;
+  pointer-events: none;
+}
+.handoff-pill .handoff-icon:hover { background: #00000012; color: #0b0e12; }
+.handoff-pill .handoff-icon:active { background: #0000001c; transform: scale(.94); }
+.handoff-pill .handoff-icon:last-child { border-radius: 50%; }
+.handoff-pill .handoff-icon.handoff-dismiss { width: 36px; min-width: 36px; color: #0b0e1280; }
+.handoff-pill .handoff-icon.handoff-dismiss:hover { color: #0b0e12; }
+.handoff-preview {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  width: min(312px, calc(100vw - 32px));
+  padding: 11px 13px;
+  border: 1px solid #ffffff1c;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 92%, #000 8%);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 18px 42px #00000099;
+  color: var(--text);
+  pointer-events: none;
+  animation: handoff-preview-in .16s ease;
+}
+.handoff-thumb {
+  display: block;
+  flex: none;
+  width: 46px;
+  aspect-ratio: 2/3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--control);
+}
+.handoff-dialog-head .handoff-thumb { box-shadow: 0 4px 12px #00000059; }
+.handoff-preview-copy { min-width: 0; display: grid; gap: 4px; }
+.handoff-preview-copy strong {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  font-size: .92rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.handoff-preview-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--muted);
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+}
+.handoff-time { color: var(--text); opacity: .88; font-weight: 600; }
+.handoff-progress {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #ffffff1f;
+}
+.handoff-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width .4s ease;
+}
+.handoff-badge {
+  align-self: start;
+  justify-self: start;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-ui);
+  font-size: .64rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+dialog.handoff-choice-dialog,
+dialog.remote-sheet {
+  width: min(420px, 94vw);
+  max-width: 94vw;
+  padding: 22px;
+  border-radius: 22px;
+  overflow: auto;
+}
+.handoff-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-bottom: 16px;
+}
+.handoff-dialog-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.handoff-dialog-copy strong {
+  overflow: hidden;
+  font-size: .98rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.handoff-dialog-copy > span {
+  color: var(--muted);
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
+}
+.handoff-dialog-close { flex: none; width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+.handoff-question {
+  margin: 16px 0 14px;
+  font-size: 1.08rem;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--text);
+}
+.handoff-actions { display: grid; gap: 10px; }
+.handoff-actions .handoff-action {
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 14px;
+  font-size: .97rem;
+  font-weight: 650;
+}
+.handoff-actions .handoff-action svg { width: 18px; height: 18px; }
+.handoff-actions .handoff-action-ghost {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--caption);
+}
+.handoff-actions .handoff-action-ghost:hover { background: var(--control); color: var(--text); }
+.remote-sheet .handoff-dialog-copy .remote-status {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  margin-top: 3px;
+  color: #7ee2a8;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .01em;
+}
+.remote-sheet .handoff-dialog-copy .remote-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent);
+}
+.remote-sheet .handoff-dialog-copy .remote-status[data-paused='true'] { color: #f0c36b; }
+.remote-sheet .handoff-progress.remote-progress { margin: 2px 0 20px; }
+.remote-sheet .remote-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin: 0 0 14px;
+  padding-bottom: 22px;
+}
+.remote-sheet .remote-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  min-width: 52px;
+  min-height: 52px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--control);
+  color: var(--text);
+  transition: background-color .16s ease, border-color .16s ease, transform .12s ease;
+}
+.remote-sheet .remote-btn:hover { border-color: color-mix(in srgb, var(--text) 24%, transparent); background: var(--raised); }
+.remote-sheet .remote-btn:active { transform: scale(.94); }
+.remote-sheet .remote-btn > span {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 92px;
+  overflow: hidden;
+  color: var(--caption);
+  font-size: .68rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.remote-sheet .remote-btn svg { width: 20px; height: 20px; }
+.remote-sheet .remote-btn-primary {
+  width: 66px;
+  height: 66px;
+  min-width: 66px;
+  min-height: 66px;
+  border-color: transparent;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 34%, transparent);
+}
+.remote-sheet .remote-btn-primary:hover {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 82%, white);
+}
+.remote-sheet .remote-btn-primary svg { width: 26px; height: 26px; fill: currentColor; stroke-width: 1.5; }
+.remote-sheet .remote-volume {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  margin-top: 6px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--control);
+}
+.remote-sheet .remote-volume button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: .78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color .16s ease, transform .12s ease;
+}
+.remote-sheet .remote-volume button:hover { background: var(--raised); }
+.remote-sheet .remote-volume button:active { transform: scale(.97); }
+.remote-sheet .remote-volume svg { flex: none; width: 16px; height: 16px; }
+.remote-sheet .remote-volume button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@keyframes handoff-preview-in {
+  from { opacity: 0; transform: translateY(6px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 799px) {
+  .handoff-dock { right: 16px; bottom: calc(24px + var(--bottom)); }
+  .handoff-dock.above-menu { bottom: calc(84px + var(--bottom)); }
+  .handoff-pill .resume-here { min-height: 44px; }
+  .handoff-pill .handoff-icon { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .handoff-pill .handoff-icon.handoff-dismiss { width: 42px; min-width: 42px; }
+  dialog.handoff-choice-dialog,
+  dialog.remote-sheet {
+    position: fixed;
+    inset: auto 0 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 86dvh;
+    padding: 20px 20px calc(24px + var(--bottom));
+    border: none;
+    border-radius: 24px 24px 0 0;
+    overflow: auto;
+  }
+  dialog[open].handoff-choice-dialog::before,
+  dialog[open].remote-sheet::before,
+  dialog[open].source-dialog::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin: 0;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: #ffffff33;
+    pointer-events: none;
+  }
+  .remote-sheet .remote-transport { gap: 10px 8px; }
+  .remote-sheet .remote-volume button { gap: 5px; padding-inline: 4px; font-size: .74rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .handoff-preview { animation: none; }
+  .handoff-progress > span { transition: none; }
+}
+:root[data-motion='reduced'] .handoff-preview { animation: none; }
+
+/* Today's releases card on Home. */
+.today-releases {
+  position: relative;
+  z-index: 2;
+  margin: 10px var(--gutter) 24px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
+  border-radius: 18px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, var(--surface)), var(--surface) 60%);
+}
+.today-releases-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  row-gap: 6px;
+  min-width: 0;
+}
+.today-releases-pulse {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+  animation: today-releases-pulse 2.4s ease-in-out infinite;
+}
+.today-releases-head > svg { flex: none; color: var(--accent-ui); }
+.today-releases-head h2 {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.05rem;
+  line-height: 1.2;
+  letter-spacing: -.01em;
+  color: var(--text);
+}
+.today-releases-count {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-ui);
+  font-size: .78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.today-releases-head .text-button {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 0 auto;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ui);
+  font-size: .9rem;
+  font-weight: 600;
+}
+.today-releases-head .text-button:hover { filter: brightness(1.08); }
+.today-releases-list {
+  display: flex;
+  gap: 12px;
+  padding-top: 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.today-releases-list::-webkit-scrollbar { display: none; }
+.today-release-chip {
+  flex: 0 0 min(290px, 78vw);
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid #ffffff12;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--background) 55%, transparent);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  scroll-snap-align: start;
+  transition: border-color .16s ease, background .16s ease;
+}
+.today-release-chip:hover {
+  border-color: var(--accent-ui);
+  background: color-mix(in srgb, var(--background) 35%, var(--surface));
+}
+.today-release-chip:focus-visible { outline: 2px solid var(--accent-ui); outline-offset: 2px; }
+.today-release-thumb {
+  display: block;
+  width: 92px;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--control);
+}
+.today-release-copy { min-width: 0; display: grid; gap: 3px; }
+.today-release-copy strong,
+.today-release-copy small {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-release-copy strong { font-size: .95rem; font-weight: 650; line-height: 1.25; letter-spacing: -.01em; color: var(--text); }
+.today-release-copy small { color: var(--muted); font-size: .8rem; line-height: 1.3; }
+@keyframes today-releases-pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+  50% { opacity: .55; box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 6%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .today-releases-pulse { animation: none; }
+}
+:root[data-motion='reduced'] .today-releases-pulse { animation: none; }

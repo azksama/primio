@@ -37,7 +37,10 @@ import { viewingStatus, progressSignature, statusLabel, StatusChoice } from './l
 import { removeProgress } from './progress-deletions'
 import { collectionKey } from './library-key'
 import { SelectablePoster } from './selectable-poster'
-import { collectionMembers, sortCollection } from './collection-rules'
+import { collectionMembers, remainingEpisodesCount, sortCollection } from './collection-rules'
+import { type SharedCollection } from './collection-share'
+import { TodayReleasesCard, todayReleases } from './today-releases'
+import { hapticLight } from './haptics'
 import { shouldPreloadCollections, useCollectionMetadata } from './collection-metadata'
 import { useInterfaceFont } from './interface-font'
 import { recordDiagnostic } from './diagnostics'
@@ -153,10 +156,16 @@ import { sourcePreloader, shouldPrepare } from './source-prefetch'
 import { detailSlot } from './detail-cache'
 import { createDetailPreloader } from './detail-preload'
 import { DetailPreloadProvider, usePreloadTarget } from './detail-preload-context'
-import { currentDevicePlatform, useRemotePlayback, type RemotePlayback } from './handoff'
+import {
+  currentDevicePlatform,
+  sendRemoteCommand,
+  useRemotePlayback,
+  type RemotePlayback,
+} from './handoff'
+import { HandoffControls, type OtherDeviceAction } from './handoff-controls'
 import { catalog, inspectAddon, cachedMetadata, clearMetadataCache, metadataKey, usableDetail, metadata, subtitles, playbackUrl, type StreamResults } from './addons'
 import { api, openLink, readSecure, writeSecure, isAndroid, isDesktop, scrollToTop } from './platform'
-import type { Addon, Meta, Stream, UserState, Subtitle } from './types'
+import type { Addon, Collection, Meta, Stream, UserState, Subtitle } from './types'
 
 function PosterTile({ meta, watched, onOpen }: { meta: Meta; watched: boolean; onOpen: (m: Meta) => void }) {
   const preload = usePreloadTarget<HTMLButtonElement>(meta)
@@ -203,6 +212,7 @@ const CastPanel = panel(() => import('./cast-panel').then(m => m.CastPanel))
 const Preferences = panel(() => import('./preference-panel').then(m => m.Preferences))
 const Collections = panel(() => import('./collections').then(m => m.Collections))
 const AddToCollection = panel(() => import('./collections').then(m => m.AddToCollection))
+const ImportCollectionDialog = panel(() => import('./collections').then(m => m.ImportCollectionDialog))
 const People=panel(()=>import('./person-sheet').then(m=>m.People))
 const PluginStore = panel(() => import('./plugin-store').then(m => m.PluginStore))
 const InstalledPlugins = panel(() => import('./plugin-store').then(m => m.InstalledPlugins))
@@ -400,6 +410,7 @@ export default function App() {
     setSelected(null)
     setDetailLoading(false)
     setCollectionId('')
+    setPendingCollection(null)
     setSelectedLibrary([])
     setSelectingLibrary(false)
     setCollectionPicker(false)
@@ -411,6 +422,7 @@ export default function App() {
   const [discoveryFilters, setDiscoveryFilters] = useState<DiscoveryFilters>({})
   const searchQuery = useDebounced(query)
   const [pendingLink, setPendingLink] = useState('')
+  const [pendingCollection, setPendingCollection] = useState<SharedCollection | null>(null)
   const language = state.settings.uiLanguage
   const [, refreshLocale] = useState(0)
   if (localeReady(language)) setLocale(language)
@@ -427,6 +439,10 @@ export default function App() {
     catalogAddons,
     ready && !addonsLoading,
     token ? email : 'local',
+  )
+  const todayEpisodes = useMemo(
+    () => todayReleases(releases.entries, state.progress, releases.now),
+    [releases.entries, state.progress, releases.now],
   )
   const searchLibrary = useMemo(
     () => [...state.library, ...releases.metas],
@@ -457,7 +473,14 @@ export default function App() {
   }
   usePlaybackSync(state, setState, token, ready && !loggingOut && !expired, accountSync.modern, accountSync.acknowledged)
   const importSync = { syncing: accountSync.syncing, pending: !!state.pendingImports?.length }
-  const continuing = useContinueWatching(state.progress, catalogAddons, (token ? email : 'local') + ':' + state.activeProfileId, ready, token ? email : 'local')
+  const continuing = useContinueWatching(
+    state.progress,
+    catalogAddons,
+    (token ? email : 'local') + ':' + state.activeProfileId,
+    ready,
+    token ? email : 'local',
+    [...catalogue, ...state.library, ...releases.metas],
+  )
   currentPlayback.current = playback
   const notify = (text: string) => {
     setToast(text)
@@ -654,6 +677,8 @@ export default function App() {
         setAddOpen(true)
       } else if (link.kind === 'integrations') {
         setTab('integrations')
+      } else if (link.kind === 'collection') {
+        setPendingCollection(link.collection)
       } else if (link.kind === 'plugin') {
         const profileId = state.activeProfileId
         void api<{ manifest: unknown }>('/marketplace/' + link.id).then(row => {
@@ -920,7 +945,9 @@ export default function App() {
   const discord = useDiscord(playbackScope, token, ready && !onboarding && !profileGate && !profileLocked && !loggingOut && !expired, playback)
   const unlocked = ready && !onboarding && !profileGate && !profileLocked && !playback
   const handoff = useRemotePlayback(playbackScope, token, unlocked && !!token && online && !loggingOut && !expired)
-  function resumeRemotePlayback(remote: RemotePlayback) {
+  function resumeRemotePlayback(remote: RemotePlayback, otherAction: OtherDeviceAction) {
+    if (otherAction === 'pause' || otherAction === 'close')
+      void sendRemoteCommand(state.activeProfileId, remote.session, token, { type: otherAction })
     const known = [...state.library, ...catalogue].find(
       (item) => item.id === remote.id && item.type === remote.type,
     )
@@ -935,6 +962,73 @@ export default function App() {
     sourceResume.current = { videoId: remote.videoId, position: remote.position }
     handoff.clear()
     void chooseSources(meta, remote.videoId)
+  }
+  function importSharedCollection(shared: SharedCollection) {
+    if ((state.collections?.length ?? 0) >= 50) {
+      notify(t('Limite de 50 collections atteinte.'))
+      return
+    }
+    const id = crypto.randomUUID()
+    const library = [...state.library]
+    const additions: Meta[] = []
+    const items = (shared.items ?? []).flatMap((item) => {
+      const known = library.find(
+        (m) =>
+          m.id === item.id &&
+          (item.type === 'anime'
+            ? m.type === 'anime' || (m.type === 'series' && isAnime(m))
+            : m.type === item.type),
+      )
+      if (known) return [collectionKey(known)]
+      const meta: Meta = {
+        id: item.id,
+        type: item.type === 'anime' ? 'series' : item.type,
+        name: item.name || item.id,
+        ...(item.type === 'anime' ? { category: 'anime' as const } : {}),
+      }
+      library.push(meta)
+      additions.push(meta)
+      return [collectionKey(meta)]
+    })
+    if (state.library.length + additions.length > 2000) {
+      notify(t('Limite de 2 000 titres atteinte.'))
+      return
+    }
+    const collection: Collection = {
+      id,
+      name: shared.name,
+      ...(shared.icon ? { icon: shared.icon } : {}),
+      items: [...new Set(items)].slice(0, 2000),
+      ...(shared.rules ? { rules: shared.rules } : {}),
+      ...(shared.sortRules
+        ? {
+            sortRules: shared.sortRules,
+            sort: shared.sortRules[0]?.key,
+            descending: shared.sortRules[0]?.direction === 'desc',
+          }
+        : {}),
+    }
+    setState((s) => ({
+      ...s,
+      ...(additions.length
+        ? {
+            library: [
+              ...s.library,
+              ...additions.filter(
+                (m) => !s.library.some((x) => collectionKey(x) === collectionKey(m)),
+              ),
+            ],
+          }
+        : {}),
+      collections: [...(s.collections ?? []), collection],
+    }))
+    setCollectionId(id)
+    setLibrarySort(collection.sortRules?.[0]?.key ?? 'manual')
+    setLibraryDescending(collection.sortRules?.[0]?.direction === 'desc')
+    setLibraryStatus('all')
+    setPendingCollection(null)
+    navigate('library')
+    notify(t('Collection importée'))
   }
   useEffect(() => {
     if (ready && !onboarding && !profileGate && !profileLocked)
@@ -983,6 +1077,7 @@ export default function App() {
     return () => clearTimeout(id)
   }, [quickAdd])
   function bookmark(meta: Meta, control?:HTMLButtonElement) {
+    hapticLight()
     if(control && !saved(meta) && allowMotion()){
       requestAnimationFrame(()=>control.isConnected && control.querySelector('svg')?.animate(
         [{transform:'scale(.94)'},{transform:'scale(1.11)',offset:.45},{transform:'none'}],
@@ -2062,6 +2157,11 @@ export default function App() {
           </div>
         )}
       </section>
+      <TodayReleasesCard
+        entries={todayEpisodes}
+        onOpen={(meta) => void details(meta)}
+        onCalendar={() => navigate('calendar')}
+      />
       {home.rows.filter(row=>row.id==='resume'?state.settings.showContinue:!row.hidden).map(row=>{
         const title=row.title||row.label
         if(row.id==='resume')return state.settings.showContinue && continuing.length>0 && (
@@ -2815,6 +2915,7 @@ export default function App() {
                 selected={collectionId}
                 metas={libraryMetas}
                 addons={catalogAddons}
+                onNotify={notify}
                 onSelect={(id) => {
                   setCollectionId(id)
                   const c = state.collections?.find((c) => c.id === id)
@@ -2858,11 +2959,12 @@ export default function App() {
                   label={t('Trier par')}
                   value={librarySort}
                   options={[
-                    ['manual', t(activeCollection ? 'Ordre de la collection' : 'Ajout')],
+                    ['manual', t(activeCollection ? 'Ordre de la collection' : 'Récemment ajouté')],
+                    ['recent', t('Récemment regardé')],
+                    ['rating', t('Note')],
+                    ['year', t('Sortie')],
                     ['name', t('Nom')],
                     ['status', t('État')],
-                    ['rating', t('Note')],
-                    ['year', t('Année')],
                     ['runtime', t('Durée')],
                   ]}
                   onChange={(v) => {
@@ -2923,29 +3025,47 @@ export default function App() {
                 <ProgressiveList
                   key={state.activeProfileId + libraryFilter + collectionId}
                   items={visibleLibrary}
-                  renderItem={(m) => (
-                    <SelectablePoster
-                      key={collectionKey(m)}
-                      label={m.name}
-                      meta={m}
-                      selected={selectedLibrary.includes(collectionKey(m))}
-                      selecting={selectingLibrary}
-                      onSelect={() => selectLibraryItem(m)}
-                      onOpen={() => details(m)}
-                    >
-                      <MediaImage src={m.poster} poster />
-                      {isWatched(findProgress(state.progress, m.type, m.id)) && (
-                        <span className="watched-badge">
-                          <Check size={14} /> {t('Vu')}
-                        </span>
-                      )}
-                      <strong>{m.name}</strong>
-                      <Remaining item={continuing.find(p => p.type === m.type && p.id === m.id)} />
-                      <small>
-                        {isAnime(m) ? t('Animes') : m.type === 'series' ? t('Série') : t('Film')}
-                      </small>
-                    </SelectablePoster>
-                  )}
+                  renderItem={(m) => {
+                    const enrichedMeta =
+                      libraryMetas.find((x) => x.id === m.id && x.type === m.type) ??
+                      continuing.find((p) => p.id === m.id && p.type === m.type)?.meta ??
+                      m
+                    const left = remainingEpisodesCount(enrichedMeta, state.progress)
+                    return (
+                      <SelectablePoster
+                        key={collectionKey(m)}
+                        label={m.name}
+                        meta={m}
+                        selected={selectedLibrary.includes(collectionKey(m))}
+                        selecting={selectingLibrary}
+                        onSelect={() => selectLibraryItem(m)}
+                        onOpen={() => details(m)}
+                      >
+                        <MediaImage src={m.poster} poster />
+                        {left > 0 && (
+                          <span
+                            className="episodes-remaining"
+                            aria-label={t(
+                              left === 1 ? '{n} épisode restant' : '{n} épisodes restants',
+                              { n: left },
+                            )}
+                          >
+                            {t('{n} ép.', { n: left })}
+                          </span>
+                        )}
+                        {isWatched(findProgress(state.progress, m.type, m.id)) && (
+                          <span className="watched-badge">
+                            <Check size={14} /> {t('Vu')}
+                          </span>
+                        )}
+                        <strong>{m.name}</strong>
+                        <Remaining item={continuing.find(p => p.type === m.type && p.id === m.id)} />
+                        <small>
+                          {isAnime(m) ? t('Animes') : m.type === 'series' ? t('Série') : t('Film')}
+                        </small>
+                      </SelectablePoster>
+                    )
+                  }}
                   className="poster-grid"
                 />
               ) : (
@@ -3889,17 +4009,22 @@ export default function App() {
             </span>
             <button className="icon" aria-label={t('Fermer')} onClick={() => setQuickAdd(undefined)}><X /></button>
           </div>)}
+      {unlocked && pendingCollection && (
+        <ImportCollectionDialog
+          collection={pendingCollection}
+          onImport={importSharedCollection}
+          onClose={() => setPendingCollection(null)}
+        />
+      )}
       {unlocked && handoff.remote && (
-        <button
-          type="button"
-          className={'resume-here' + (!isSubpage ? ' above-menu' : '')}
-          aria-label={`${t('Reprendre ici')} · ${handoff.remote.name}`}
-          title={handoff.remote.name}
-          onClick={() => resumeRemotePlayback(handoff.remote!)}
-        >
-          <Play size={16} aria-hidden="true" />
-          <span>{t('Reprendre ici')}</span>
-        </button>
+        <HandoffControls
+          remote={handoff.remote}
+          profileId={state.activeProfileId}
+          token={token}
+          aboveMenu={!isSubpage}
+          onResume={resumeRemotePlayback}
+          onDismiss={handoff.dismissSession}
+        />
       )}
       {toast && (
         <div className="toast glass" role="status">

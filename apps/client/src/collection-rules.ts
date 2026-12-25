@@ -3,6 +3,8 @@ import { compareTitles } from './catalog-sort'
 import { isAnime } from './preferences'
 import { viewingStatus } from './library-status'
 import { countryCode, durationMinutes } from './discovery'
+import { isEpisodeAvailable } from './episode-order'
+import { findProgress, isWatched } from './progress'
 import type {
   Collection,
   CollectionCondition,
@@ -212,6 +214,14 @@ export function sortCollection(
   const full = new Map(needsMeta ? metas.map((m) => [collectionKey(m), m]) : [])
   const index = new Map(library.map((m, i) => [collectionKey(m), i]))
   const manualIndex = manualOrder ? new Map(manualOrder.map((key, i) => [key, i])) : index
+  const recent = new Map<string, number>()
+  if (rules.some(({ key }) => key === 'recent')) {
+    for (const entry of progress) {
+      const key = collectionKey(entry)
+      const previous = recent.get(key)
+      if (previous === undefined || entry.updatedAt > previous) recent.set(key, entry.updatedAt)
+    }
+  }
   const order = { planned: 0, watching: 1, completed: 2 }
   // Compute expensive keys once per title, never inside the sort comparator.
   const rows = items.map((item) => {
@@ -220,6 +230,7 @@ export function sortCollection(
     const values = rules.map((rule) => {
       if (rule.key === 'name') return item.name
       if (rule.key === 'status') return order[viewingStatus(meta, progress, settings)]
+      if (rule.key === 'recent') return recent.get(key)
       if (numericFields.has(rule.key)) return numericValue(meta, rule.key)
       return manualIndex.get(key) ?? Number.MAX_SAFE_INTEGER
     })
@@ -239,4 +250,18 @@ export function sortCollection(
     return a.index - b.index
   })
   return rows.map(({ item }) => item)
+}
+export function remainingEpisodesCount(
+  meta: Meta,
+  progress: Progress[],
+  now = Date.now(),
+): number {
+  if (meta.type === 'movie' || !meta.videos?.length) return 0
+  const started = progress.some(
+    (p) => p.type === meta.type && p.id === meta.id && (p.position > 0 || isWatched(p)),
+  )
+  if (!started) return 0
+  return meta.videos.filter(
+    (video) => isEpisodeAvailable(video, now) && !isWatched(findProgress(progress, meta.type, video.id)),
+  ).length
 }

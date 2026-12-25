@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { resolveNumbering } from './screen-credits'
 import { metadata } from './addons'
+import { expandSeasons } from './anime-seasons'
 import { compareEpisodes, isEpisodeAvailable } from './episode-order'
 import { episodeProgress, findProgress, isWatched } from './progress'
 import type { Addon, Meta, Progress } from './types'
@@ -21,11 +22,26 @@ export function continueWatching(progress: Progress[], metas: Meta[], now = Date
     const latest = items[0]
     const meta = metas.find(m => m.id === latest.id && m.type === latest.type)
     if (!isWatched(latest)) return [{ ...latest, meta }]
-    if (latest.type === 'movie' || !meta?.videos?.length) return []
-    const current = meta.videos.find(v => v.id === latest.videoId) ?? latest
-    if (current.episode === undefined) return []
-    const next = [...meta.videos].sort(compareEpisodes).find(v =>
-      compareEpisodes(v, current) > 0 && isEpisodeAvailable(v, now) &&
+    if (latest.type === 'movie' || !meta || !meta.videos?.length) return []
+    const videos = meta.videos
+    const position = (item: Progress): { season?: number; episode?: number } | undefined => {
+      const video = videos.find(v => v.id === item.videoId)
+      if (video?.episode !== undefined) return video
+      if (item.episode !== undefined) return item
+      const match = /:(\d+):(\d+)$/.exec(item.videoId)
+      return match ? { season: Number(match[1]), episode: Number(match[2]) } : undefined
+    }
+    const current = position(latest)
+    if (current?.episode === undefined) return []
+    let highest = current
+    for (const item of items) {
+      if (!isWatched(item)) continue
+      const candidate = position(item)
+      if (candidate?.episode !== undefined && compareEpisodes(candidate, highest) > 0)
+        highest = candidate
+    }
+    const next = [...videos].sort(compareEpisodes).find(v =>
+      compareEpisodes(v, highest) > 0 && isEpisodeAvailable(v, now) &&
       !isWatched(findProgress(progress, meta.type, v.id)),
     )
     if (!next) return []
@@ -38,9 +54,18 @@ export function continueWatching(progress: Progress[], metas: Meta[], now = Date
   }).sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
-export function useContinueWatching(progress: Progress[], addons: Addon[], scope: string, ready: boolean, account?: string) {
+export function useContinueWatching(
+  progress: Progress[],
+  addons: Addon[],
+  scope: string,
+  ready: boolean,
+  account?: string,
+  knownMetas: Meta[] = [],
+) {
   const [catalog, setCatalog] = useState<{ key: string; metas: Meta[] }>({ key: '', metas: [] })
   const [now, setNow] = useState(Date.now())
+  const known = useRef(knownMetas)
+  known.current = knownMetas
   const titles = [...new Map(progress.filter(p => p.type !== 'movie' && (p.position > 0 || isWatched(p)))
     .map(p => [JSON.stringify([p.type, p.id]), p])).values()]
   const signature = JSON.stringify([scope, titles.map(p => [p.type, p.id]).sort(), addons.map(a => [a.url, a.enabled])])
@@ -63,6 +88,9 @@ export function useContinueWatching(progress: Progress[], addons: Addon[], scope
         const title = queue.shift()!
         try {
           let meta = await metadata(addons, title)
+          const expanded = await expandSeasons(addons, title, meta, known.current, () => active)
+          if (!active) return
+          if (expanded) meta = expanded
           if(account&&active)meta=await resolveNumbering(meta,account,()=>active)
           if (!active) return
           metas.push(meta)
@@ -75,5 +103,9 @@ export function useContinueWatching(progress: Progress[], addons: Addon[], scope
     void Promise.all(Array.from({ length: Math.min(3, queue.length) }, work))
     return () => { active = false }
   }, [signature, ready, refresh])
-  return continueWatching(progress, catalog.key === signature ? catalog.metas : [], now)
+  const fetched = catalog.key === signature ? catalog.metas : []
+  const merged = new Map<string, Meta>()
+  for (const meta of knownMetas) merged.set(JSON.stringify([meta.type, meta.id]), meta)
+  for (const meta of fetched) merged.set(JSON.stringify([meta.type, meta.id]), meta)
+  return continueWatching(progress, [...merged.values()], now)
 }

@@ -32,6 +32,7 @@ export const sortLabels = {
   rating: 'Note',
   year: 'Année',
   runtime: 'Durée',
+  recent: 'Récemment regardé',
 }
 export const newCondition = (): CollectionCondition => ({
   id: crypto.randomUUID(),

@@ -1,9 +1,11 @@
 import { Ellipsis, Play } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { episodeCode } from './cinema'
+import { hapticMedium } from './haptics'
 import { usePreloadTarget } from './detail-preload-context'
 import { MediaImage } from './media-image'
 import { t } from './i18n'
+import { isAndroid } from './platform'
 import type { ContinueItem } from './continue-watching'
 export function ContinueCard({
   item,
@@ -34,6 +36,7 @@ export function ContinueCard({
           heldAt.current = 0
           origin.current = { x: e.clientX, y: e.clientY }
           timer.current = setTimeout(() => {
+            hapticMedium()
             heldAt.current = Date.now()
             onDetails()
           }, 500)
@@ -48,6 +51,7 @@ export function ContinueCard({
           e.preventDefault()
           cancel()
           if (Date.now() - heldAt.current > 800) {
+            if (isAndroid()) hapticMedium()
             heldAt.current = Date.now()
             onDetails()
           }
@@ -70,12 +74,18 @@ export function ContinueCard({
           <span className="play-disc">
             <Play />
           </span>
-          <progress max={item.duration || 1} value={item.position} />
+          {!item.nextEpisode && <progress max={item.duration || 1} value={item.position} />}
         </span>
         <strong title={item.name}>{item.name}</strong>
         <small>
           <span className="continue-episode">
-            {item.type === 'movie' ? t('Film') : episodeCode(item) || t('Série')}
+            {item.type === 'movie'
+              ? t('Film')
+              : item.nextEpisode
+                ? episodeCode(item)
+                  ? `${t('Suivant')} · ${episodeCode(item)}`
+                  : t('Suivant')
+                : episodeCode(item) || t('Série')}
           </span>
         </small>
       </button>

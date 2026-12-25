@@ -363,6 +363,7 @@ pub fn publish(
 ) {
     let mut event = json!({"context":context,"position":position,"duration":duration,"updatedAt":desktop::now(),"closed":closed});
     event["sourceFailed"] = json!(context["sourceFailed"].as_bool().unwrap_or(false));
+    event["paused"] = json!(context["paused"].as_bool().unwrap_or(false));
     if context["watchedChanges"].is_array() {
         event["watchedChanges"] = context["watchedChanges"].clone();
     }
@@ -501,6 +502,12 @@ async fn run(
     let mut party = crate::party::Party::new(&extra, context);
     let mut at_end = false;
     let mut party_timer = tokio::time::interval(Duration::from_millis(240));
+    let mut remote_timer = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_millis(1200),
+        Duration::from_millis(1200),
+    );
+    remote_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    context["paused"] = json!(false);
     let mut paused = false;
     let mut speed = 1.0;
     let mut image_jobs = tokio::task::JoinSet::new();
@@ -577,7 +584,7 @@ async fn run(
                             context["watchedChanges"]=json!(changes);publish(app,context,*position,*duration,false,None);
                         },
                         "speed"=>speed=event["data"].as_f64().unwrap_or(1.0),
-                        "pause"=>{ paused=event["data"].as_bool().unwrap_or(false); if paused && *duration > 0.0 && context["playbackReady"] == true && last_sent != Some(*position) {
+                        "pause"=>{ paused=event["data"].as_bool().unwrap_or(false); context["paused"]=json!(paused); if paused && *duration > 0.0 && context["playbackReady"] == true && last_sent != Some(*position) {
                             publish(app,context,*position,*duration,false,None);
                             last_sent = Some(*position);
                         }},
@@ -648,6 +655,38 @@ async fn run(
                 if let Some(view) = party.as_mut().and_then(|p|p.take_view()) {
                     send(&mut writer,json!(["script-message","primio-party",view.to_string()])).await?;
                 }
+            },
+            _=remote_timer.tick(), if context["playbackReady"] == true && context["playbackSession"].is_string() && context["accountId"].as_str().is_some_and(|id| !id.is_empty() && id != "local") =>{
+                if generation != GENERATION.load(Ordering::SeqCst) { break; }
+                let commands = tokio::time::timeout(
+                    Duration::from_millis(900),
+                    crate::playback_sync::poll_remote_commands(app, context),
+                ).await.unwrap_or_default();
+                let mut stop = false;
+                for command in commands {
+                    match command["type"].as_str().unwrap_or("") {
+                        "pause" => send(&mut writer, json!(["set_property", "pause", true])).await?,
+                        "toggle_pause" => send(&mut writer, json!(["cycle", "pause"])).await?,
+                        "seek" => if let Some(delta) = command["delta"].as_f64() {
+                            send(&mut writer, json!(["seek", delta.clamp(-600.0, 600.0), "relative"])).await?;
+                        },
+                        "volume" => if let Some(delta) = command["delta"].as_f64() {
+                            send(&mut writer, json!(["add", "volume", delta.clamp(-100.0, 100.0)])).await?;
+                        },
+                        "mute" => send(&mut writer, json!(["cycle", "mute"])).await?,
+                        "next" => if let Some(next_id) = extra["nextVideoId"].as_str().filter(|id| !id.is_empty()) {
+                            context["episodeRequest"] = json!({"id": next_id, "auto": true});
+                            stop = true;
+                        },
+                        "close" => {
+                            let _ = send(&mut writer, json!(["quit"])).await;
+                            stop = true;
+                        },
+                        _ => {}
+                    }
+                    if stop { break; }
+                }
+                if stop { break; }
             },
             _=timer.tick()=>{
                 if generation!=GENERATION.load(Ordering::SeqCst){break}

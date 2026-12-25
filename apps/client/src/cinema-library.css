@@ -33,6 +33,8 @@
 .collection-covers .all-titles small {color:var(--caption)}
 .library-subhead {margin:32px 0 12px}
 .library-subhead button,.selectable-poster .remaining {display:none}
+.selectable-poster {position:relative}
+.selectable-poster .episodes-remaining {position:absolute;top:8px;left:8px;z-index:2;display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;background:#070a0dcc;backdrop-filter:blur(8px);border:1px solid #ffffff24;color:#f5f7fa;font-size:.72rem;font-weight:700;letter-spacing:.01em;line-height:1.2;white-space:nowrap;pointer-events:none}
 .release-layout {display:grid;grid-template-columns:clamp(310px,29vw,456px) 1fr;gap:5%;align-items:start}
 .month-card,.storage-options {background:var(--surface);border-radius:18px;padding:22px}
 .release-month {display:flex;gap:8px;align-items:center;margin:0 0 18px}
@@ -109,9 +111,12 @@
   .library-tools .library-filters {display:flex;width:100%}
   .library-tools .choice {flex:1}
   .library-tools .choice-value>span {max-width:88px}
-  .collections .collection-toolbar {display:flex;gap:6px}
-  .collection-toolbar .choice {min-width:72px;margin:0;flex:0 1 auto}
-  .collection-toolbar .choice-value>span {max-width:90px}
+  .collections .collection-toolbar {display:flex;align-items:center;flex-wrap:nowrap;gap:6px;min-width:0}
+  .collection-toolbar h2 {flex:1 1 auto;min-width:0;margin:0;font-size:1.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .collection-toolbar .choice {min-width:0;max-width:34%;margin:0;flex:0 1 auto}
+  .collection-toolbar .choice>.row {padding-inline:10px}
+  .collection-toolbar .choice-value>span {max-width:64px}
+  .collection-toolbar>.icon {flex:0 0 44px;width:44px;min-width:44px;height:44px;min-height:44px;margin:0;border-radius:13px}
   .collection-covers {gap:12px}
   .collection-covers button {flex-basis:148px;min-height:78px;padding:12px;gap:3px}.collection-covers button.all-titles {flex-basis:110px}
   .collection-covers strong {font-size:1rem}
@@ -122,6 +127,9 @@
   .app:not([data-library-mode=grid]) .selectable-poster:not(:has(.remaining)) strong {grid-row:1/3;align-self:center;margin:0}
   .selectable-poster .remaining {order:4;display:flex;align-self:start;margin-top:4px;font-size:.84rem;white-space:normal}
   .selectable-poster .remaining progress {max-width:38%}
+  .app:not([data-library-mode=grid]) .selectable-poster:has(.episodes-remaining) {grid-template-columns:58px minmax(0,1fr) auto}
+  .app:not([data-library-mode=grid]) .selectable-poster .episodes-remaining {position:static;grid-column:3;grid-row:1/3;align-self:center;justify-self:end;padding:4px 9px;border-radius:999px;background:var(--control);backdrop-filter:none;border:1px solid var(--line);color:var(--caption);font-size:.74rem;font-weight:700;letter-spacing:.01em;line-height:1.2;white-space:nowrap;pointer-events:none}
+  .app[data-library-mode=grid] .selectable-poster .watched-badge {top:0;left:auto;right:0;max-width:64px}
   .selectable-poster .watched-badge {top:0;left:0;right:auto;max-width:64px}
   .release-layout {display:block}
   .month-card {padding:0;background:none}

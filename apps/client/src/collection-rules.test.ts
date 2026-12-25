@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { collectionMembers, matchesRules, sortCollection, validRules } from './collection-rules'
+import {
+  collectionMembers,
+  matchesRules,
+  remainingEpisodesCount,
+  sortCollection,
+  validRules,
+} from './collection-rules'
 import { collectionKey } from './library-key'
 import { createState, defaults, snapshotState, switchProfile } from './preferences'
 import { mergeAccount, syncSnapshot } from './account-sync'
@@ -179,6 +185,76 @@ describe('Smart collection rules', () => {
         defaults,
       ),
     ).toEqual([movie, missing])
+  })
+  it('sorts by most recent progress and keeps unwatched titles last', () => {
+    const first = { ...movie, id: 'recent-a', name: 'First' }
+    const second = { ...anime, id: 'recent-b', name: 'Second' }
+    const never = { ...unknown, id: 'recent-c', name: 'Never' }
+    const library = [first, second, never]
+    const history = [
+      { ...first, videoId: 'recent-a:1', position: 10, duration: 100, updatedAt: 100 },
+      { ...first, videoId: 'recent-a:2', position: 10, duration: 100, updatedAt: 300 },
+      { ...second, videoId: 'recent-b:1', position: 10, duration: 100, updatedAt: 200 },
+      { ...second, id: 'recent-a', videoId: 'wrong-type', position: 10, duration: 100, updatedAt: 999 },
+    ]
+    expect(
+      sortCollection(
+        [never, second, first],
+        [{ key: 'recent', direction: 'desc' }],
+        library,
+        [],
+        history,
+        defaults,
+      ).map((m) => m.id),
+    ).toEqual(['recent-a', 'recent-b', 'recent-c'])
+    expect(
+      sortCollection(
+        [never, first, second],
+        [{ key: 'recent', direction: 'asc' }],
+        library,
+        [],
+        history,
+        defaults,
+      ).map((m) => m.id),
+    ).toEqual(['recent-b', 'recent-a', 'recent-c'])
+  })
+  it('counts remaining available episodes only for titles in progress', () => {
+    const now = Date.parse('2025-01-01T00:00:00Z')
+    const series: Meta = {
+      id: 's1',
+      type: 'series',
+      name: 'Series',
+      videos: [
+        { id: 's1:1', title: 'One', season: 1, episode: 1, released: '2024-01-01T00:00:00Z' },
+        { id: 's1:2', title: 'Two', season: 1, episode: 2, released: '2024-01-02T00:00:00Z' },
+        { id: 's1:3', title: 'Three', season: 1, episode: 3, released: '2099-01-01T00:00:00Z' },
+        { id: 's1:4', title: 'Four', season: 1, episode: 4, releaseUnconfirmed: true },
+        { id: 's1:5', title: 'Special', season: 0, episode: 1 },
+      ],
+    }
+    const progress = (videoId: string, position: number, watched: boolean) => ({
+      id: 's1',
+      type: 'series',
+      name: 'Series',
+      videoId,
+      position,
+      duration: 100,
+      updatedAt: 1,
+      watched,
+    })
+    expect(remainingEpisodesCount(series, [], now)).toBe(0)
+    expect(remainingEpisodesCount(series, [progress('s1:1', 0, false)], now)).toBe(0)
+    expect(remainingEpisodesCount(series, [progress('s1:1', 10, false)], now)).toBe(2)
+    expect(remainingEpisodesCount(series, [progress('s1:1', 100, true)], now)).toBe(1)
+    expect(
+      remainingEpisodesCount(
+        series,
+        [progress('s1:1', 100, true), progress('s1:2', 100, true)],
+        now,
+      ),
+    ).toBe(0)
+    expect(remainingEpisodesCount(movie, [progress('s1:1', 100, true)], now)).toBe(0)
+    expect(remainingEpisodesCount({ ...series, videos: undefined }, [progress('s1:1', 10, false)], now)).toBe(0)
   })
   it('saves rules per profile and merges remote changes without resurrecting exclusions', () => {
     const state = createState()

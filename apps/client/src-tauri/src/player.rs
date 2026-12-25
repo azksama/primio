@@ -466,6 +466,25 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeProgress(
     }
 }
 #[no_mangle]
+pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativePollRemote(
+    mut env: JNIEnv,
+    _this: JObject,
+    context: JString,
+) -> jstring {
+    let result = (|| -> Result<Value, String> {
+        let raw: String = env.get_string(&context).map_err(|e| e.to_string())?.into();
+        let ctx: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        let app = APP.get().ok_or("Application indisponible")?;
+        let commands =
+            tauri::async_runtime::block_on(crate::playback_sync::poll_remote_commands(app, &ctx));
+        Ok(json!(commands))
+    })();
+    let value = result.unwrap_or_else(|_| json!([]));
+    env.new_string(value.to_string())
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+#[no_mangle]
 pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeDestroy(
     _env: JNIEnv,
     _this: JObject,

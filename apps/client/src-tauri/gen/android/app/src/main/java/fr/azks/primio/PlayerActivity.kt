@@ -102,12 +102,13 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private external fun nativeState(handle:Long):String
  private external fun nativeDestroy(handle:Long)
  private external fun nativeProgress(payload:String)
+ private external fun nativePollRemote(context:String):String
  private lateinit var buffering:TextView
  private var requestedVideoId=""
  private var actionId=""
  private var autoPlay=false
  private var breathing:android.animation.ObjectAnimator?=null
- private var handle=0L
+ @Volatile private var handle=0L
  private lateinit var options:JSONObject
  private lateinit var root:FrameLayout
  private lateinit var surface:SurfaceView
@@ -134,6 +135,9 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private val skipped=mutableSetOf<Double>()
  private val cancelledSkips=mutableSetOf<Double>()
  private var cancelledNext=false
+ private var screenLocked=false
+ private lateinit var unlockButton:TextView
+ private val hideUnlock=Runnable{if(::unlockButton.isInitialized)unlockButton.visibility=View.GONE}
  private val imageWorker=java.util.concurrent.Executors.newFixedThreadPool(2)
  private val episodeImages=android.util.LruCache<String,android.graphics.Bitmap>(24)
  private val pendingImages=mutableMapOf<String,MutableList<ImageView>>()
@@ -162,7 +166,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private var openedAt=0L
  private var stalledAt=0L
  private var resumeAfterPause=false
- private var loaded=false
+ @Volatile private var loaded=false
  private var reportedError=false
  private var sheet:android.app.Dialog?=null
  private lateinit var finishAt:TextView
@@ -175,6 +179,9 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private var rewind=10
  private var forward=10
  private val handler=Handler(Looper.getMainLooper())
+ @Volatile private var remotePolling=false
+ @Volatile private var remoteGeneration=0
+ private var remoteThread:Thread?=null
  private val timer=object:Runnable {override fun run(){poll();handler.postDelayed(this,250)}}
  private val hide=Runnable{if(sheet==null&&!dragging)overlay.visibility=View.GONE}
  private var speedBeforeHold:Double?=null
@@ -182,6 +189,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   if(handle!=0L&&loaded&&!scrubbing&&!dragging&&!last.optBoolean("paused")&&!isInPictureInPictureMode&&sheet==null&&hasWindowFocus()){
    speedBeforeHold=options.optDouble("playbackSpeed",last.optDouble("speed",1.0))
    command("set","speed","2")
+   haptic(true)
    handler.removeCallbacks(clearGesture)
    gestureLabel.text="▶▶  2×"
    gestureLabel.visibility=View.VISIBLE
@@ -202,6 +210,18 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private val clearGesture=Runnable{gestureLabel.visibility=View.GONE}
  private fun tr(s:String)=PrimioI18n.text(this,s)
  private fun dp(n:Int)=PrimioStyle.dp(this,n)
+ private fun haptic(strong:Boolean=false){try{root.performHapticFeedback(if(strong)android.view.HapticFeedbackConstants.LONG_PRESS else android.view.HapticFeedbackConstants.CLOCK_TICK)}catch(_:Exception){}}
+ private fun showUnlockToggle(){
+  if(!::unlockButton.isInitialized)return
+  handler.removeCallbacks(hideUnlock)
+  if(unlockButton.visibility==View.VISIBLE)unlockButton.visibility=View.GONE
+  else{unlockButton.visibility=View.VISIBLE;unlockButton.bringToFront();handler.postDelayed(hideUnlock,3000)}
+ }
+ private fun showUnlockBriefly(){
+  if(!::unlockButton.isInitialized)return
+  unlockButton.visibility=View.VISIBLE;unlockButton.bringToFront()
+  handler.removeCallbacks(hideUnlock);handler.postDelayed(hideUnlock,3000)
+ }
  private fun text(s:String,size:Float=15f)=PrimioStyle.text(this,s,size)
  private fun button(s:String,description:String=s,action:()->Unit)=PrimioStyle.button(this,s,description){action();showControls()}
  override fun onCreate(savedInstanceState:Bundle?) {
@@ -209,7 +229,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   active?.get()?.let{previous->previous.handler.removeCallbacksAndMessages(null);previous.emit(true);previous.release();previous.finish()}
   active=java.lang.ref.WeakReference(this)
   onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
-   override fun handleOnBackPressed(){if(party?.back()==true)return;if(sheet!=null){sheet?.dismiss();sheet=null}else leavePlayer()}
+   override fun handleOnBackPressed(){if(party?.back()==true)return;if(screenLocked){showUnlockBriefly();return};if(sheet!=null){sheet?.dismiss();sheet=null}else leavePlayer()}
   })
   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
   requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -285,6 +305,17 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   bottom.addView(labels)
   playerActions=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
   playerActions.addView(PrimioIconButton(this,"source",tr("Changer de source")){requestEpisode(options.optString("currentVideoId"),false)},LinearLayout.LayoutParams(dp(48),dp(48)))
+  playerActions.addView(PrimioIconButton(this,"lock",tr("Verrouiller l’écran")){
+   screenLocked=true
+   handler.removeCallbacks(hide);handler.removeCallbacks(clearGesture);handler.removeCallbacks(clearLevels)
+   handler.removeCallbacks(clearSeekFeedback);handler.removeCallbacks(fadeSeekFeedback)
+   stopHold()
+   overlay.visibility=View.GONE;skipButton.visibility=View.GONE;nextEpisodeButton.visibility=View.GONE;skipCountdown.visibility=View.GONE
+   gestureLabel.visibility=View.GONE;brightnessIndicator.visibility=View.GONE;volumeIndicator.visibility=View.GONE;seekFeedback.visibility=View.GONE
+   if(::preview.isInitialized){preview.hide();previewPanel.visibility=View.GONE}
+   haptic(false)
+   showUnlockBriefly()
+  },LinearLayout.LayoutParams(dp(48),dp(48)).apply{leftMargin=dp(4)})
   playerActions.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
   finishAt=text("",13f).apply{
    setSingleLine()
@@ -330,6 +361,33 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    visibility=View.GONE;showControls()
   }}
   root.addView(skipCountdown,FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM or Gravity.END).apply{rightMargin=dp(28);bottomMargin=dp(144)})
+  unlockButton=TextView(this).apply{
+   text=tr("Déverrouiller l’écran")
+   textSize=14f
+   typeface=PrimioStyle.body(this@PlayerActivity)
+   setTextColor(PrimioStyle.palette(this@PlayerActivity).text)
+   gravity=Gravity.CENTER_VERTICAL
+   setPadding(dp(18),0,dp(20),0)
+   background=PrimioStyle.glass(this@PlayerActivity,24)
+   val glyph=PrimioIconDrawable(this@PlayerActivity,"lock").apply{
+    setBounds(0,0,dp(18),dp(18))
+    colorFilter=android.graphics.PorterDuffColorFilter(PrimioStyle.palette(this@PlayerActivity).text,android.graphics.PorterDuff.Mode.SRC_IN)
+   }
+   setCompoundDrawablesRelative(glyph,null,null,null)
+   compoundDrawablePadding=dp(8)
+   minHeight=dp(48)
+   isClickable=true;isFocusable=true
+   contentDescription=tr("Déverrouiller l’écran")
+   visibility=View.GONE
+   setOnClickListener{
+    screenLocked=false
+    unlockButton.visibility=View.GONE
+    handler.removeCallbacks(hideUnlock)
+    haptic(false)
+    showControls()
+   }
+  }
+  root.addView(unlockButton,FrameLayout.LayoutParams(-2,dp(48),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply{bottomMargin=dp(36)})
   if(partyActive){
    party=PartyOverlay(this,root){command("primio-party",it.toString())}
    top.addView(party!!.toggle,FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END or Gravity.CENTER_VERTICAL).apply{rightMargin=if(episodeMenu)dp(62) else 0})
@@ -359,6 +417,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
     if(e.x>=root.width/3f&&e.x<=root.width*2f/3f){
      seekBurstAt=0
      command("cycle","pause")
+     haptic(false)
      showControls()
     }else if(!burstTap)jump(e.x>root.width/2)
     return true
@@ -374,6 +433,13 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   })
   detector.setIsLongpressEnabled(false)
   layer.setOnTouchListener{_,event->
+   if(screenLocked){
+    when(event.actionMasked){
+     MotionEvent.ACTION_DOWN->{downX=event.x;downY=event.y}
+     MotionEvent.ACTION_UP->if(abs(event.x-downX)<=dp(12)&&abs(event.y-downY)<=dp(12))showUnlockToggle()
+    }
+    return@setOnTouchListener true
+   }
    if(event.actionMasked==MotionEvent.ACTION_DOWN){downX=event.x;downY=event.y;downTime=event.eventTime;startPosition=position;burstTap=event.eventTime-seekBurstAt in 0..700&&(event.x<root.width/3f||event.x>root.width*2f/3f)&&seekBurstAhead==(event.x>root.width/2)}
    if(event.actionMasked==MotionEvent.ACTION_DOWN){
     stopHold()
@@ -427,6 +493,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   scrubbing=false;dragging=false;top.visibility=View.VISIBLE;center.visibility=View.VISIBLE;playerActions.visibility=View.VISIBLE;remaining.visibility=View.VISIBLE;showControls()
  }
  private fun jump(ahead:Boolean){
+  haptic(false)
   val amount=if(ahead)forward else -rewind
   val impacted=if(duration>0)(position+amount).coerceIn(0.0,duration)-position else amount.toDouble()
   command("seek",amount.toString(),"relative");showControls()
@@ -484,6 +551,51 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    if(args.firstOrNull()=="seek")countdownSeekFrom=position
   }catch(e:Exception){feedback("Commande indisponible")}
  }
+ private fun applyRemoteCommand(cmd:JSONObject){
+  val type=listOf("type","command","action","name").map{cmd.optString(it)}.firstOrNull{it.isNotBlank()}?:""
+  when(type){
+   "pause"->command("set","pause","yes")
+   "toggle_pause"->{command("cycle","pause");showControls()}
+   "seek"->{command("seek",cmd.optDouble("delta",0.0).toString(),"relative");showControls()}
+   "volume"->{
+    val maxVolume=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    val delta=cmd.optDouble("delta",0.0)/10.0
+    val steps=if(delta>0)max(1,delta.roundToInt()) else if(delta<0)min(-1,delta.roundToInt()) else 0
+    val target=(audio.getStreamVolume(AudioManager.STREAM_MUSIC)+steps).coerceIn(0,maxVolume)
+    audio.setStreamVolume(AudioManager.STREAM_MUSIC,target,0)
+    if(::volumeIndicator.isInitialized)showLevel(false,target.toFloat()/maxVolume)
+   }
+   "mute"->command("cycle","mute")
+   "next"->options.optString("nextVideoId").takeIf{it.isNotBlank()}?.let{requestEpisode(it,true)}
+   "close"->finish()
+  }
+ }
+ private fun startRemotePolling(){
+  if(remotePolling&&remoteThread?.isAlive==true)return
+  remotePolling=true
+  val generation=++remoteGeneration
+  val pollContext=try{JSONObject(options.optJSONObject("context")?.toString()?:"{}").put("mediaSession",options.optString("mediaSession")).toString()}catch(_:Exception){options.optString("mediaSession")}
+  remoteThread=Thread{
+   while(remotePolling&&remoteGeneration==generation){
+    try{Thread.sleep(1500)}catch(_:InterruptedException){break}
+    if(!remotePolling||remoteGeneration!=generation)break
+    try{
+     if(handle==0L||!loaded)continue
+     val raw=nativePollRemote(pollContext)
+     if(raw.isBlank()||raw.trim()=="null")continue
+     val commands=JSONArray(raw)
+     for(i in 0 until commands.length()){
+      val item=commands.opt(i)
+      val remoteCommand=when(item){is JSONObject->item;is String->JSONObject().put("type",item);else->null}?:continue
+      handler.post{if(!isFinishing&&!isDestroyed)applyRemoteCommand(remoteCommand)}
+     }
+    }catch(_:UnsatisfiedLinkError){break}
+    catch(_:InterruptedException){break}
+    catch(_:Exception){}
+   }
+  }.apply{isDaemon=true;name="primio-remote";start()}
+ }
+ private fun stopRemotePolling(){remotePolling=false;remoteThread?.interrupt()}
  private fun poll(){if(handle==0L)return;try{
   val wasPaused=last.optBoolean("paused")
   val state=JSONObject(nativeState(handle))
@@ -556,7 +668,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
     else (63-(duration-position)).toFloat()
   }
   countdownKey=warningKey
-  val canShow=loaded&&party?.showing!=true&&!scrubbing&&!reportedError&&!last.optBoolean("buffering")&&!isInPictureInPictureMode&&sheet==null&&hasWindowFocus()
+  val canShow=loaded&&!screenLocked&&party?.showing!=true&&!scrubbing&&!reportedError&&!last.optBoolean("buffering")&&!isInPictureInPictureMode&&sheet==null&&hasWindowFocus()
   val warning=canShow&&countdownKey.isNotEmpty()&&currentSegment==null
   skipCountdown.visibility=if(warning)View.VISIBLE else View.GONE
   nextEpisodeButton.visibility=if(canShow&&nextAvailable&&!warning&&(party==null||party?.canAdvance==true))View.VISIBLE else View.GONE
@@ -574,7 +686,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   }
  }catch(e:Exception){loadingLabel.text="Connexion au lecteur…"}}
  private fun format(seconds:Double):String {val n=seconds.toInt().coerceAtLeast(0);return if(n>=3600)String.format(Locale.ROOT,"%d:%02d:%02d",n/3600,n/60%60,n%60)else String.format(Locale.ROOT,"%02d:%02d",n/60,n%60)}
- private fun showControls(){if(party?.showing==true||sheet is EpisodeGallery||scrubbing||isInPictureInPictureMode||!loaded||last.optBoolean("buffering")||reportedError)return;overlay.visibility=View.VISIBLE;handler.removeCallbacks(hide);handler.postDelayed(hide,4500)}
+ private fun showControls(){if(screenLocked||party?.showing==true||sheet is EpisodeGallery||scrubbing||isInPictureInPictureMode||!loaded||last.optBoolean("buffering")||reportedError)return;overlay.visibility=View.VISIBLE;handler.removeCallbacks(hide);handler.postDelayed(hide,4500)}
  // A final episode request can be followed by onPause, surfaceDestroyed and
  // onDestroy. Persist it once and never replace it with a non-terminal event.
  private var finalProgressSent=false
@@ -582,7 +694,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   if(finalProgressSent)return
   if(loaded&&duration>0)lastSentPosition=position
   val sourceFailed=reportedError||(closed&&!loaded)
-  val payload=JSONObject().put("context",options.optJSONObject("context")?:JSONObject()).put("position",position).put("duration",duration).put("updatedAt",System.currentTimeMillis()).put("closed",closed).put("requestedVideoId",requestedVideoId).put("actionId",actionId).put("autoPlay",autoPlay).put("sourceFailed",sourceFailed).put("watchedChanges",JSONArray(watchedChanges.values.toList()))
+  val payload=JSONObject().put("context",options.optJSONObject("context")?:JSONObject()).put("position",position).put("duration",duration).put("updatedAt",System.currentTimeMillis()).put("closed",closed).put("paused",last.optBoolean("paused")).put("requestedVideoId",requestedVideoId).put("actionId",actionId).put("autoPlay",autoPlay).put("sourceFailed",sourceFailed).put("watchedChanges",JSONArray(watchedChanges.values.toList()))
   val json=payload.toString()
   var durable=true
   if((duration>0||sourceFailed||watchedChanges.isNotEmpty())&&position.isFinite())try{
@@ -900,8 +1012,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   if(inPip){skipCountdown.visibility=View.GONE;overlay.visibility=View.GONE;skipButton.visibility=View.GONE;nextEpisodeButton.visibility=View.GONE;gestureLabel.visibility=View.GONE;clearLevels.run();seekFeedback.visibility=View.GONE}else{if(lifecycleStopped){finish()}else showControls()}
  }
  private var lifecycleStopped=false
- override fun onStart(){super.onStart();lifecycleStopped=false}
- override fun onStop(){super.onStop();lifecycleStopped=true;if(isInPictureInPictureMode){command("set","pause","yes");emit(false)}}
+ override fun onStart(){super.onStart();lifecycleStopped=false;startRemotePolling()}
+ override fun onStop(){super.onStop();lifecycleStopped=true;stopRemotePolling();if(isInPictureInPictureMode){command("set","pause","yes");emit(false)}}
  override fun onPause(){stopHold();if(::preview.isInitialized)preview.setActive(false);endScrub(false);if(isInPictureInPictureMode){emit(false);super.onPause();return};resumeAfterPause=handle!=0L&&!last.optBoolean("paused");command("set","pause","yes");emit(false);super.onPause()}
  override fun onResume(){super.onResume();if(::preview.isInitialized)preview.setActive(true);if(resumeAfterPause){command("set","pause","no");resumeAfterPause=false}}
  private fun showSeekPreview(fraction:Float){
@@ -917,5 +1029,5 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   }
   previewPanel.visibility=View.VISIBLE;previewPanel.bringToFront();preview.show(duration*fraction)
  }
- override fun onDestroy(){if(isFinishing)PlayerLaunch.release(intent);imageWorker.shutdownNow();pendingImages.clear();episodeImages.evictAll();if(::preview.isInitialized)preview.close();if(duration>0&&position/duration>=0.95)DownloadStore(this).markWatched(options.optString("downloadId"));if(active?.get()===this){active=null;DownloadStore.playingId=""};breathing?.cancel();handler.removeCallbacksAndMessages(null);sheet?.dismiss();emit(true);release();if(options.optBoolean("deleteWatched")&&options.optString("downloadId").isNotEmpty()&&duration>0&&position/duration>=0.95)DownloadStore(this).remove(options.getString("downloadId"));if(::focus.isInitialized)audio.abandonAudioFocusRequest(focus);super.onDestroy()}
+ override fun onDestroy(){stopRemotePolling();if(isFinishing)PlayerLaunch.release(intent);imageWorker.shutdownNow();pendingImages.clear();episodeImages.evictAll();if(::preview.isInitialized)preview.close();if(duration>0&&position/duration>=0.95)DownloadStore(this).markWatched(options.optString("downloadId"));if(active?.get()===this){active=null;DownloadStore.playingId=""};breathing?.cancel();handler.removeCallbacksAndMessages(null);sheet?.dismiss();emit(true);release();if(options.optBoolean("deleteWatched")&&options.optString("downloadId").isNotEmpty()&&duration>0&&position/duration>=0.95)DownloadStore(this).remove(options.getString("downloadId"));if(::focus.isInitialized)audio.abandonAudioFocusRequest(focus);super.onDestroy()}
 }

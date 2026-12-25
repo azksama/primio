@@ -15,9 +15,24 @@ export type RemotePlayback = {
   videoId: string
   position: number
   duration: number
+  paused?: boolean
   season?: number
   episode?: number
   updatedAt: number
+}
+
+export type RemoteCommandType =
+  | 'pause'
+  | 'toggle_pause'
+  | 'seek'
+  | 'volume'
+  | 'mute'
+  | 'next'
+  | 'close'
+
+export type RemoteCommand = {
+  type: RemoteCommandType
+  delta?: number
 }
 
 export function currentDevicePlatform(): DevicePlatform {
@@ -40,12 +55,56 @@ export function isOtherDevicePlayback(
   )
 }
 
+export function formatTimecode(seconds: number): string {
+  const total = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const rest = total % 60
+  const ss = String(rest).padStart(2, '0')
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${ss}`
+  return `${minutes}:${ss}`
+}
+
+export function remoteCommandPayload(
+  profileId: string,
+  session: string,
+  command: RemoteCommand,
+): { profileId: string; session: string; command: RemoteCommand } {
+  const range = command.type === 'seek' ? 600 : command.type === 'volume' ? 100 : 0
+  const delta =
+    range > 0 && typeof command.delta === 'number' && Number.isFinite(command.delta)
+      ? Math.max(-range, Math.min(range, command.delta))
+      : undefined
+  return {
+    profileId,
+    session,
+    command: delta === undefined ? { type: command.type } : { type: command.type, delta },
+  }
+}
+
+export async function sendRemoteCommand(
+  profileId: string,
+  session: string,
+  token: string,
+  command: RemoteCommand,
+): Promise<boolean> {
+  if (!profileId || !session || !token) return false
+  const result = await api<{ ok?: boolean }>(
+    '/account/presence',
+    'POST',
+    remoteCommandPayload(profileId, session, command),
+    token,
+  ).catch(() => null)
+  return result?.ok === true
+}
+
 /**
  * Polls the account presence relay for an active playback on another platform
  * under the same profile so the user can hand off playback with one tap/click.
  */
 export function useRemotePlayback(scope: string, token: string, active: boolean) {
   const [remote, setRemote] = useState<RemotePlayback | null>(null)
+  const [dismissed, setDismissed] = useState('')
   const platform = currentDevicePlatform()
 
   useEffect(() => {
@@ -98,5 +157,7 @@ export function useRemotePlayback(scope: string, token: string, active: boolean)
   }, [active, platform, scope, token])
 
   const clear = useCallback(() => setRemote(null), [])
-  return { remote, clear }
+  const dismissSession = useCallback((session: string) => setDismissed(session), [])
+  const visible = remote && remote.session !== dismissed ? remote : null
+  return { remote: visible, clear, dismissSession }
 }

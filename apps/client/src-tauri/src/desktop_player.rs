@@ -586,12 +586,18 @@ async fn run(
                             let h=event["data"]["height"].as_u64().unwrap_or(0);
                             if (1..=512).contains(&w) && (1..=512).contains(&h) {
                                 for index in event["data"]["indices"].as_array().into_iter().flatten().take(12).filter_map(Value::as_u64) {
-                                    let Some(url)=extra["episodes"].as_array().and_then(|eps|eps.get(index as usize)).and_then(|ep|ep["thumbnail"].as_str()) else {continue};
+                                    let Some(episode)=extra["episodes"].as_array().and_then(|eps|eps.get(index as usize)) else {continue};
+                                    let thumbnail=episode["thumbnail"].as_str().unwrap_or("").to_owned();
+                                    let fallback=episode["fallbackThumbnail"].as_str().unwrap_or("").to_owned();
+                                    if thumbnail.is_empty() && fallback.is_empty() {continue}
                                     if requested_images.len()>=2048 || !requested_images.insert((index,w,h)) {continue}
-                                    let url=url.to_owned();let directory=episode_image_dir.to_owned();let limit=image_limit.clone();
+                                    let directory=episode_image_dir.to_owned();let limit=image_limit.clone();
                                     image_jobs.spawn(async move {
                                         let Ok(_permit)=limit.acquire_owned().await else {return};
-                                        let _=prepare_episode_image(&url,&directory,index,w as u32,h as u32).await;
+                                        if !thumbnail.is_empty() && prepare_episode_image(&thumbnail,&directory,index,w as u32,h as u32).await.is_ok() {return}
+                                        if !fallback.is_empty() && fallback!=thumbnail {
+                                            let _=prepare_episode_image(&fallback,&directory,index,w as u32,h as u32).await;
+                                        }
                                     });
                                 }
                             }

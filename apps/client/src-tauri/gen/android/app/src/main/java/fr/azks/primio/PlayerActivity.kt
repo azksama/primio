@@ -658,25 +658,28 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   gallery.setOnDismissListener{if(sheet===gallery){sheet=null;showControls()}}
   gallery.show()
  }
- private fun loadEpisodeImage(view:ImageView,url:String){
-  if(isFinishing||isDestroyed||!url.startsWith("https://")||view.tag==url)return
-  val uri=try{java.net.URI(url)}catch(_:Exception){return};if(uri.userInfo!=null)return
-  episodeImages.get(url)?.let{view.tag=url;view.scaleType=ImageView.ScaleType.CENTER_CROP;view.setImageBitmap(it);return}
-  view.tag=url
-  pendingImages[url]?.let{it.add(view);return}
-  pendingImages[url]=mutableListOf(view)
+ private fun loadEpisodeImage(view:ImageView,url:String,fallback:String=""){
+  val target=when{url.startsWith("https://")->url;fallback.startsWith("https://")->fallback;else->return}
+  if(isFinishing||isDestroyed||view.tag==target)return
+  val uri=try{java.net.URI(target)}catch(_:Exception){return};if(uri.userInfo!=null)return
+  episodeImages.get(target)?.let{view.tag=target;view.scaleType=ImageView.ScaleType.CENTER_CROP;view.setImageBitmap(it);return}
+  view.tag=target
+  pendingImages[target]?.let{it.add(view);return}
+  pendingImages[target]=mutableListOf(view)
   imageWorker.execute{
    var bitmap:android.graphics.Bitmap?=null
    try{
-    var imageUrl=java.net.URL(url)
+    var imageUrl=java.net.URL(target)
     for(redirect in 0..3){
     val imageUri=imageUrl.toURI();if(imageUri.scheme!="https"||imageUri.userInfo!=null)break
     val connection=imageUrl.openConnection() as java.net.HttpURLConnection
-    connection.connectTimeout=4000;connection.readTimeout=4000;connection.instanceFollowRedirects=false
+    connection.connectTimeout=8000;connection.readTimeout=8000;connection.instanceFollowRedirects=false
+    connection.setRequestProperty("User-Agent","Primio/"+BuildConfig.VERSION_NAME)
+    connection.setRequestProperty("Accept","image/*")
     try{val status=connection.responseCode
      if(status in listOf(301,302,303,307,308)&&redirect<3){val location=connection.getHeaderField("Location")?:break;imageUrl=java.net.URL(imageUrl,location);continue}
-     if(status==200){val bytes=connection.inputStream.use{stream->val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);while(out.size()<=2_000_000){val n=stream.read(buffer);if(n<0)break;out.write(buffer,0,n)};out.toByteArray()}
-     if(bytes.size<=2_000_000){val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true};android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+     if(status==200){val bytes=connection.inputStream.use{stream->val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);while(out.size()<=4_000_000){val n=stream.read(buffer);if(n<0)break;out.write(buffer,0,n)};out.toByteArray()}
+     if(bytes.size<=4_000_000){val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true};android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
       if(bounds.outWidth in 1..4096&&bounds.outHeight in 1..4096){val decoding=android.graphics.BitmapFactory.Options().apply{inSampleSize=1};while(max(bounds.outWidth,bounds.outHeight)/decoding.inSampleSize>512)decoding.inSampleSize*=2;bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,decoding)}
      }
     }
@@ -684,7 +687,11 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
     }finally{connection.disconnect()}
     }
    }catch(e:Exception){if(BuildConfig.DEBUG)android.util.Log.d("PrimioArtwork",e.javaClass.simpleName)}
-   handler.post{val views=pendingImages.remove(url)?:emptyList();if(!isFinishing&&!isDestroyed){bitmap?.let{episodeImages.put(url,it);views.forEach{v->if(v.tag==url){v.scaleType=ImageView.ScaleType.CENTER_CROP;v.setImageBitmap(it)}}}}}
+   if(bitmap==null&&fallback.startsWith("https://")&&fallback!=target){
+    handler.post{val views=pendingImages.remove(target)?:emptyList();if(!isFinishing&&!isDestroyed)views.forEach{v->if(v.tag==target){v.tag=null;loadEpisodeImage(v,fallback,"")}}}
+    return@execute
+   }
+   handler.post{val views=pendingImages.remove(target)?:emptyList();if(!isFinishing&&!isDestroyed){bitmap?.let{episodeImages.put(target,it);views.forEach{v->if(v.tag==target){v.scaleType=ImageView.ScaleType.CENTER_CROP;v.setImageBitmap(it)}}}}}
   }
  }
  private fun trackName(track:JSONObject,index:Int):String {

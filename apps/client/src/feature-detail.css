@@ -302,3 +302,109 @@ dialog.detail-options .watch-controls .status-choice{padding-right:12px}
 @media(max-width:365px){
  .feature-detail .reviews-summary .secondary{padding-inline:9px;font-size:.82rem}
 }
+
+/* Episode options dialog: hero art, inline description and primary actions. */
+dialog.episode-detail-dialog {
+  padding: 0;
+  overflow: hidden;
+}
+dialog.episode-detail-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+@media (min-width: 800px) {
+  dialog.episode-detail-dialog {
+    width: min(520px, 94vw);
+    max-width: none;
+    max-height: min(90dvh, 840px);
+    border-radius: 22px;
+  }
+}
+.episode-modal-hero {
+  margin: 0;
+  width: 100%;
+  position: relative;
+  flex: none;
+}
+.episode-modal-hero .media-image {
+  width: 100%;
+  aspect-ratio: 16/9;
+  border-radius: 0;
+}
+.episode-modal-hero::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 42%;
+  background: linear-gradient(transparent, var(--surface));
+  pointer-events: none;
+}
+.episode-modal-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  background: #070a0d99;
+  color: #fff;
+  border: 0;
+}
+.episode-modal-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 22px 22px;
+  min-height: 0;
+}
+.episode-modal-body h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.episode-modal-meta {
+  color: var(--muted);
+  font-size: 0.92rem;
+  margin: 6px 0 0;
+}
+.episode-modal-description {
+  color: var(--caption);
+  font-size: 0.98rem;
+  line-height: 1.5;
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+}
+.episode-modal-cta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+.episode-modal-cta .episode-modal-play {
+  flex: 1;
+  margin: 0;
+  min-height: 48px;
+}
+.episode-detail-dialog .episode-modal-cta .personal-score {
+  margin: 0;
+  min-height: 48px;
+  flex: none;
+}
+.episode-detail-dialog .episode-actions {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+@media (max-width: 799px) {
+  dialog.episode-detail-dialog {
+    position: fixed;
+    inset: auto 0 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 90dvh;
+    border-radius: 24px 24px 0 0;
+    border: none;
+  }
+  .episode-modal-body {
+    padding: 16px 20px calc(20px + var(--bottom));
+  }
+}

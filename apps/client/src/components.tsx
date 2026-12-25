@@ -286,7 +286,6 @@ export function Episodes({
 }) {
   const [actions, setActions] = useState<string>()
   const [revealed, setRevealed] = useState<string[]>([])
-  const [synopsis, setSynopsis] = useState<{ title: string; text: string } | null>(null)
   const available = seasons(meta),
     [season, setSeason] = useState(meta.videos?.find(v => v.id === currentId)?.season ?? available.find((s) => s > 0) ?? available[0])
   const focusedSeason=meta.videos?.find(v=>v.id===currentId)?.season
@@ -321,6 +320,23 @@ export function Episodes({
               : t('{n} min regardées', { n: Math.floor(history.position / 60) })
             : undefined
           const fraction = watched ? 1 : viewingFraction(history)
+          const airDate =
+            validDate && (future || !runtime)
+              ? `${future ? t('Prévu le ') : ''}${date.toLocaleDateString(locale(), {
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                  timeZone: 'UTC',
+                })}`
+              : undefined
+          const modalMeta = [
+            runtime,
+            airDate,
+            v.releaseUnconfirmed ? t('Date à confirmer') : null,
+            remaining || null,
+          ]
+            .filter(Boolean)
+            .join(' · ')
           const title = visible
             ? v.title || v.name || t('Épisode')
             : t('Épisode {n}', { n: v.episode ?? 0 })
@@ -363,80 +379,95 @@ export function Episodes({
                 </div>
               </button>
               <button className="icon episode-options" aria-label={t('Options') + ' · ' + title} onClick={() => setActions(v.id)}><EllipsisVertical /></button>
-              {actions === v.id && <DialogShell title={title} onClose={() => setActions(undefined)}>
-              <div className="dialog-head"><h2>{title}</h2><button className="icon" aria-label={t('Fermer')} onClick={() => setActions(undefined)}><X /></button></div>
-              {onRate && <RateButton value={score?.(v.id)} onRate={n=>{onRate(v.id,n);setActions(undefined)}}/>}
-              <div className="episode-actions" onClick={() => setActions(undefined)}>
-                {!spoilers && !watched && (
-                  <button
-                    className="icon glass"
-                    aria-label={t(visible ? 'Masquer les spoilers' : 'Dévoiler cet épisode')}
-                    onClick={() =>
-                      setRevealed((ids) =>
-                        visible ? ids.filter((id) => id !== v.id) : [...ids, v.id],
-                      )
-                    }
-                  >
-                    <Info size={18} />{t(visible ? 'Masquer les spoilers' : 'Dévoiler cet épisode')}
-                  </button>
-                )}
-                <button
-                  className={'episode-watched icon ' + (watched ? 'selected' : '')}
-                  aria-label={(watched ? t('Marquer non vu : ') : t('Marquer comme vu : ')) + title}
-                  aria-pressed={watched}
-                  onClick={() => onToggleWatched(v.id)}
+              {actions === v.id && (
+                <DialogShell
+                  className="episode-detail-dialog"
+                  title={title}
+                  onClose={() => setActions(undefined)}
                 >
-                  <Check size={18} />{t(watched ? 'Marquer non vu' : 'Marquer comme vu')}
-                </button>
-                {visible && (v.overview || v.description) && (
-                  <button
-                    className="icon glass episode-info"
-                    aria-label={t('Synopsis') + ' · ' + (v.title || v.name)}
-                    onClick={() =>
-                      setSynopsis({
-                        title: v.title || v.name || t('Épisode'),
-                        text: cleanDescription(v.overview || v.description || ''),
-                      })
-                    }
-                  >
-                    <Info size={18} />{t('Synopsis')}
-                  </button>
-                )}
-              </div>
-              </DialogShell>}
+                  <div className="episode-modal-hero">
+                    <MediaImage
+                      eager
+                      src={visible ? v.thumbnail : undefined}
+                      fallback={meta.background ?? meta.poster}
+                    />
+                    <button
+                      type="button"
+                      className="icon episode-modal-close"
+                      aria-label={t('Fermer')}
+                      onClick={() => setActions(undefined)}
+                    >
+                      <X />
+                    </button>
+                  </div>
+                  <div className="episode-modal-body">
+                    <h2>
+                      {v.episode ? `${v.episode}. ` : ''}
+                      {title}
+                    </h2>
+                    {modalMeta && <p className="episode-modal-meta">{modalMeta}</p>}
+                    {visible && (v.overview || v.description) && (
+                      <p className="episode-modal-description">
+                        {cleanDescription(v.overview || v.description || '')}
+                      </p>
+                    )}
+                    <div className="episode-modal-cta">
+                      {onRate && (
+                        <RateButton
+                          value={score?.(v.id)}
+                          onRate={(n) => {
+                            onRate(v.id, n)
+                            setActions(undefined)
+                          }}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        className="primary episode-modal-play"
+                        onClick={() => {
+                          setActions(undefined)
+                          onPlay(v.id)
+                        }}
+                      >
+                        <Play size={18} />
+                        {t('Regarder')}
+                      </button>
+                    </div>
+                    <div className="episode-actions" onClick={() => setActions(undefined)}>
+                      {!spoilers && !watched && (
+                        <button
+                          className="icon glass"
+                          aria-label={t(visible ? 'Masquer les spoilers' : 'Dévoiler cet épisode')}
+                          onClick={() =>
+                            setRevealed((ids) =>
+                              visible ? ids.filter((id) => id !== v.id) : [...ids, v.id],
+                            )
+                          }
+                        >
+                          <Info size={18} />
+                          {t(visible ? 'Masquer les spoilers' : 'Dévoiler cet épisode')}
+                        </button>
+                      )}
+                      <button
+                        className={'episode-watched icon ' + (watched ? 'selected' : '')}
+                        aria-label={
+                          (watched ? t('Marquer non vu : ') : t('Marquer comme vu : ')) + title
+                        }
+                        aria-pressed={watched}
+                        onClick={() => onToggleWatched(v.id)}
+                      >
+                        <Check size={18} />
+                        {t(watched ? 'Marquer non vu' : 'Marquer comme vu')}
+                      </button>
+                    </div>
+                  </div>
+                </DialogShell>
+              )}
             </div>
           )
         }}
       />
-      {synopsis && (
-        <EpisodeSynopsis
-          title={synopsis.title}
-          text={synopsis.text}
-          onClose={() => setSynopsis(null)}
-        />
-      )}
     </section>
-  )
-}
-function EpisodeSynopsis({
-  title,
-  text,
-  onClose,
-}: {
-  title: string
-  text: string
-  onClose: () => void
-}) {
-  return (
-    <DialogShell title={title} onClose={onClose}>
-      <div className="dialog-head">
-        <h2>{title}</h2>
-        <button className="icon glass" aria-label={t('Fermer')} onClick={onClose}>
-          <X />
-        </button>
-      </div>
-      <Description text={text} />
-    </DialogShell>
   )
 }
 export function Profiles({

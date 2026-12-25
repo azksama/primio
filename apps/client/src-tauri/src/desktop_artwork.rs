@@ -8,6 +8,7 @@ async fn load_artwork(url: &str, byte_limit: usize) -> Result<image::DynamicImag
         let client = crate::network::client_for(&url).await?;
         let response = client
             .get(url.clone())
+            .header(reqwest::header::ACCEPT, "image/*")
             .send()
             .await
             .map_err(|_| "Artwork unavailable")?;
@@ -67,7 +68,7 @@ pub(super) async fn prepare_episode_image(
     width: u32,
     height: u32,
 ) -> Result<(), String> {
-    let image = load_artwork(url, 2_000_000)
+    let image = load_artwork(url, 4_000_000)
         .await?
         .resize_to_fill(width, height, image::imageops::FilterType::Lanczos3)
         .to_rgba8();
@@ -75,9 +76,13 @@ pub(super) async fn prepare_episode_image(
     tokio::fs::create_dir_all(directory)
         .await
         .map_err(|_| "Artwork cache unavailable")?;
-    tokio::fs::write(
+    let partial = directory.join(format!("episode-{index}-{width}-{height}.bgra.partial"));
+    tokio::fs::write(&partial, data)
+        .await
+        .map_err(|_| "Artwork cache unavailable")?;
+    tokio::fs::rename(
+        &partial,
         directory.join(format!("episode-{index}-{width}-{height}.bgra")),
-        data,
     )
     .await
     .map_err(|_| "Artwork cache unavailable")?;

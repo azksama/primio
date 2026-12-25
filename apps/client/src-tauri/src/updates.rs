@@ -436,6 +436,40 @@ mod tests {
             .is_none());
     }
     #[test]
+    fn accepts_preview_release_manifest_with_prerelease_tag_downloads() {
+        use serde_json::json;
+        let manifest = json!({
+            "version": "1.6.3",
+            "channel": "preview",
+            "notes": "Beta notes",
+            "url": "https://github.com/azksama/primio/releases/tag/v1.6.3-preview.1",
+            "platforms": {
+                "android": {
+                    "url": "https://github.com/azksama/primio/releases/download/v1.6.3-preview.1/Primio-1.6.3-preview.1.apk",
+                    "sha256": "a".repeat(64),
+                    "size": 1_000_000
+                },
+                "windows": {
+                    "url": "https://github.com/azksama/primio/releases/download/v1.6.3-preview.1/Primio-1.6.3-preview.1.exe",
+                    "sha256": "a".repeat(64),
+                    "size": 1_000_000
+                }
+            }
+        });
+        let platform = if cfg!(target_os = "android") {
+            "android"
+        } else {
+            "windows"
+        };
+        let update = parse_update(&manifest, platform, "1.6.1").unwrap().unwrap();
+        assert_eq!(update.version, "1.6.3");
+        assert!(update.url.contains("/v1.6.3-preview.1/"));
+        assert!(update.url.ends_with(&format!(".{}", extension())));
+        assert!(parse_update(&manifest, platform, "1.6.3")
+            .unwrap()
+            .is_none());
+    }
+    #[test]
     fn checksum_task_stays_small_on_the_webview_thread() {
         let update = Update {
             version: "0.2.10".into(),

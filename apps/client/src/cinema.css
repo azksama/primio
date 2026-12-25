@@ -204,6 +204,8 @@ progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
   .poster small {display:none}
   .poster > .media-image,.continue-cover .media-image {border-radius:10px}
   .continue-entry .continue-card > small:last-child,.continue-card .continue-episode {font-size:.8rem}
+  .continue-entry .continue-more {display:none}
+  .continue-card strong {padding-right:0}
   .continue-more {width:36px;min-width:36px;right:-7px;bottom:2px}
   .continue-cover .play-disc {width:32px;height:32px;left:10px;bottom:12px}
   dialog.profile-menu {inset:auto 0 0;margin:0;width:100%;max-width:none}

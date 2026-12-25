@@ -23,7 +23,7 @@ internal class EpisodeGallery(
     queue: JSONArray,
     private val current: String,
     private val party: PartyOverlay?,
-    private val loadImage: (ImageView, String) -> Unit,
+    private val loadImage: (ImageView, String, String) -> Unit,
     private val mark: (JSONObject) -> Unit,
     private val play: (String) -> Unit
 ) : Dialog(player, android.R.style.Theme_Material_NoActionBar_Fullscreen) {
@@ -111,7 +111,7 @@ internal class EpisodeGallery(
             picture.tag=null
             picture.scaleType=ImageView.ScaleType.CENTER
             picture.setImageDrawable(PrimioIconDrawable(player,"play"))
-            loadImage(picture,ep.optString("thumbnail"))
+            loadImage(picture,ep.optString("thumbnail"),ep.optString("fallbackThumbnail"))
             render()
         }
         fun render(){

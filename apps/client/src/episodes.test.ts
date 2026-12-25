@@ -52,6 +52,22 @@ describe('episode queue', () => {
     expect(episodeQueue(rich, 's1e1', Date.now(), true).episodes[0]).toMatchObject({ thumbnail: '', description: '' })
     expect(episodeQueue(rich, 's1e1', Date.now(), true).episodes[0].title).not.toBe('Long episode title')
   })
+  it('falls back from an empty thumbnail to background and exposes a fallback thumbnail', () => {
+    const artwork = { ...meta, background: 'https://example.org/background.jpg', poster: 'https://example.org/poster.jpg', videos: [{ id: 's1e1', title: 'First', season: 1, episode: 1, thumbnail: '' }] }
+    expect(episodeQueue(artwork, 's1e1').episodes[0]).toMatchObject({
+      thumbnail: 'https://example.org/background.jpg',
+      fallbackThumbnail: 'https://example.org/background.jpg',
+    })
+    expect(episodeQueue(artwork, 's1e1', Date.now(), true).episodes[0]).toMatchObject({
+      thumbnail: 'https://example.org/background.jpg',
+      fallbackThumbnail: 'https://example.org/background.jpg',
+    })
+    const posterOnly = { ...meta, poster: 'https://example.org/poster.jpg', videos: [{ id: 's1e1', title: 'First', season: 1, episode: 1 }] }
+    expect(episodeQueue(posterOnly, 's1e1').episodes[0]).toMatchObject({
+      thumbnail: 'https://example.org/poster.jpg',
+      fallbackThumbnail: 'https://example.org/poster.jpg',
+    })
+  })
   it('does not select a future or unconfirmed first episode', () => {
     expect(watchVideoId({ ...meta, videos: [meta.videos[4]] }, [])).toBeUndefined()
     expect(watchVideoId({ ...meta, videos: [{ ...meta.videos[3], releaseUnconfirmed: true }] }, [])).toBeUndefined()

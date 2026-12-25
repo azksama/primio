@@ -362,7 +362,7 @@ local function render_episodes(a,party)
     local sy=ty-54
     local py=ty-128
     local visible_images,requests={},{}
-    local iw,ih=math.floor(tw*scale+.5),math.floor(th*scale+.5)
+    local iw,ih=math.max(1,math.min(512,math.floor(tw*scale+.5))),math.max(1,math.min(512,math.floor(th*scale+.5)))
     artwork_clipping=true;artwork_holes={}
     scrim(a,true,185,.86);scrim(a,false,height*.74,1)
     rect(a,-width,-height,width*1.52,height*3,0,'100B08','35',0,math.min(width*.18,240))
@@ -432,7 +432,7 @@ local function render_episodes(a,party)
         local pos=playing and mp.get_property_number('time-pos',0) or (item.position or 0)
         local fraction=item.watched and 1 or duration>0 and pos/duration or 0
         if focused or over then rect(a,ix-3,ty-3,tw+6,th+6,14,focused and accent or foreground,'00')end
-        if config.episodeImagePath and item.thumbnail and item.thumbnail~='' then
+        if config.episodeImagePath and ((item.thumbnail and item.thumbnail~='') or (item.fallbackThumbnail and item.fallbackThumbnail~='')) then
             local path=config.episodeImagePath..'/episode-'..item.imageIndex..'-'..iw..'-'..ih..'.bgra'
             local info=utils.file_info(path)
             if info and info.size==iw*ih*4 then
@@ -844,7 +844,7 @@ local function render()
     end
     mp.set_property_native('user-data/primio/countdown',{key=countdown_key,elapsed=countdown_elapsed,visible=warning,segment=segment and segment.kind or '',position=pos})
     if party and not pip and (not panel or panel=='party') then party.bubbles(a,width,height) end
-    local clip=#artwork_holes>0 and '{\\iclip(4,'..table.concat(artwork_holes,' ')..')}' or ''
+    local clip=#artwork_holes>0 and '{\\iclip(1,'..table.concat(artwork_holes,' ')..')}' or ''
     overlay.res_x=width;overlay.res_y=height;overlay.data=a.text:gsub('{PRIMIO_ARTWORK_CLIP}',function()return clip end);overlay:update()
 end
 mp.add_forced_key_binding('mouse_move','primio-move',function()

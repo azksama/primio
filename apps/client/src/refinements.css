@@ -584,9 +584,13 @@ dialog.choice-sheet .dialog-head h2 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .continue-entry .continue-more {
+    display: none;
     width: 34px;
     top: auto;
     bottom: 3px;
+  }
+  .continue-card strong {
+    padding-right: 0;
   }
   .episode-image .episode-complete {
     left: 4px;

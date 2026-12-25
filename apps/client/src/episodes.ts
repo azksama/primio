@@ -43,7 +43,10 @@ export function episodeQueue(
         title: hidden
           ? t('Épisode {n}', { n: v.episode ?? 0 })
           : v.title || v.name || t('Épisode'),
-        thumbnail: hidden ? meta.poster ?? '' : v.thumbnail ?? meta.poster ?? '',
+        thumbnail: hidden
+          ? meta.background || meta.poster || ''
+          : v.thumbnail || meta.background || meta.poster || '',
+        fallbackThumbnail: meta.background || meta.poster || '',
         description: hidden ? '' : cleanDescription(v.overview || v.description || ''),
         season: v.season ?? 1,
         episode: v.episode ?? 0,

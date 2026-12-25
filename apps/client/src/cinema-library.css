@@ -119,9 +119,8 @@
   .poster-grid .selectable-poster {display:grid;align-items:center;grid-template-columns:58px 1fr;grid-template-rows:1fr 1fr;gap:0 16px;position:relative;min-height:83px}
   .selectable-poster .media-image {grid-area:1/1/3/2;width:58px}
   .selectable-poster strong,.app.hide-poster-labels .selectable-poster strong {display:block;align-self:end;margin:0 0 3px;font-size:1.1rem}
-  .selectable-poster .library-status {position:static;order:4;align-self:start;margin:0;color:var(--muted);font-size:.9rem}
+  .app:not([data-library-mode=grid]) .selectable-poster:not(:has(.remaining)) strong {grid-row:1/3;align-self:center;margin:0}
   .selectable-poster .remaining {order:4;display:flex;align-self:start;margin-top:4px;font-size:.84rem;white-space:normal}
-  .selectable-poster:has(.remaining) .library-status {display:none}
   .selectable-poster .remaining progress {max-width:38%}
   .selectable-poster .watched-badge {top:0;left:0;right:auto;max-width:64px}
   .release-layout {display:block}

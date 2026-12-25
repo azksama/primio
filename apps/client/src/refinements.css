@@ -581,7 +581,7 @@ dialog.choice-sheet .dialog-head h2 {
     left: calc(50% + 50vw - 52px);
   }
   .app .continue-grid.continue-all {
-    grid-template-columns: repeat(var(--content-columns, 3), minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .continue-entry .continue-more {
     width: 34px;

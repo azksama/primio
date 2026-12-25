@@ -1,9 +1,27 @@
 import { useEffect, useState } from 'react'
 import { metadata } from './addons'
 import { collectionKey } from './library-key'
-import type { Addon, Meta } from './types'
+import { needsCollectionMetadata, numericFields } from './collection-rules'
+import type { Addon, Collection, Meta } from './types'
 
 const cache = new Map<string, { at: number; meta: Meta }>()
+export function shouldPreloadCollections(
+  library: Meta[],
+  collections: Collection[] | undefined,
+  librarySort: string,
+) {
+  return (
+    library.some((m) => !m.poster) ||
+    numericFields.has(librarySort) ||
+    !!collections?.some(
+      (c) =>
+        needsCollectionMetadata(c.rules) ||
+        !!c.items?.length ||
+        (!!c.sort && numericFields.has(c.sort)) ||
+        !!c.sortRules?.some((s) => numericFields.has(s.key)),
+    )
+  )
+}
 export function useCollectionMetadata(library: Meta[], addons: Addon[], enabled: boolean) {
   const [result, setResult] = useState<{
     scope: string

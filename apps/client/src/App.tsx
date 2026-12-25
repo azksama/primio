@@ -15,7 +15,7 @@ import { QuickSearch } from './quick-search'
 import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room, type PartySeed } from './watch-party'
 import { Circles, type Media as CircleMedia } from './circles'
 import { useEvenings, EveningInvitations } from './evenings'
-import { UsersRound, Layers3, FolderPlus, MessageCircle, BookmarkPlus, BookmarkCheck, Star as RatingStar, Clapperboard as TrailerIcon, Play as TrailerPlay } from 'lucide-react'
+import { UsersRound, Layers3, FolderPlus, MessageCircle, BookmarkPlus, BookmarkCheck, Star as RatingStar, Clapperboard as TrailerIcon, Play as TrailerPlay, Share2 } from 'lucide-react'
 import { Captions, ChevronLeft as Previous, ChevronRight as Next, Info as DetailsIcon, Ellipsis } from 'lucide-react'
 import { allowMotion, motionOut, useBannerImage } from './motion'
 import { useFeatured, useFeaturedSwipe, imdbScore } from './featured'
@@ -37,8 +37,8 @@ import { viewingStatus, progressSignature, statusLabel, StatusChoice } from './l
 import { removeProgress } from './progress-deletions'
 import { collectionKey } from './library-key'
 import { SelectablePoster } from './selectable-poster'
-import { collectionMembers, needsCollectionMetadata, sortCollection } from './collection-rules'
-import { useCollectionMetadata } from './collection-metadata'
+import { collectionMembers, sortCollection } from './collection-rules'
+import { shouldPreloadCollections, useCollectionMetadata } from './collection-metadata'
 import { useInterfaceFont } from './interface-font'
 import { recordDiagnostic } from './diagnostics'
 import { useTvMode } from './tv'
@@ -119,7 +119,7 @@ import { listen } from '@tauri-apps/api/event'
 import { retiredThemeIds } from '@primio/sdk/catalog'
 import { activatePlugin, pluginSchema, rankSources, type PrimioPlugin, type WatchOrder } from '@primio/sdk'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
-import { parseDeepLink } from './deeplinks'
+import { detailShareUrl, parseDeepLink } from './deeplinks'
 import { nearEnd, prepareExtras } from './playback-preparation'
 import { skipSegments } from './skip'
 import { Downloads, playerOptions, type OfflineItem } from './downloads'
@@ -607,6 +607,7 @@ export default function App() {
   }, [])
   useEffect(() => {
     if (!ready || !pendingLink) return
+    if (onboarding || profileGate || profileLocked) return
     try {
       const link = parseDeepLink(pendingLink)
       if (link.kind === 'meta' && addonsLoading) return
@@ -628,13 +629,17 @@ export default function App() {
           if (latestState.current.activeProfileId === profileId) setPluginCandidate(availablePlugin(row.manifest))
         }).catch(fail)
       } else {
-        void details({ id: link.id, type: link.type, name: t('Chargement…') })
+        setDetailActions(false)
+        const known =
+          state.library.find(m => m.id === link.id && m.type === link.type) ??
+          catalogue.find(m => m.id === link.id && m.type === link.type)
+        void details(known ?? { id: link.id, type: link.type, name: t('Chargement…') })
       }
     } catch (e) {
       setPendingLink('')
       fail(e)
     }
-  }, [pendingLink, ready, addons, addonsLoading])
+  }, [pendingLink, ready, addons, addonsLoading, onboarding, profileGate, profileLocked, state.library, catalogue])
   useEffect(() => {
     if (!isTauri()) return
     const off = listen<string>('party-closed', event => {
@@ -810,6 +815,10 @@ export default function App() {
 
   const discord = useDiscord(playbackScope, token, ready && !onboarding && !profileGate && !profileLocked && !loggingOut && !expired, playback)
   const unlocked = ready && !onboarding && !profileGate && !profileLocked && !playback
+  useEffect(() => {
+    if (ready && !onboarding && !profileGate && !profileLocked)
+      void import('./collections').catch(() => {})
+  }, [ready, onboarding, profileGate, profileLocked])
   const evenings = useEvenings(ready, token, email, unlocked && !expired, !!circles, language)
   function showCircles(seed?: PartySeed) {
     if (!token || expired) {
@@ -1364,6 +1373,17 @@ export default function App() {
       setManifestCopy(url)
     }
   }
+  async function copyDetail(meta: Meta) {
+    try {
+      const url = detailShareUrl(meta)
+      if (isTauri()) await invoke('copy_text', { text: url })
+      else await navigator.clipboard.writeText(url)
+      setDetailActions(false)
+      notify(t('Lien de la fiche copié'))
+    } catch (e) {
+      fail(e)
+    }
+  }
   async function checkAddon(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
@@ -1615,6 +1635,15 @@ export default function App() {
           }))
         }
       />
+      <button
+        type="button"
+        className="share-title"
+        aria-label={t('Partager')}
+        title={t('Partager')}
+        onClick={() => void copyDetail(selected)}
+      >
+        <Share2 size={19} aria-hidden="true" />
+      </button>
       <RateButton value={state.settings.ratings?.find(r=>r.id===ratingKey(selected))?.score}
         community={!!token} onRate={n=>{setState(s=>rate(s,selected,n));void community.vote(n)}}/>
       <button type="button" className="reviews-toggle" aria-label={t('Avis')+' · '+(community.totals?.reviews??'')}
@@ -1656,9 +1685,13 @@ export default function App() {
     </button>
   )
   const activeCollection = state.collections?.find(c => c.id === collectionId)
-  const collectionMetadata = useCollectionMetadata(state.library, catalogAddons, ready && tab === 'library' &&
-    (state.library.some(m => !m.poster) || ['rating', 'year', 'runtime'].includes(librarySort) || !!state.collections?.some(c => needsCollectionMetadata(c.rules) || c.sortRules?.some(s => ['rating', 'year', 'runtime'].includes(s.key)))))
-  const libraryMetas = [...releases.metas, ...collectionMetadata.metas]
+  const preloadCollections = ready && online && !addonsLoading && !onboarding && !profileGate && !profileLocked &&
+    state.library.length > 0 && shouldPreloadCollections(state.library, state.collections, librarySort)
+  const collectionMetadata = useCollectionMetadata(state.library, catalogAddons, preloadCollections)
+  const libraryMetas = useMemo(
+    () => [...releases.metas, ...collectionMetadata.metas],
+    [releases.metas, collectionMetadata.metas],
+  )
   useEffect(() => {
     if (!collectionMetadata.metas.length) return
     const full = new Map(collectionMetadata.metas.map(m => [collectionKey(m), m]))
@@ -1673,6 +1706,19 @@ export default function App() {
       return changed ? { ...s, library } : s
     })
   }, [collectionMetadata.metas])
+  const preloadedCovers = useRef(new Set<string>())
+  useEffect(() => {
+    if (!unlocked || !state.collections?.length) return
+    for (const collection of state.collections) {
+      const members = collectionMembers(collection, state.library, libraryMetas, state.progress, state.settings)
+      const art = members.find(m => m.background)?.background ?? members.find(m => m.poster)?.poster
+      if (!art || preloadedCovers.current.has(art)) continue
+      preloadedCovers.current.add(art)
+      const image = new Image()
+      image.referrerPolicy = 'no-referrer'
+      image.src = art
+    }
+  }, [unlocked, state.collections, state.library, libraryMetas, state.progress, state.settings])
   const showingLibrary = tab === 'library' && !selected && !pluginPage
   const members = showingLibrary && activeCollection
     ? collectionMembers(activeCollection, state.library, libraryMetas, state.progress, state.settings)
@@ -2774,11 +2820,6 @@ export default function App() {
                           <Check size={14} /> {t('Vu')}
                         </span>
                       )}
-                      <span className="library-status">
-                        {statusLabel(
-                          viewingStatus(m, state.progress, state.settings, releases.metas),
-                        )}
-                      </span>
                       <strong>{m.name}</strong>
                       <Remaining item={continuing.find(p => p.type === m.type && p.id === m.id)} />
                       <small>

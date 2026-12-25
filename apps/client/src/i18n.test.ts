@@ -41,7 +41,7 @@ describe('Application languages and profile images', () => {
       'Vitesse', 'Ajuster à l’écran', 'Remplir l’écran', 'Recherche de téléviseurs…',
       'Fond', 'Jaune', 'Sous-titre ', 'Votre prochaine histoire commence ici.',
       'Openings, endings et récaps · AniSkip', 'Proposer de passer les récaps',
-      'Passer automatiquement les récaps',
+      'Passer automatiquement les récaps', 'Partager', 'Lien de la fiche copié',
     ]
     for (const [language] of appLanguages) {
       if (language === 'fr') continue

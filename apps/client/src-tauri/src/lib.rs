@@ -463,6 +463,11 @@ pub fn run() {
             }
             updates::cleanup(app.handle());
             desktop_downloads::recover(app.handle());
+            #[cfg(target_os = "windows")]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let _ = app.deep_link().register_all();
+            }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 loop {

@@ -1,10 +1,46 @@
 import { t } from './i18n'
 import { manifestUrl } from './addons'
+const detailTypes = ['movie', 'series', 'anime']
+function detailFromPath(path: string): { kind: 'meta'; type: string; id: string } {
+  let parts: string[]
+  try {
+    parts = path.split('/').map(decodeURIComponent)
+  } catch {
+    throw Error(t('Fiche invalide.'))
+  }
+  const [type, id, ...rest] = parts
+  if (rest.length || !detailTypes.includes(type) || !id || id.length > 256)
+    throw Error(t('Fiche invalide.'))
+  return { kind: 'meta', type, id }
+}
+export function detailShareUrl(meta: { type: string; id: string }) {
+  if (!detailTypes.includes(meta.type) || !meta.id || meta.id.length > 256)
+    throw Error(t('Fiche invalide.'))
+  return (
+    'https://primio.azks.fr/watch#detail/' +
+    encodeURIComponent(meta.type) +
+    '/' +
+    encodeURIComponent(meta.id)
+  )
+}
 export function parseDeepLink(
   input: string,
 ): { kind: 'party'; code: string } | { kind: 'circle'; code: string } | { kind: 'addon'; url: string } | { kind: 'meta'; type: string; id: string } | { kind: 'integrations' } | { kind: 'plugin'; id: string } {
   if (input.length > 8192) throw Error(t('Lien trop long.'))
   const u = new URL(input)
+  if (u.protocol === 'https:') {
+    if (
+      u.hostname !== 'primio.azks.fr' ||
+      u.port ||
+      u.pathname !== '/watch' ||
+      u.search ||
+      u.username ||
+      u.password ||
+      !(u.hash === '#detail' || u.hash.startsWith('#detail/'))
+    )
+      throw Error(t('Lien non pris en charge.'))
+    return detailFromPath(u.hash === '#detail' ? '' : u.hash.slice('#detail/'.length))
+  }
   if (!['stremio:', 'primio:'].includes(u.protocol) || u.username || u.password)
     throw Error(t('Lien non pris en charge.'))
   if (u.protocol === 'primio:' && u.hostname === 'party') {
@@ -22,10 +58,7 @@ export function parseDeepLink(
     return { kind: 'plugin', id: u.pathname.slice(1) }
   }
   if (u.protocol === 'primio:' && u.hostname === 'detail') {
-    const [type, id, ...rest] = u.pathname.slice(1).split('/').map(decodeURIComponent)
-    if (rest.length || !['movie', 'series', 'anime'].includes(type) || !id || id.length > 256)
-      throw Error(t('Fiche invalide.'))
-    return { kind: 'meta', type, id }
+    return detailFromPath(u.pathname.slice(1))
   }
   if (u.protocol === 'primio:' && u.hostname === 'addon') {
     const url = u.searchParams.get('url')

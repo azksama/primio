@@ -193,21 +193,22 @@
 .feature-detail .detail-sections .watch-controls,dialog.detail-options .watch-controls{
  display:flex;align-items:center;justify-content:flex-end;gap:clamp(18px,2.4vw,36px);padding:0
 }
-:is(.feature-detail,dialog.detail-options) .watch-controls :is(.choice>.row,.personal-score,.reviews-toggle){
+:is(.feature-detail,dialog.detail-options) .watch-controls :is(.choice>.row,.share-title,.personal-score,.reviews-toggle){
  display:inline-flex;justify-content:center;align-items:center;gap:9px;min-width:0;width:auto;height:44px;min-height:44px;
  font-size:1rem;font-weight:500;white-space:nowrap;letter-spacing:0;color:var(--caption);
  padding:0;margin:0;border:0;box-shadow:none;background:none;border-radius:0;backdrop-filter:none
 }
 :is(.feature-detail,dialog.detail-options) .watch-controls .choice-value{gap:9px;font-size:inherit;font-weight:500;color:inherit;max-width:100%}
 :is(.feature-detail,dialog.detail-options) .watch-controls .choice-value>span{font-size:inherit;color:inherit;font-weight:inherit}
-:is(.feature-detail,dialog.detail-options) .watch-controls :is(.choice-value,.personal-score,.reviews-toggle) svg{
+:is(.feature-detail,dialog.detail-options) .watch-controls :is(.choice-value,.share-title,.personal-score,.reviews-toggle) svg{
  flex:none;color:var(--muted);width:19px;height:19px;stroke-width:1.8
 }
 :is(.feature-detail,dialog.detail-options) .watch-controls .choice-value svg:last-child{width:16px;height:16px;margin-left:2px}
 :is(.feature-detail,dialog.detail-options) .watch-controls .status-choice{position:relative;flex:0 1 auto;padding-right:24px}
 :is(.feature-detail,dialog.detail-options) .watch-controls .status-choice:after{content:'';position:absolute;top:50%;right:0;width:1px;height:18px;background:var(--line);transform:translateY(-50%)}
-:is(.feature-detail,dialog.detail-options) .watch-controls :is(button.row,.personal-score,.reviews-toggle):is(:hover,:focus-visible),
-:is(.feature-detail,dialog.detail-options) .watch-controls .personal-score[data-rated=true] svg{color:var(--accent-ui)}
+:is(.feature-detail,dialog.detail-options) .watch-controls :is(button.row,.share-title,.personal-score,.reviews-toggle):is(:hover,:focus-visible),
+:is(.feature-detail,dialog.detail-options) .watch-controls .personal-score[data-rated=true] svg,
+:is(.feature-detail,dialog.detail-options) .watch-controls .share-title:is(:hover,:focus-visible) svg{color:var(--accent-ui)}
 dialog.detail-options .watch-controls{justify-content:space-between;margin:0 0 12px;gap:10px}
 dialog.detail-options .watch-controls .status-choice{padding-right:12px}
 .feature-detail .episodes-heading .shuffle-episode.icon{background:none;border:0;box-shadow:none;padding:0;min-width:40px}
@@ -290,12 +291,12 @@ dialog.detail-options .watch-controls .status-choice{padding-right:12px}
  dialog.detail-options .watch-controls .status-choice{min-width:0;padding-right:8px}
  dialog.detail-options .status-choice :is(.choice,.row,.choice-value){min-width:0;max-width:100%}
  dialog.detail-options .watch-controls .choice-value>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
- dialog.detail-options .watch-controls :is(.personal-score,.reviews-toggle){flex:none}
+ dialog.detail-options .watch-controls :is(.share-title,.personal-score,.reviews-toggle){flex:none}
 }
 @media(max-width:389px){
  dialog.detail-options[open]{padding-inline:14px}
  dialog.detail-options .watch-controls{gap:6px}
- dialog.detail-options .watch-controls :is(.choice>.row,.personal-score,.reviews-toggle){font-size:.85rem;gap:5px}
+ dialog.detail-options .watch-controls :is(.choice>.row,.share-title,.personal-score,.reviews-toggle){font-size:.85rem;gap:5px}
  dialog.detail-options .watch-controls .choice-value{gap:5px}
 }
 @media(max-width:365px){

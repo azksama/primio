@@ -1,7 +1,7 @@
 import { useProfilePin, PinSettings } from './profile-pin'
 import { applyTheme, resolveTheme } from './themes'
 import { useSwipeNavigation } from './swipe-navigation'
-import { Brand, Navigation, Remaining, episodeCode, seasonLabel } from './cinema'
+import { BannerTitle, Brand, Navigation, Remaining, episodeCode, seasonLabel } from './cinema'
 import { resolveNumbering } from './screen-credits'
 import { CatalogShelf, HomeEditor, useHomeRows } from './home-layout'
 import { RateButton, useTitleVotes } from './profile-actions'
@@ -2191,9 +2191,7 @@ export default function App() {
             {[isAnime(hero) ? t('Anime') : hero.type === 'movie' ? t('Film') : t('Série'),
               hero.genres?.[0] && genreLabel(hero.genres[0]), hero.releaseInfo, seasonLabel(hero)].filter(Boolean).join('   •   ')}
           </span>}
-          <h1 className="serif" data-length={(hero?.name.length ?? 20) > 24 ? 'long' : (hero?.name.length ?? 20) > 11 ? 'medium' : 'short'}>
-            {hero?.name ?? t('Votre cinéma, autrement.')}
-          </h1>
+          <BannerTitle title={hero?.name ?? t('Votre cinéma, autrement.')} />
           {hero && imdbScore(hero)>0 && <span className="hero-rating">IMDb · ★ {imdbScore(hero).toFixed(1)}/10</span>}
           <p>{hero?.description || (!hero && t('Tous vos univers, au même endroit.'))}</p>
           <div className="hero-actions">
@@ -2397,7 +2395,6 @@ export default function App() {
           <SlidersHorizontal size={21} />
         </button>
         </div>
-        <AdvancedFilters open={advancedSearchOpen} value={discoveryFilters} onChange={setDiscoveryFilters} />
         <div className="browse-tools">
           <div className="chips type-chips" role="group" aria-label={t('Type')}>
             {[['all', t('Tous')], ['movie', t('Films')], ['series', t('Séries')], ['anime', t('Animes')]].map(([id, label]) =>
@@ -2513,6 +2510,7 @@ export default function App() {
           </button>
         </div>
         </div>
+        <AdvancedFilters open={advancedSearchOpen} value={discoveryFilters} onChange={setDiscoveryFilters} />
         <Suspense fallback={searching || advancedSearchOpen ? <div className="muted" role="status">{t('Chargement…')}</div> : null}>
           <SearchPanel
             active={searching}
@@ -4101,7 +4099,7 @@ export default function App() {
         />
       )}
       {unlocked && handoff.remote && (
-        <HandoffControls
+        <HandoffControls key={handoff.remote.session}
           remote={handoff.remote}
           profileId={state.activeProfileId}
           token={token}

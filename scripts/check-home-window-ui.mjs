@@ -51,18 +51,38 @@ try {
   await page.keyboard.press('F11')
   await expect(fullscreen).toHaveAttribute('aria-pressed', 'false')
   expect(await hero.evaluate(el => el.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true,cancelable:true,button:2})))).toBe(false)
+  const windowRow = async () => {
+    const [bar, controls, logo] = await Promise.all(['.bottom-nav', '.window-actions', '.brand-link'].map(s=>page.locator(s).boundingBox()))
+    expect(controls.y + controls.height / 2).toBeCloseTo(bar.y + bar.height / 2, 0)
+    expect(logo.x + logo.width / 2).toBeCloseTo(1000, 0)
+  }
+  await windowRow()
+  const banner = page.locator('.hero')
+  const bannerHeight = (await banner.boundingBox()).height
   const selected = await hero.innerText()
   const count = await page.locator('.hero-dot').count()
   expect(count).toBeGreaterThan(1)
   for (let i=0; i<count; i++) {
     await page.clock.fastForward(15100)
     await expect(page.locator('.hero-dot[aria-pressed="true"]')).toHaveCount(1)
+    expect((await banner.boundingBox()).height).toBe(bannerHeight)
   }
   await expect(hero).toContainText('Film ')
   await expect.poll(() => hero.innerText()).not.toBe(selected)
   await page.locator('.hero-details').click()
   await page.locator('.detail-art img').first().waitFor()
   await page.locator('.detail-skeleton').waitFor({state:'hidden'})
+  await windowRow()
+  const rail = page.locator('.nav-back,.nav-tools .nav-search,.nav-tools .nav-download,.nav-tools .nav-profile')
+  await expect(rail).toHaveCount(4)
+  for (const button of await rail.all()) {
+    await expect(button).toBeVisible()
+    expect(await button.boundingBox()).toMatchObject({x:16,width:42,height:42})
+    await expect(button).toHaveCSS('border-radius','16px')
+    if (!await button.locator('img').count()) {
+      expect(await button.locator('svg').boundingBox()).toMatchObject({width:20,height:20})
+    }
+  }
   const scroll = page.locator('.page-slide')
   await scroll.evaluate(el => el.scrollTop=96)
   const top = await scroll.evaluate(el => el.scrollTop)
@@ -92,6 +112,15 @@ try {
   await capture('related-pager')
   await pager.locator('button').first().click()
   await expect.poll(() => row.evaluate(el=>el.scrollLeft)).toBe(0)
+  const bounds = await row.boundingBox()
+  const y = Math.max(bounds.y, 90) + 60
+  await page.mouse.move(bounds.x + bounds.width * .7, y)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + bounds.width * .3, y, {steps: 10})
+  await page.mouse.up()
+  await expect.poll(() => row.evaluate(el=>el.scrollLeft)).toBeGreaterThan(0)
+  await expect(page.locator('.detail-sections nav')).toBeVisible()
+  expect(await scroll.evaluate(el=>el.scrollTop)).toBe(before)
   expect(errors).toEqual([])
   console.log('PASS banner upgrade, fallback and cycle, fullscreen bridge, right click, stationary detail tabs and related scrolling')
 } finally {

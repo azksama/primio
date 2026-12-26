@@ -123,15 +123,27 @@ async function run(outro) {
     const scale=(await get('user-data/primio/ui')).scale, height=size.h/scale
     const width=size.w/scale, inset=Math.min(width*.22,width>=970?120:92)
     const mx=Math.round(size.w*.6), my=Math.round((height-128)*scale)
-    await command('mouse',mx,my)
-    await command('keypress','mouse_move')
     const target=(mx/scale-inset)/(width-2*inset)*((await get('duration'))-.001)
     const seconds=Math.floor(target)
-    const previewStart=performance.now()
-    await until(()=>fs.stat(path.join(output,'preview.bgra.'+seconds+'.bgra')),info=>info.size===129600,20000)
-    await until(async()=>{await command('mouse',mx,my);await command('keypress','mouse_move');return get('user-data/primio/preview')},preview=>preview?.visible&&preview.seconds===seconds&&Math.abs(preview.x-(mx-120))<2,20000)
+    const samples=[]
+    for (const ratio of [.23,.55,.44,.7,.37,.65,.49,.8,.6]) {
+      const px=Math.round(size.w*ratio)
+      const key=Math.floor((px/scale-inset)/(width-2*inset)*((await get('duration'))-.001))
+      const start=performance.now()
+      await command('mouse',px,my)
+      await command('keypress','mouse_move')
+      let state
+      do {
+        state=await get('user-data/primio/preview')
+        if(state?.visible&&state.seconds===key&&!state.loading)break
+        await delay(1)
+      } while(performance.now()-start<2000)
+      assert.ok(state?.visible&&state.seconds===key&&!state.loading,'ready frame '+key)
+      samples.push(performance.now()-start)
+    }
     const preview=await get('user-data/primio/preview')
-    const previewMs=performance.now()-previewStart
+    assert.equal(preview.seconds,seconds)
+    const previewMs=[...samples].sort((a,b)=>a-b)[4]
     assert.ok(Math.abs(preview.x-(mx-120))<2,'Thumbnail follows the seek cursor horizontally')
     const captionTop=(height-128-68)*scale
     assert.ok(preview.y+135<=captionTop,'Thumbnail must leave the entire timestamp and delta visible')
@@ -188,7 +200,7 @@ async function run(outro) {
     await until(()=>get('sub-text'),text=>text?.includes('Subtitle timing proof'))
     await command('set_property','sub-delay',0)
     await command('set_property','sid','no')
-    await fs.writeFile(path.join(output,'results.json'),JSON.stringify({cached,preloadMs,previewMs,timelineDrag:true,subtitleDelay:true},null,2))
+    await fs.writeFile(path.join(output,'results.json'),JSON.stringify({cached,preloadMs,previewMs,samples,timelineDrag:true,subtitleDelay:true},null,2))
 
     await command('keypress','z')
     await until(()=>get('panscan'),value=>value===1)

@@ -7,7 +7,7 @@ import net from 'node:net'
 import path from 'node:path'
 
 // Local synthetic/trailer fixture only. No account, addon, provider or production mutation.
-const root = path.resolve('tmp/audit-2026-10-04/windows-preview-performance')
+const root = path.resolve(process.env.PRIMIO_PERF_OUT ?? 'tmp/audit-2026-10-04/windows-preview-performance')
 const media = path.resolve(process.env.PRIMIO_PERF_MEDIA ?? 'tmp/player-tests/trailer.mp4')
 const executable = path.resolve('apps/client/src-tauri/resources/windows/mpv/primio-player.exe')
 const seconds = Number(process.env.PRIMIO_PERF_SECONDS ?? 24)
@@ -116,7 +116,7 @@ async function run(transport, preload, closeDuringWarmup = false) {
   const sampler = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
     '-File', samplerPath, '-PrimioPid', String(child.pid), '-SamplePath', samplesPath, '-StopPath', stop],
   { windowsHide: true, stdio: 'ignore' })
-  let socket, sequence = 0, buffer = '', samples = [], initial, final, measuredMs = 0, partialFramesOnClose = 0
+  let socket, sequence = 0, buffer = '', samples = [], initial, final, measuredMs = 0, partialStripsOnClose = 0
   const pending = new Map()
   try {
     socket = await until(() => new Promise((resolve, reject) => {
@@ -165,9 +165,9 @@ async function run(transport, preload, closeDuringWarmup = false) {
     } else if (closeDuringWarmup) {
       const warming = await until(async () => ({
         cache: await get('user-data/primio/preview-cache'),
-        files: (await fs.readdir(folder)).filter(name => name.startsWith('preview') && name.endsWith('.jpg')),
+        files: (await fs.readdir(folder)).filter(name => name.startsWith('preview.strip-') && name.endsWith('.bgra')),
       }), state => state.cache?.running && state.files.length > 0, 12000)
-      partialFramesOnClose = warming.files.length
+      partialStripsOnClose = warming.files.length
       final = await snapshot()
     } else {
       const deadline = performance.now() + seconds * 1000
@@ -206,7 +206,7 @@ async function run(transport, preload, closeDuringWarmup = false) {
   })
   const cacheDurations = samples.map(s => s['demuxer-cache-duration']).filter(Number.isFinite)
   const result = { label, observationSeconds: measuredMs / 1000, wallMs: performance.now() - started,
-    ...(closeDuringWarmup ? { partialFramesOnClose } : {}),
+    ...(closeDuringWarmup ? { partialStripsOnClose } : {}),
     ...(bufferPressure ? { pressure: { previewOpened, previewClosed, previewTransferred,
       reserveOnCancellation: final['demuxer-cache-duration'], bufferingOnCancellation: final['paused-for-cache'] } } : {}),
     playingSeconds: final['time-pos'] - initial['time-pos'],

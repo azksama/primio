@@ -19,6 +19,7 @@ async function setup(page, language = 'en') {
         const state = JSON.parse(value)
         state.settings.uiLanguage = language
         state.settings.interfaceFont = 'manrope'
+        state.settings.swipeNavigation = true
         state.profiles.forEach(profile => { profile.settings = state.settings })
         return JSON.stringify(state)
       }
@@ -63,19 +64,35 @@ try {
     await expect(hero).not.toHaveAttribute('data-category', second)
     await pause.click()
     const box = await hero.boundingBox(), selected = await hero.getAttribute('data-category')
+    const activeSlide = await dots.evaluateAll(nodes => nodes.findIndex(node => node.getAttribute('aria-pressed') === 'true'))
+    expect(activeSlide).toBeGreaterThanOrEqual(0)
     const nav = await page.locator('.cinema-nav').boundingBox()
     if (width >= 800) {
       expect(box.x).toBeLessThanOrEqual(1)
       for (const button of await page.locator('.bottom-nav button').all()) {
         const bounds = await button.boundingBox()
-        expect(bounds.y + bounds.height).toBeLessThanOrEqual(nav.y + nav.height + 1)
+        if (width < 1100) {
+          expect(bounds.y).toBeGreaterThan(800)
+          expect(bounds.y + bounds.height).toBeLessThan(900)
+        } else {
+          expect(bounds.y + bounds.height).toBeLessThanOrEqual(nav.y + nav.height + 1)
+        }
       }
     }
     const swipeY = Math.max(box.y + 110, nav.y + nav.height + 25)
     await swipe(page, box.x + box.width * .8, box.x + box.width * .2, swipeY)
     await expect(hero).not.toHaveAttribute('data-category', selected)
     await expect(hero).toBeVisible() // Swiping the carousel does not navigate away from Home.
+    const nextTitle = await hero.locator('h1').textContent()
     await swipe(page, box.x + box.width * .2, box.x + box.width * .8, swipeY)
+    if (width < 1100) { // Android uses the rightward gesture for quick access.
+      const dock = page.locator('dialog.home-dock')
+      await expect(dock).toBeVisible()
+      await expect(hero.locator('h1')).toHaveText(nextTitle)
+      await page.keyboard.press('Escape')
+      await expect(dock).toHaveCount(0)
+      await dots.nth(activeSlide).click()
+    }
     await expect(hero).toHaveAttribute('data-category', selected)
     const shelf = page.locator('.shelf').filter({ has: page.getByRole('heading', { name: 'Continue watching', exact: true }) })
     await expect(shelf.locator('.continue-card')).toHaveCount(10)
@@ -134,7 +151,8 @@ try {
     await expect(page.locator('.random-draw')).toHaveCount(0)
     await page.locator('.bottom-nav button').nth(1).click()
     await page.locator('.search-filter-toggle').click()
-    await expect(page.locator('.random-draw')).toHaveText(label)
+    await expect(page.locator('.random-draw')).toHaveAccessibleName(label)
+    await expect(page.locator('.random-draw')).toHaveText('')
     results.push({ language, surpriseTranslated: true, genresLocalized: true })
     await page.close()
   }

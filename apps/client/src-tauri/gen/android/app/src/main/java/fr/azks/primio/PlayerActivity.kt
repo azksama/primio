@@ -479,8 +479,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   root.addView(seekFeedback,FrameLayout.LayoutParams(dp(144),dp(64),Gravity.CENTER_VERTICAL or Gravity.START))
   brightnessIndicator=PrimioLevelIndicator(this,"brightness",tr("Luminosité"))
   volumeIndicator=PrimioLevelIndicator(this,"volume",tr("Volume"))
-  root.addView(brightnessIndicator,FrameLayout.LayoutParams(dp(60),dp(204),Gravity.CENTER_VERTICAL or Gravity.START).apply{leftMargin=dp(28)})
-  root.addView(volumeIndicator,FrameLayout.LayoutParams(dp(60),dp(204),Gravity.CENTER_VERTICAL or Gravity.END).apply{rightMargin=dp(28)})
+  root.addView(brightnessIndicator,FrameLayout.LayoutParams(dp(54),dp(192),Gravity.CENTER_VERTICAL or Gravity.START).apply{leftMargin=dp(28)})
+  root.addView(volumeIndicator,FrameLayout.LayoutParams(dp(54),dp(192),Gravity.CENTER_VERTICAL or Gravity.END).apply{rightMargin=dp(28)})
   skipButton=PrimioShortcut(this,tr("Passer l’intro")){currentSegment?.let{command("seek",it.optDouble("end").toString(),"absolute");skipped.add(it.optDouble("start"))}}
   skipButton.visibility=View.GONE
   root.addView(skipButton,FrameLayout.LayoutParams(-2,dp(48),Gravity.BOTTOM or Gravity.END).apply{rightMargin=dp(28);bottomMargin=dp(144)})

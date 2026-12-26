@@ -1,13 +1,45 @@
-/* The window controls stay in the native drag region, above the artwork. */
+/* Keep the titlebar out of layout. Only the free strip and the buttons
+   receive pointer events, leaving navigation and dialogs interactive. */
 .desktop .window-bar { background:transparent }
 .desktop:has(.cinema-nav.nav-main) { --bar:0px }
-.desktop:has(.cinema-nav.nav-main) .window-bar { position:fixed;inset:0 0 auto;height:36px;pointer-events:none }
+.desktop:has(.cinema-nav.nav-main) .window-bar { position:fixed;inset:0 0 auto;height:var(--nav);align-items:center;pointer-events:none }
 .desktop:has(.cinema-nav.nav-main) .desktop-workspace {grid-row:2}
-.desktop .window-drag {height:22px;pointer-events:auto}
-.desktop .window-actions {height:36px;pointer-events:auto;gap:0;padding:0}
-.desktop .window-actions button {width:46px;border-radius:0}
-.desktop .window-actions svg {width:15px;height:15px}
-.desktop .window-actions .window-fullscreen svg {width:17px;height:17px}
+.desktop .window-drag {height:16px;align-self:flex-start;pointer-events:auto}
+.desktop .window-actions {height:36px;pointer-events:auto;gap:2px;padding:0 10px 0 0;align-items:center}
+.desktop .window-actions button {color:var(--text);width:44px;height:34px;min-height:0;border-radius:20px;padding:0}
+.desktop .window-actions svg {width:18px;height:18px;stroke-width:2.35}
+@media(min-width:800px){
+ .desktop:has(.nav-main) .window-actions {height:44px;padding-right:clamp(16px,2.1vw,38px)}
+ .desktop:has(.nav-main) .window-actions button {height:42px;border-radius:22px}
+ .desktop:has(.nav-main) .window-actions .window-close:hover {color:white}
+ .desktop .cinema-nav.nav-main .brand-link {margin:0}
+ .desktop .cinema-nav.nav-main .nav-back {position:absolute;left:var(--rail-left);top:50%;translate:0 -50%;margin:0}
+ .desktop .nav-main .bottom-nav button {border-radius:16px}
+}
+@media(min-width:800px) and (max-width:1099px){
+ .desktop .cinema-nav.nav-main .bottom-nav {gap:clamp(9px,1.4vw,16px)}
+ .desktop .cinema-nav.nav-main .bottom-nav button {padding:0;font-size:clamp(12px,1.49vw,15px)}
+ .desktop .cinema-nav.nav-main .cinema-brand {font-size:26px}
+ .desktop .window-actions button {width:39px}
+}
+@media(max-width:799px){
+ .desktop:has(.nav-main) .window-bar {height:34px}
+ .desktop:has(.nav-main) .cinema-nav {padding-top:32px;height:calc(var(--nav) + 32px)}
+}
+.scrolled .cinema-nav.nav-main {background:none;border-bottom:0}
+.scrolled .cinema-nav.nav-main:before {
+ content:'';position:absolute;inset:0 0 -38px;pointer-events:none;z-index:-1;
+ background:color-mix(in srgb,var(--background) 48%,transparent);
+ backdrop-filter:blur(20px) saturate(125%);mask-image:linear-gradient(black 42%,#000b 66%,transparent)
+}
+@media(max-width:799px){
+ .cinema .cinema-nav .nav-back svg,.cinema .detail-toolbar .back-button svg {width:22px;height:22px}
+ .cinema .feature-detail .detail-toolbar .back-button.icon,.desktop .cinema-nav.nav-main .nav-back {
+   background:color-mix(in srgb,var(--background) 78%,transparent);border:1px solid var(--line);
+   width:44px;height:44px;border-radius:15px;backdrop-filter:blur(14px);filter:none
+ }
+ .cinema .feature-detail .detail-toolbar .back-button.icon:is(:hover,:active) {background:var(--raised);color:var(--accent-ui)}
+}
 .desktop .window-actions button:disabled{opacity:.4;pointer-events:none}
 .hero > .banner-art {overflow:hidden}
 .hero > .banner-art img.banner-ambient {position:absolute;inset:0;object-fit:cover;filter:blur(32px) brightness(.6);transform:scale(1.13)}
@@ -17,21 +49,25 @@
 }
 .mobile-access,.dock-handle,.cinema-nav[data-page=home] .nav-notifications {display:none}
 @media(min-width:800px){
-  html:not(.native-android) .app:has(.nav-main) {--gutter:max(80px,5.8vw)}
+  html:not(.native-android) .app:has(.nav-main) {--gutter:max(80px,5.8vw);--rail-left:16px;--rail-button:42px}
   html:not(.native-android) .nav-main .brand-link {position:absolute;left:50%;transform:translateX(-50%)}
-  html:not(.native-android) .nav-main .nav-tools {position:fixed;left:12px;bottom:20px;flex-direction:column;gap:8px;color:var(--text)}
-  .nav-main .nav-tools :is(.icon,.nav-profile),.dock-handle {width:48px;height:48px;justify-content:center;padding:0;background:color-mix(in srgb,var(--background) 78%,transparent);border:1px solid var(--line);border-radius:15px}
-  .nav-main .nav-tools .nav-profile {border:none;background:none}
+  html:not(.native-android) .nav-main .nav-tools {position:fixed;left:var(--rail-left);bottom:20px;flex-direction:column;gap:12px;color:var(--text)}
+  html:not(.native-android) .cinema-nav.nav-main :is(.nav-back,.nav-tools .icon,.nav-profile),.dock-handle {
+    width:var(--rail-button);height:var(--rail-button);min-width:0;min-height:0;
+    justify-content:center;padding:0;border:1px solid var(--line);border-radius:16px;
+    background:color-mix(in srgb,var(--background) 78%,transparent);backdrop-filter:blur(14px)
+  }
+  html:not(.native-android) .cinema-nav.nav-main :is(.nav-back,.nav-tools .icon) svg {width:20px;height:20px}
   .nav-main .nav-profile svg,.nav-main .nav-profile:before {display:none}
   .nav-main .nav-avatar {width:36px;height:36px}
   html:not(.native-android):has(.nav-main) dialog.profile-menu {inset:auto auto 20px 76px}
-  html:not(.native-android) .dock-handle {display:grid;place-items:center;position:fixed;z-index:32;left:14px;top:50%;transform:translateY(-50%);width:44px;height:68px;border-radius:12px;backdrop-filter:blur(14px)}
+  html:not(.native-android) .dock-handle {display:grid;place-items:center;position:fixed;z-index:32;left:var(--rail-left);top:50%;transform:translateY(-50%);height:68px}
   .dock-handle i,.dock-line i {position:absolute;right:7px;top:10px;width:7px;height:7px;background:var(--accent);border-radius:50%}
-  .dock-handle:hover,.nav-main .nav-tools .icon:hover {background:var(--raised);color:var(--accent-ui)}
+  .dock-handle:hover,html:not(.native-android) .cinema-nav.nav-main :is(.nav-back,.nav-tools .icon,.nav-profile):hover {background:var(--raised);color:var(--accent-ui)}
   .dock-handle[aria-expanded=true] {visibility:hidden}
 }
 @media(min-width:800px) and (max-width:1099px){
-  html:not(.native-android) .nav-main {padding-left:22px}
+  html:not(.native-android) .nav-main {padding-left:76px}
   .nav-main .bottom-nav {gap:clamp(10px,1.8vw,22px)}
   .nav-main .bottom-nav button {font-size:clamp(.8rem,1.51vw,1rem)}
 }
@@ -40,13 +76,25 @@
   html:not(.native-android) .nav-main .nav-tools {gap:2px;bottom:6px}
 }
 /* Floating navigation and search share a translucent edge and a saturated blur. */
-html:not(.desktop) .app:has(.nav-main.nav-pill) {padding-bottom:calc(98px + var(--bottom))}
+html:not(.desktop) .app:has(.nav-main.nav-pill) {padding-bottom:calc(var(--pill-height) + var(--pill-offset) + 18px)}
+html:not(.desktop) .app:has(.nav-main.nav-pill):has(.handoff-dock) {padding-bottom:calc(var(--pill-height) + var(--pill-offset) + 90px)}
 .nav-pill[data-page=home] .brand-link {display:none}
 .nav-pill .mobile-access {display:flex;align-items:center;padding:0;height:100%}
 .nav-pill .bottom-nav svg {display:block;width:22px;height:22px}
-.cinema-nav.nav-main.nav-pill .bottom-nav {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:64px;width:min(430px,calc(100% - 40px));inset:auto 0 max(14px,calc(var(--bottom) + 10px));position:fixed;margin:auto;gap:0;padding:6px 7px;border-radius:60px;border:0;box-shadow:0 6px 18px #01051142,inset 0 1px 1.5px #fff3,inset 0 -1px 1px #e3f5ff1c;background:linear-gradient(164deg,#cae4ff39,#8fa6c033 21%,#1e2c4270 58%,#7b8fa539),#0b11174d;backdrop-filter:blur(18px) saturate(145%)}
-.cinema-nav.nav-main.nav-pill .bottom-nav button {flex-direction:column;height:52px;gap:2px;color:#f6fafc;border-radius:60px;opacity:1;text-shadow:0 1px 2px #12192366;font-size:.75rem}
-.cinema-nav.nav-main.nav-pill .bottom-nav button.active {color:var(--accent-ink);background:linear-gradient(171deg,color-mix(in srgb,var(--accent),white 65%),var(--accent) 64%,color-mix(in srgb,var(--accent),#bd7900 30%));box-shadow:0 2px 8px #100b0550,inset 0 0 0 1px #fff5c990,inset 0 1px 1px #fffa;text-shadow:none}
+:root {--pill-offset:max(14px,calc(var(--bottom) + 10px));--pill-height:66px}
+.cinema-nav.nav-main.nav-pill .bottom-nav {
+ display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:fixed;inset:auto 0 var(--pill-offset);
+ width:min(430px,calc(100% - 32px));height:var(--pill-height);margin:auto;gap:0;padding:6px 7px;
+ border:0;border-radius:40px;box-shadow:0 8px 26px #0005,inset 0 1px 1px #ffffff18;
+ background:linear-gradient(164deg,#ffffff12,transparent 58%),#101318cb;backdrop-filter:blur(22px) saturate(140%)
+}
+.cinema-nav.nav-main.nav-pill .bottom-nav button {
+ display:flex;align-items:center;justify-content:center;flex-direction:column;min-width:0;width:100%;margin:0;
+ height:100%;min-height:0;padding:0 2px;gap:3px;color:#f6fafc;border-radius:32px;opacity:1;
+ font-size:clamp(11px,3.1vw,13px);line-height:1.15;font-weight:650
+}
+.cinema-nav.nav-main.nav-pill .bottom-nav button span {display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cinema-nav.nav-main.nav-pill .bottom-nav button.active {color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent);box-shadow:none;text-shadow:none}
 .cinema-nav.nav-main.nav-pill .bottom-nav button.active:after {display:none}
 .cinema-nav.nav-main.nav-pill .bottom-nav button.active svg {color:inherit}
 /* The dialog is anchored by the input, independently of the height of results. */
@@ -225,4 +273,47 @@ dialog.sections-editor .home-save .primary {background:var(--accent);color:var(-
   .section-fields .icon {width:40px}
   .sections-editor .home-save {padding:14px;gap:6px}
   dialog.sections-editor .home-save button {padding:10px 12px;font-size:.9rem;gap:6px}
+}
+/* Reserve the complete banner before fetching artwork and ratings. */
+.app .hero {
+ height:clamp(532px,37vw,680px);min-height:0;max-height:none;box-sizing:border-box;
+ padding-block:calc(var(--nav) + 28px) 68px
+}
+.app .hero .hero-copy {height:100%;justify-content:center}
+.app .hero .hero-copy > * {flex-shrink:0}
+.app .hero .hero-copy h1.serif {
+ display:block;width:100%;line-height:1.04;overflow:visible;
+ word-break:normal;overflow-wrap:normal;hyphens:none;text-wrap:balance
+}
+.app .hero .hero-copy .eyebrow {max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app .hero-actions :is(.primary,.hero-details) {border-radius:32px}
+@media(max-width:799px){
+ .app .hero {height:calc(clamp(442px,60svh,510px) + var(--inset));padding-block:calc(120px + var(--inset)) 54px}
+ .app .hero .hero-copy {justify-content:flex-end}
+ .app .hero-actions {gap:12px}
+ .cinema .browse-tools .type-chips {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding-inline:0}
+ .cinema .browse-tools .type-chips button {padding:0 3px;min-width:0;font-size:clamp(.78rem,3.8vw,1rem)}
+ .cinema .browse-tools .type-chips button:last-child {margin:0}
+}
+@media(max-height:460px) and (max-width:799px){
+ .app .hero {height:calc(375px + var(--inset));padding-top:calc(80px + var(--inset))}
+}
+[data-dragging=true] {scroll-behavior:auto!important;scroll-snap-type:none!important;user-select:none}
+[data-dragging=true], [data-dragging=true] * {cursor:grabbing!important}
+:is(.poster-rail,.continue-grid,.episode-list,.related-titles,.episode-ranges,.cast-list) img {-webkit-user-drag:none}
+.dock-body .dock-heading,.dock-body .dock-all {padding:0 13px;border-radius:16px}
+.dock-body .dock-close {right:0;border-radius:22px}
+.dock-body .dock-close span {padding:0 12px}
+.dock-body .dock-line {min-height:72px;margin:4px 0;padding:9px 12px;gap:13px;border-radius:17px}
+.dock-body .dock-line:not(.release) {background:#ffffff06;border:1px solid var(--line)}
+.dock-body .dock-line:has(> i) {background:color-mix(in srgb,var(--accent) 6%,transparent);border-color:color-mix(in srgb,var(--accent) 16%,transparent);padding-right:30px}
+.dock-body .dock-line>i {right:13px;top:21px}
+.dock-body .dock-line .media-image {border-radius:11px}
+.dock-body .dock-line:not(.release) strong {color:var(--text)}
+.dock-body .dock-line:not(.release) small {margin-top:4px}
+.dock-body .dock-health {padding:2px 12px}
+.dock-body .dock-health>span {flex-wrap:wrap}
+.dock-body .dock-health span span {font-variant-numeric:tabular-nums;color:var(--muted)}
+@media(max-width:799px){
+ .dock-body .dock-today .dock-line {padding:6px}
 }

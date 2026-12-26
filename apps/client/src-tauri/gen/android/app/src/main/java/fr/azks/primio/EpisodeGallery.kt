@@ -64,9 +64,9 @@ internal class EpisodeGallery(
     private fun itemTitle(ep:JSONObject) = ep.optString("title").ifBlank { tr("Épisode") }
     private fun index(ep:JSONObject) = ep.optInt("episode")
     private fun seasonTitle(n:Int) = if(n==0) tr("Hors-série") else PrimioI18n.text(player,"Saison {n}",mapOf("n" to n))
-    private fun border(active:Boolean) = GradientDrawable().apply {
+    private fun border(active:Boolean,hovered:Boolean) = GradientDrawable().apply {
         cornerRadius=11.dp.toFloat()
-        if(active)setStroke(2.dp,palette.accent)
+        if(active)setStroke(2.dp,palette.accent) else if(hovered)setStroke(1.dp,0xafffffff.toInt())
     }
 
     private inner class Card : RecyclerView.ViewHolder(LinearLayout(player)) {
@@ -87,7 +87,7 @@ internal class EpisodeGallery(
             frame.clipToOutline=true
             frame.addView(picture,FrameLayout.LayoutParams(-1,-1))
             for(v in listOf(tick,now)){
-                v.background=ColorDrawable(0x9a000000.toInt())
+                v.background=GradientDrawable().apply { setColor(0xb5101113.toInt());cornerRadius=14.dp.toFloat() }
                 v.setPadding(6.dp,2.dp,6.dp,2.dp)
                 frame.addView(v,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START).apply{ leftMargin=7.dp;topMargin=7.dp })
             }
@@ -97,6 +97,10 @@ internal class EpisodeGallery(
             caption.ellipsize=TextUtils.TruncateAt.END
             caption.gravity=Gravity.CENTER_VERTICAL
             cell.addView(caption,LinearLayout.LayoutParams(-1,34.dp))
+            cell.setOnHoverListener { _,event ->
+                frame.foreground=border(entry===selected,event.action!=android.view.MotionEvent.ACTION_HOVER_EXIT)
+                false
+            }
             cell.setOnClickListener {
                 val ep=entry?:return@setOnClickListener
                 if(selected===ep) choose(ep) else select(ep)
@@ -126,7 +130,7 @@ internal class EpisodeGallery(
             val isCurrent=ep.optString("id")==current
             val watched=ep.optBoolean("watched")
             val active=selected===ep
-            frame.foreground=border(active)
+            frame.foreground=border(active,cell.isHovered)
             caption.setTextColor(if(active)palette.accent else palette.text)
             tick.visibility=if(watched&&!isCurrent)View.VISIBLE else View.GONE
             now.visibility=if(isCurrent)View.VISIBLE else View.GONE

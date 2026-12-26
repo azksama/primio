@@ -66,13 +66,14 @@ local image_request=''
 for i,ep in ipairs(config.episodes or {})do ep.imageIndex=i-1 end
 local seek_feedback,seek_feedback_at=0,0
 local double_up=false
+local render -- shared by the double-click handler and the periodic redraw
 local artwork_clipping=false
 local artwork_holes={}
 local rendered_images={}
 local rendered_count=0
 -- mpv bitmap overlays can cover ASS text. Bake the small progress track into
 -- the displayed thumbnail, updating only when its filled pixel count changes.
-local function episode_image(path,w,h,fraction)
+local function episode_image(path,w,h,fraction,radius)
     local inset=math.max(1,math.floor(w*6/128));local track_w=w-inset*2
     local played=math.floor(track_w*math.max(0,math.min(1,fraction)))
     local cached=rendered_images[path]
@@ -84,14 +85,21 @@ local function episode_image(path,w,h,fraction)
     end
     if cached.played~=played then
         local fill=string.char(tonumber(accent:sub(1,2),16),tonumber(accent:sub(3,4),16),tonumber(accent:sub(5,6),16),255)
-        local pixels=fill:rep(played)..string.char(0,0,0,220):rep(track_w-played)
-        local top=math.floor(h*63/72);local rows={}
-        local radius=math.floor(h/9+.5)
+        local thickness=math.max(2,math.floor(4*scale+.5))
+        local top=h-math.floor(14*scale)
+        local rows={}
         for y=0,h-1 do
             local offset=y*w*4
             local row=cached.bytes:sub(offset+1,offset+w*4)
-            if played>0 and y>=top and y<top+math.max(2,math.floor(h*3/72))then
-                row=row:sub(1,inset*4)..pixels..row:sub((w-inset)*4+1)
+            if played>0 and y>=top and y<top+thickness then
+                local r=thickness/2
+                local dy=y-top+.5-r
+                local cap=math.floor(r-math.sqrt(r*r-dy*dy)+.5)
+                local left=inset+cap
+                local right=w-inset-cap
+                local amount=math.max(0,math.min(right-left,played-2*cap))
+                local pixels=fill:rep(amount)..string.char(90,90,90,200):rep(right-left-amount)
+                row=row:sub(1,left*4)..pixels..row:sub(right*4+1)
             end
             -- Bitmap overlays may sit above all ASS drawings on Windows.
             local dy=radius-math.min(y,h-1-y)-.5
@@ -263,14 +271,15 @@ local function heading(a,x,available,full)
     if detail then label(a,x+14,72,detail,18,4,'EEE9E5')end
 end
 local function render_level(a,kind,value)
-    local x=kind=='brightness' and 28 or width-92
-    local y=height/2-102
+    local x=kind=='brightness' and 32 or width-86
+    local y=height/2-96
     local fraction=math.max(0,math.min(1,value.fraction))
-    glass(a,x,y,64,204,false)
-    icon(a,x+32,y+30,kind=='volume' and fraction==0 and 'mute' or kind)
-    rect(a,x+28,y+57,8,103,4,foreground,'C8')
-    if fraction>0 then rect(a,x+28,y+57+103*(1-fraction),8,103*fraction,4,accent,'00')end
-    label(a,x+32,y+180,tostring(math.floor(fraction*100+.5))..'%',15,5)
+    rect(a,x-1,y-1,56,194,28,foreground,'DD')
+    rect(a,x,y,54,192,27,'131110','28')
+    icon(a,x+27,y+27,kind=='volume' and fraction==0 and 'mute' or kind,foreground,20)
+    rect(a,x+24,y+51,6,100,3,foreground,'B8')
+    if fraction>0 then rect(a,x+24,y+151-100*fraction,6,100*fraction,math.min(3,50*fraction),accent,'00')end
+    label(a,x+27,y+169,tostring(math.floor(fraction*100+.5))..'%',14,5)
 end
 local function end_scrub(commit)
     if scrub then
@@ -521,30 +530,35 @@ local function render_episodes(a,party)
         local ix=margin+(i-1)*stride
         local playing=item.id==config.currentVideoId
         local focused=index==selected
-        local over=hover(ix,ty,tw,th+48)
+        local over=not (press and press.dragging) and hover(ix,ty,tw,th+48)
         local loaded_image=false
         local duration=playing and mp.get_property_number('duration',0) or (item.duration or 0)
         local pos=playing and mp.get_property_number('time-pos',0) or (item.position or 0)
         local fraction=item.watched and 1 or duration>0 and pos/duration or 0
-        if focused or over then rect(a,ix-3,ty-3,tw+6,th+6,14,focused and accent or foreground,'00')end
+        -- Bitmap and inverse ASS clip share one inner radius in logical pixels.
+        local radius=math.min(12,th/5)
+        if focused or over then
+            local edge=focused and 2 or 1
+            rect(a,ix-edge,ty-edge,tw+edge*2,th+edge*2,radius+edge,focused and accent or foreground,focused and '00' or '57')
+        end
         if config.episodeImagePath and ((item.thumbnail and item.thumbnail~='') or (item.fallbackThumbnail and item.fallbackThumbnail~='')) then
             local path=config.episodeImagePath..'/episode-'..item.imageIndex..'-'..iw..'-'..ih..'.bgra'
             local info=utils.file_info(path)
             if info and info.size==iw*ih*4 then
                 local id=16+i
-                local rendered=episode_image(path,iw,ih,fraction)
+                local rendered=episode_image(path,iw,ih,fraction,math.floor(radius*scale+.5))
                 local stamp=rendered..':'..ix..':'..ty..':'..math.floor(fraction*iw)
                 if episode_images[id]~=stamp then
                     mp.commandv('overlay-add',id,math.floor(ix*scale),math.floor(ty*scale),rendered,0,'bgra',iw,ih,iw*4)
                 end
                 visible_images[id]=stamp;loaded_image=true
                 local cut=assdraw.ass_new()
-                cut:round_rect_cw(ix,ty,ix+tw,ty+th,12,12)
+                cut:round_rect_cw(ix,ty,ix+tw,ty+th,radius,radius)
                 artwork_holes[#artwork_holes+1]=cut.text
             else requests[#requests+1]=item.imageIndex end
         end
         if not loaded_image then
-            rect(a,ix,ty,tw,th,12,'281E17','00')
+            rect(a,ix,ty,tw,th,radius,'281E17','00')
             icon(a,ix+tw/2,ty+th/2,'play',muted,26)
             if fraction>0 then rect(a,ix+12,ty+th-12,(tw-24)*math.min(1,fraction),3,1,item.watched and foreground or accent,'00')end
         end
@@ -552,7 +566,13 @@ local function render_episodes(a,party)
         local suffix=playing and tr('Playing','En cours') or item.watched and '✓' or duration>0 and math.ceil(duration/60)..' min' or ''
         label(a,ix,ty+th+26,wrap(title,tw-(suffix=='' and 0 or 76),18,1)[1],18,4,focused and accent or nil)
         label(a,ix+tw,ty+th+26,suffix,14,6,playing and accent or muted)
-        hits[#hits+1]={x=ix,y=ty,w=tw,h=th+48,action=function()
+        hits[#hits+1]={x=ix,y=ty,w=tw,h=th+48,drag=function(dx)
+            local step=math.floor(-dx/stride+.5)
+            if step==0 and math.abs(dx)>stride*.25 then step=dx<0 and 1 or -1 end
+            local target=math.max(1,math.min(#list,press.selection+step))
+            selected=target
+            scroll=math.max(0,math.min(press.scroll+step,selected-1))
+        end,action=function()
             if selected==index then play_selection(party)
             else selected=index;if i==count then scroll=scroll+1 end end
         end}
@@ -853,7 +873,8 @@ mp.add_forced_key_binding('MBTN_LEFT_DBL','primio-double',function()
     if press and press.hit then return end
     local mx=mp.get_mouse_pos()
     local x=mx/scale
-    double_up=true
+    double_up=press~=nil
+    dismissed=nil
     if x>=width/3 and x<=width*2/3 then
         mp.commandv('cycle','pause')
         last_move=mp.get_time()
@@ -897,7 +918,7 @@ local function publish_state(name, state)
     end
     if mp.set_property_native(name,state) then published[name] = state end
 end
-local function render()
+render=function()
     sync_gallery_keys()
     if party and party.waiting() and panel~='party' then open('party')end
     if party and (panel~='party' or pip) then party.blur()end
@@ -912,7 +933,7 @@ local function render()
     local a=assdraw.ass_new()
     local buffering=not loaded or (not scrub and mp.get_property_native('paused-for-cache',false))
     if panel~='episodes' or pip then hide_episode_images()end
-    local controls=not dismissed and (scrub~=nil or mp.get_time()-last_move<3 or mp.get_property_native('pause',false))
+    local controls=not dismissed and (press~=nil or scrub~=nil or mp.get_time()-last_move<3 or mp.get_property_native('pause',false))
     blur_controls(not pip and not buffering and (panel~=nil or controls),panel and panel~='episodes')
     if preview_visible and (dismissed or buffering or panel or pip or (mp.get_time()-last_move>=3 and not mp.get_property_native('pause'))) then mp.commandv('script-message-to','primio_preview','hide');preview_visible=false end
     publish_state('user-data/primio/ui',{loading=buffering,controls=controls and not panel and not pip and not buffering,panel=panel or '',season=season,selectedVideoId=panel=='episodes' and ((groups[season] or {})[selected] or {}).id or nil,scale=scale,material=neo and 'neumorphic' or 'glass',nextOffered=next_offer,fullscreen=mp.get_property_native('fullscreen'),pip=pip,scrubbing=scrub~=nil,seekTarget=scrub and scrub.target or nil})
@@ -986,7 +1007,10 @@ local function render()
                         local amount=math.min(1,mp.get_property_number('volume',0)/100)*vw
                         if amount>0 then rect(a,vx,height-60,amount,4,2,'FFFFFF','00')end
                         rect(a,vx+amount-5,height-63,10,10,5,'FFFFFF','00')
-                        hits[#hits+1]={x=vx,y=height-76,w=vw,h=36,action=function(mx)mp.set_property_number('volume',100*(mx-vx)/vw)end}
+                        hits[#hits+1]={x=vx-5,y=height-76,w=vw+10,h=36,volume=true,action=function(mx)
+                            mp.set_property_number('volume',math.max(0,math.min(100,100*(mx-vx)/vw)))
+                            mp.set_property_native('mute',false)
+                        end}
                     end
                 end
                 if width>=400 then icon_button(a,width-196,bottom,42,'info',function()open('info')end) end
@@ -1061,6 +1085,13 @@ mp.add_forced_key_binding('mouse_move','primio-move',function()
   dismissed=nil
  end
  last_move=mp.get_time()
+ if press and press.hit then
+  local hit=press.hit
+  if hit.volume then hit.action(vx);render();return end
+  if hit.drag and panel=='episodes' and (press.dragging or math.abs(vx-press.x)>7) then
+   press.dragging=true;hit.drag(vx-press.x);render();return
+  end
+ end
  if scrub and scrub.timeline then
   scrub.target=track_target(vx,mp.get_property_number('duration',0))
   request_preview(scrub.target)
@@ -1095,7 +1126,8 @@ mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
     end
     if event.event=='down' then
         dismissed=nil
-        press={x=mx,y=my,at=mp.get_time(),position=mp.get_property_number('time-pos',0),hit=hit_at()}
+        press={x=mx,y=my,at=mp.get_time(),position=mp.get_property_number('time-pos',0),hit=hit_at(),scroll=scroll,selection=selected}
+        if press.hit and press.hit.volume then press.hit.action(mx) end
         stop_hold()
         if not press.hit and loaded and not pip and not panel and not double_up and not mp.get_property_native('pause') then
             local initial=press
@@ -1114,6 +1146,8 @@ mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
         if stop_hold() then press=nil
         elseif scrub then end_scrub(true)
         elseif double_up then double_up=false;press=nil
+        elseif press and press.hit and press.hit.volume then press.hit.action(mx);press=nil
+        elseif press and press.dragging then press=nil
         elseif press then
             local hit=hit_at()
             if math.abs(mx-press.x)<12 and math.abs(my-press.y)<12 then

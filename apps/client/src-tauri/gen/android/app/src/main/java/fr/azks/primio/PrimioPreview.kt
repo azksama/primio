@@ -27,7 +27,7 @@ class PrimioPreview(private val options: JSONObject, private val view: ImageView
             task.run()
         }, "PrimioPreview").apply { isDaemon = true }
     }
-    private val cache = object : LruCache<Int, Bitmap>(2 * 1024 * 1024) {
+    private val cache = object : LruCache<Int, Bitmap>(6 * 1024 * 1024) {
         override fun sizeOf(key: Int, value: Bitmap) = value.byteCount
     }
     private val directory = File(view.context.cacheDir, "previews/${UUID.randomUUID()}")
@@ -123,7 +123,14 @@ class PrimioPreview(private val options: JSONObject, private val view: ImageView
         requested = key
         lastRequestedAt = SystemClock.uptimeMillis()
         cache.get(key)?.let { view.setImageBitmap(it); pending = null; return }
-        if (changed) view.setImageDrawable(null)
+        if (changed) {
+            // Give fast scrubbing an immediate nearby frame. A distant seek
+            // must never present the previous scene as the new position.
+            val nearby = (1..3).firstNotNullOfOrNull { offset ->
+                cache.get(key - offset) ?: cache.get(key + offset)
+            }
+            view.setImageBitmap(nearby)
+        }
         pending = key
         pump()
     }
@@ -230,7 +237,7 @@ class PrimioPreview(private val options: JSONObject, private val view: ImageView
                 if (demand == null && !diskBlocked) preloadCursor = key + 1
                 // At most two background frame requests per second, one at a time.
                 nextPreloadAt = SystemClock.uptimeMillis() + if (diskBlocked) 30_000 else 500
-                if (diskBlocked) handler.postDelayed(pumpTask, 30_000) else pump()
+                if (diskBlocked && pending == null) handler.postDelayed(pumpTask, 30_000) else pump()
             }
         }
     }

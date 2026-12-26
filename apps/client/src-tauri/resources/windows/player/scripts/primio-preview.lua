@@ -7,17 +7,24 @@ local base_output = config.previewPath or ''
 local output = base_output
 local job, requested, timeout, debounce
 local x, y, generation = 0, 0, 0
-local cache, order, images, failures = {}, {}, {}, {}
+local cache, order, strips, failures = {}, {}, {}, {}
 local cursor, bytes, count, ready_at = 0, 0, 0, 0
 local active = false
 local empty_batches = 0
 local disk_budget = 512 * 1024 * 1024
 local batch_size = 30
-local function image_path(key) return output .. '.frame-' .. string.format('%08d', key) .. '.jpg' end
+local frame_bytes = 240 * 135 * 4
+local interval = 1
+local function strip_path(prefix,key) return prefix..'.strip-'..key..'.bgra' end
+local function raw_output(args,path,filter)
+  -- Store display-ready pixels. overlay-add can read one frame by byte offset.
+  table.insert(args,'--vf=lavfi=['..filter..'scale=240:134:force_original_aspect_ratio=decrease:force_divisible_by=2,format=bgra,pad=240:135:-1:-1,setsar=1]')
+  table.insert(args,'--of=rawvideo'); table.insert(args,'--ovc=rawvideo'); table.insert(args,'--o='..path)
+end
 local function status()
   mp.set_property_native('user-data/primio/preview-cache', {
-    interval=1, frames=count, total=math.ceil(mp.get_property_number('duration',0)), bytes=bytes,
-    running=job~=nil, suspended=mp.get_property_native('paused-for-cache',false), limited=bytes>=disk_budget,
+    interval=interval, frames=count, total=math.ceil(mp.get_property_number('duration',0)), bytes=bytes,
+    running=job~=nil, suspended=mp.get_property_native('paused-for-cache',false), limited=bytes+frame_bytes*(batch_size+24)>disk_budget,
   })
 end
 local function hide()
@@ -27,9 +34,10 @@ local function hide()
   mp.set_property_native('user-data/primio/preview',{visible=false})
 end
 local function show(key)
-  if not cache[key] or requested~=key then return end
-  mp.commandv('overlay-add',43,x,y,cache[key],0,'bgra',240,135,960)
-  mp.set_property_native('user-data/primio/preview',{visible=true,seconds=key,x=x,y=y})
+  local frame=cache[key]
+  if not frame or not requested then return end
+  mp.commandv('overlay-add',43,x,y,frame.path,frame.offset,'bgra',240,135,960)
+  mp.set_property_native('user-data/primio/preview',{visible=true,seconds=key,target=requested,loading=key~=requested,x=x,y=y})
 end
 local function base_args()
   return {config.previewExecutable,'--no-config','--load-scripts=no','--audio=no','--sub=no',
@@ -44,28 +52,16 @@ local function source_args(args, path, remote)
   table.insert(args,'--'); table.insert(args,path)
   return args
 end
-local function collect(first,last)
-  for key=first,last do
-    local info=utils.file_info(image_path(key))
-    local valid=false
-    if info and info.size>2 then
-      local file=io.open(image_path(key),'rb')
-      if file then file:seek('end',-2); valid=file:read(2)==string.char(255,217); file:close() end
-    end
-    if not images[key] and valid then
-      images[key]=true; bytes=bytes+info.size; count=count+1
-    elseif info and not valid then os.remove(image_path(key))
-    end
-  end
-end
 local function launch(args,kind,key,last,callback)
   local token=generation
   local prefix=output
-  local current={kind=kind,key=key,last=last}
+  local current={kind=kind,key=key,last=last,
+    path=kind=='background' and strip_path(output,key) or output..'.'..key..'.bgra'}
   job=current
   current.id=mp.command_native_async({name='subprocess',args=args,playback_only=true,capture_stdout=false,capture_stderr=false},function(success,result)
+    current.finished=true
     if token~=generation then
-      if kind=='background' then for k=key,last do os.remove(prefix..'.frame-'..string.format('%08d',k)..'.jpg') end
+      if kind=='background' then os.remove(strip_path(prefix,key))
       else os.remove(prefix..'.'..key..'.bgra') end
       return
     end
@@ -96,25 +92,32 @@ local function pump()
   local warming_buffer=remote and buffered<math.min(12,math.max(0,remaining-.5)) and not mp.get_property_native('pause')
   local limited=remote and remaining>buffered+1
   if job then
-    if warming_buffer or (requested~=nil and not cache[requested]) then cancel_background() end
+    if job.kind=='foreground' and not job.cancelled and requested~=job.key then
+      job.cancelled=true
+      mp.abort_async_command(job.id)
+    elseif warming_buffer or (requested~=nil and not cache[requested] and
+        (requested<job.key or requested>job.last)) then cancel_background() end
     return
   end
   if requested~=nil and not cache[requested] and (failures[requested] or 0)<mp.get_time() then
     local key=requested
     local destination=output..'.'..key..'.bgra'
     local args=base_args()
-    table.insert(args,'--start='..(images[key] and 0 or key))
+    table.insert(args,'--start='..key)
     table.insert(args,'--frames=1')
-    -- Scale YUV to an even height before padding in BGRA. Odd YUV padding can fail.
-    table.insert(args,'--vf=lavfi=[scale=240:134:force_original_aspect_ratio=decrease:force_divisible_by=2,format=bgra,pad=240:135:-1:-1,setsar=1]')
-    table.insert(args,'--of=rawvideo'); table.insert(args,'--ovc=rawvideo'); table.insert(args,'--o='..destination)
-    mp.set_property_native('user-data/primio/preview',{visible=false,loading=true,seconds=key})
-    launch(source_args(args,images[key] and image_path(key) or path,not images[key]),'foreground',key,key,function(success)
+    raw_output(args,destination,'')
+    launch(source_args(args,path,true),'foreground',key,key,function(success,cancelled)
+      if cancelled then os.remove(destination);return end
       local info=utils.file_info(destination)
-      if success and info and info.size==129600 then
-        cache[key]=destination; order[#order+1]=key
-        while #order>24 do local old=table.remove(order,1); os.remove(cache[old]); cache[old]=nil end
-        show(key)
+      if success and info and info.size==frame_bytes then
+        cache[key]={path=destination,offset=0}
+        order[#order+1]=key
+        if #order>24 then
+          local old=table.remove(order,1)
+          os.remove(output..'.'..old..'.bgra')
+          if cache[old] and cache[old].path==output..'.'..old..'.bgra' then cache[old]=nil end
+        end
+        if key==requested then show(key) end
       else
         os.remove(destination); failures[key]=mp.get_time()+10
         if requested==key then mp.set_property_native('user-data/primio/preview',{visible=false,unavailable=true,seconds=key}) end
@@ -122,10 +125,12 @@ local function pump()
     end)
     return
   end
-  if mp.get_time()<ready_at or bytes>=disk_budget then return end
+  if mp.get_time()<ready_at or bytes+frame_bytes*(batch_size+24)>disk_budget then return end
   if warming_buffer or (limited and buffered<=0) then return end
   local total=math.ceil(mp.get_property_number('duration',0))
   if total<=0 or total==math.huge then return end
+  -- Leave space for 24 on-demand frames and a final partial strip.
+  if count==0 then interval=math.max(1,math.ceil(total/(math.floor(disk_budget/frame_bytes)-24-batch_size))) end
   -- For a long stream, warm around playback instead of downloading the whole
   -- title. A direct scrub still has priority, including outside this window.
   local horizon=total
@@ -134,7 +139,8 @@ local function pump()
     horizon=math.min(total,pos+math.min(90,math.floor(buffered)))
     if cursor<pos-30 or cursor>horizon then cursor=pos end
   end
-  while cursor<total and images[cursor] do cursor=cursor+1 end
+  cursor=math.ceil(cursor/interval)*interval
+  while cursor<total and cache[cursor] do cursor=cursor+interval end
   if cursor>=horizon and horizon<total then return end
   if cursor>=total then status(); return end
   -- Reopening a short HTTP clip for every batch may transfer the same bytes
@@ -145,31 +151,31 @@ local function pump()
     local pixels=mp.get_property_number('width',0)*mp.get_property_number('height',0)
     if size>0 and size<=8*1024*1024 and pixels>0 and pixels<=1920*1080 then batch=total end
   end
-  local first,last=cursor,math.min(horizon-1,cursor+batch-1)
+  local first,last=cursor,math.min(horizon-1,cursor+batch*interval-1)
   if horizon<total and last-first<9 then return end
   local args=base_args()
+  local destination=strip_path(output,first)
+  local frames=math.ceil((last-first+1)/interval)
   table.insert(args,'--start='..first); table.insert(args,'--length='..(last-first+1))
-  table.insert(args,'--vf=lavfi=[fps=1:round=up:eof_action=pass,scale=240:136:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=240:136:-1:-1,setsar=1,format=yuvj420p]')
-  table.insert(args,'--of=image2'); table.insert(args,'--ofopts=start_number='..first)
-  table.insert(args,'--ovc=mjpeg'); table.insert(args,'--ovcopts-add=strict=-2,qmin=5,qmax=8')
-  table.insert(args,'--o='..output..'.frame-%08d.jpg')
+  table.insert(args,'--frames='..frames)
+  raw_output(args,destination,'fps=1/'..interval..':round=up:eof_action=pass,')
   launch(source_args(args,path,true),'background',first,last,function(success,cancelled)
     local before=count
-    collect(first,last)
-    -- Container/audio duration may outlast the video track: retain its last real frame.
-    if success and last==total-1 then
-      for key=math.max(first,last-1),last do
-        if not images[key] and images[key-1] then
-          local previous=io.open(image_path(key-1),'rb')
-          if previous then
-            local data=previous:read('*a'); previous:close()
-            local file=io.open(image_path(key),'wb')
-            if file then file:write(data); file:close() end
-          end
-        end
+    local info=utils.file_info(destination)
+    if success and info and info.size>0 and info.size<=frames*frame_bytes and info.size%frame_bytes==0 then
+      local actual=info.size/frame_bytes
+      strips[destination]=true
+      bytes=bytes+info.size
+      -- A container may run slightly longer than its last video frame.
+      if last~=total-1 or frames-actual>2 then frames=actual end
+      for i=0,frames-1 do
+        local key=first+i*interval
+        cache[key]={path=destination,offset=math.min(i,actual-1)*frame_bytes}
+        count=count+1
+        if requested==key then show(key) end
       end
-      collect(first,last)
-    end
+      cursor=first+frames*interval
+    else os.remove(destination) end
     ready_at=mp.get_time()+(success and .5 or cancelled and 1 or 10)
     if not success and not cancelled then cursor=last+1 end
     if count==before and not cancelled then
@@ -185,24 +191,49 @@ mp.register_script_message('preview',function(seconds,px,py)
   local key=math.floor(math.max(0,math.min(tonumber(seconds) or 0,math.max(0,duration-.001))))
   local previous=requested; requested=key
   if cache[key] then show(key); return end
+  -- Keep the closest local image under the cursor while refining a cold seek.
+  local near
+  for d=1,math.min(8,math.max(3,interval)) do
+    if cache[key-d] then near=key-d;break end
+    if cache[key+d] then near=key+d;break end
+  end
+  if near then show(near)
+  elseif previous~=key then
+    mp.commandv('overlay-remove',43)
+    mp.set_property_native('user-data/primio/preview',{visible=false,loading=true,seconds=key})
+  end
   if previous==key then return end
-  mp.commandv('overlay-remove',43)
   if debounce then debounce:kill() end
-  debounce=mp.add_timeout(.06,function() debounce=nil; pump() end)
+  debounce=mp.add_timeout(.025,function() debounce=nil; pump() end)
 end)
 mp.register_script_message('hide',hide)
 local function clear()
   active=false; generation=generation+1; hide()
-  if job then mp.abort_async_command(job.id); job=nil end
+  if job then mp.abort_async_command(job.id); os.remove(job.path); job=nil end
   if timeout then timeout:kill(); timeout=nil end
-  for _,path in pairs(cache) do os.remove(path) end
-  for key in pairs(images) do os.remove(image_path(key)) end
-  cache={}; order={}; images={}; failures={}; cursor=0; bytes=0; count=0
+  for _,key in ipairs(order) do os.remove(output..'.'..key..'.bgra') end
+  for path in pairs(strips) do os.remove(path) end
+  cache={}; order={}; strips={}; interval=1; failures={}; cursor=0; bytes=0; count=0
   empty_batches=0; output=base_output=='' and '' or base_output..'.g'..generation
   status()
 end
 mp.register_event('file-loaded',function() active=true; ready_at=mp.get_time()+2 end)
 mp.observe_property('paused-for-cache','bool',function(_,buffering) if buffering then cancel_background() end end)
 mp.add_periodic_timer(.2,pump)
-mp.register_event('end-file',clear)
+-- Allow the aborted encoder to close its file before Lua shuts down. Its
+-- completion callback removes the partial strip for the previous generation.
+mp.add_hook('on_unload',50,function(hook)
+  local pending=job
+  clear()
+  if not pending or pending.finished then return end
+  hook:defer()
+  local deadline=mp.get_time()+.6
+  local timer
+  timer=mp.add_periodic_timer(.01,function()
+    os.remove(pending.path)
+    if (pending.finished and not utils.file_info(pending.path)) or mp.get_time()>=deadline then
+      timer:kill();hook:cont()
+    end
+  end)
+end)
 mp.register_event('shutdown',clear)

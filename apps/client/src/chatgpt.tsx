@@ -1,7 +1,6 @@
 import { Choice } from './components'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { Sparkles } from 'lucide-react'
 import { Dialog } from './app-ui'
 import { t } from './i18n'
 import { openLink } from './platform'
@@ -72,7 +71,7 @@ export function ChatPicks({scope,seeds,options,renderItem,configure}: {
   return <>
     <button className="chat-action" title={t('Suggestions de ChatGPT')} aria-haspopup="dialog" onClick={() => setSelection({
       liked:names(seeds).slice(0,8), covers:seeds, options:options.filter(m => names([m]).length).slice(0,30)
-    })}><Sparkles size={16}/>ChatGPT</button>
+    })}><span className="openai-mark" aria-hidden="true"/>ChatGPT</button>
     {selection && <PickDialog scope={scope} {...selection} renderItem={renderItem}
       onClose={() => setSelection(undefined)} configure={() => {setSelection(undefined); configure()}}/>}
   </>

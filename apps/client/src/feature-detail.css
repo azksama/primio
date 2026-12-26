@@ -173,11 +173,6 @@
 }
 
 /* Controls that sit directly on the title art. */
-.desktop .cinema-nav .nav-back,.desktop .cinema-nav .nav-back:hover{background:none;border:0;box-shadow:none;padding:0;backdrop-filter:none;width:38px;justify-content:flex-start}
-.desktop .cinema-nav:has(.nav-back){gap:clamp(20px,3vw,46px)}
-.desktop .cinema-nav .nav-back+.brand-link{margin-left:calc(16px - clamp(20px,3vw,46px))}
-.desktop .cinema-nav .nav-back::after{content:'';position:absolute;right:0;height:22px;width:1px;background:#ffffff45}
-.desktop .cinema-nav .nav-back{position:relative}
 .feature-detail .detail-line :is(.imdb-rating,.primio-average){
  display:inline-flex;align-items:center;gap:8px;order:-1;padding:0 16px 0 0;margin:0 4px 0 0;
  border-right:1px solid #ffffff50;line-height:1;font-size:1em;font-weight:650;color:#fff;background:none;border-radius:0
@@ -422,4 +417,34 @@ dialog.episode-detail-dialog[open] {
   .episode-modal-body {
     padding: 16px 20px calc(20px + var(--bottom));
   }
+}
+/* Shared rounded actions and persistent section selection. */
+.feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-play,.detail-group,.detail-trailer) {
+ border-radius:999px
+}
+.feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-group,.detail-trailer) {
+ background:#14161a99;border:1px solid #ffffff30;backdrop-filter:blur(16px) saturate(120%)
+}
+.feature-detail .detail-actions :is(.detail-group,.detail-more,.detail-save,.detail-trailer):hover {
+ background:#ffffff26; color:var(--accent-ui)
+}
+.feature-detail .detail-actions :is(.detail-save,.detail-more) {width:48px;min-width:48px;min-height:48px}
+.feature-detail .detail-sections {border:none;align-items:center}
+.feature-detail .detail-sections nav {align-items:center;gap:4px;padding-block:4px}
+.feature-detail .detail-sections nav button {
+ border:none;border-radius:28px;min-height:44px;padding:0 clamp(12px,1.3vw,21px);font-weight:650;font-size:1rem
+}
+.feature-detail .detail-sections nav button:hover {background:#ffffff10;color:var(--text)}
+.feature-detail .detail-sections nav button[aria-pressed=true] {
+ background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent-ui);font-weight:700
+}
+.feature-detail .episode-list .episode-image {border-radius:15px}
+.feature-detail .episode-entry:not([data-current=true]) .episode-card:is(:hover,:focus-visible) .episode-image::after {
+ content:'';position:absolute;inset:0;border:1px solid #ffffff99;border-radius:inherit;pointer-events:none
+}
+.feature-detail .episode-image .episode-progress {border-radius:4px;overflow:hidden}
+@media(max-width:799px){
+ .feature-detail .detail-sections nav {width:100%;justify-content:space-between}
+ .feature-detail .detail-sections nav button {padding:0 clamp(6px,2vw,14px);font-size:clamp(.79rem,3.55vw,.96rem)}
+ .feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-group) {width:44px;min-width:44px;min-height:44px}
 }

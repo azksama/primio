@@ -54,7 +54,7 @@ async function player(name, extra, inspect) {
     '--load-scripts=no', `--script=${path.join(root, 'apps/client/src-tauri/resources/windows/player/scripts/primio.lua')}`,
     `--script=${path.join(root, 'apps/client/src-tauri/resources/windows/player/scripts/primio-ui.lua')}`,
     `--input-ipc-server=${pipe}`, '--fullscreen=no', '--geometry=1280x720', '--keepaspect-window=no', '--border=no',
-    '--title=Primio playback regression', '--osc=no', '--osd-level=0', '--pause=yes', '--volume=0', '--keep-open=yes', `--log-file=${log}`, video],
+    '--title=Primio playback regression', '--input-cursor=no', '--osc=no', '--osd-level=0', '--pause=yes', '--volume=0', '--keep-open=yes', `--log-file=${log}`, video],
     { windowsHide: true, env: { ...process.env, PRIMIO_PLAYER_CONFIG: config }, stdio: 'ignore' })
   let socket
   try {
@@ -101,6 +101,47 @@ async function player(name, extra, inspect) {
     cases.push(name)
   } finally { socket?.destroy(); if (child.exitCode === null) child.kill() }
 }
+await player('drag-and-double', {theme:{material:'glass'}}, async ({command,get,capture})=>{
+  const ui=()=>get('user-data/primio/ui')
+  const move=async(x,y)=>{await command('mouse',x,y);await command('keypress','mouse_move')}
+  await move(640,320)
+  await command('keypress','MBTN_LEFT_DBL')
+  await until(()=>get('pause'),p=>p===false,'double-click resumes video')
+  await command('keypress','MBTN_LEFT_DBL')
+  await until(()=>get('pause'),p=>p===true,'second double-click still handled by Primio')
+  assert.equal(await get('fullscreen'),false)
+  await move(214,662)
+  await command('keydown','MBTN_LEFT');await delay(60)
+  await move(271,630)
+  await until(()=>get('volume'),v=>Math.abs(v-77)<2,'volume during drag')
+  await capture('volume')
+  await move(364,596)
+  await command('keyup','MBTN_LEFT')
+  await until(()=>get('volume'),v=>v===100,'clamped volume')
+  await command('script-message-to','primio_ui','open','episodes')
+  await until(ui,s=>s.selectedVideoId==='s1e20','playing thumbnail')
+  await command('seek',40,'absolute+exact')
+  await until(()=>get('time-pos'),p=>Math.abs(p-40)<.3,'thumbnail progress')
+  await move(116,546);await delay(400)
+  await capture('episode-selection')
+  await move(730,540)
+  await command('keydown','MBTN_LEFT');await delay(60)
+  await move(443,540);await delay(60)
+  await command('keyup','MBTN_LEFT')
+  await until(ui,s=>s.selectedVideoId==='s1e21','swipe without playback')
+  await move(116,546);await delay(400)
+  await capture('episode-hover')
+  await command('script-message-to','primio_ui','close')
+  await until(ui,s=>s.controls,'controls after drag')
+  await command('set_property','fullscreen',true)
+  await until(ui,s=>s.fullscreen,'fullscreen')
+  const {w,h}=await get('osd-dimensions')
+  await move(Math.floor(w/2),Math.floor(h/2))
+  await command('keypress','MBTN_LEFT_DBL')
+  await until(()=>get('pause'),p=>p===false,'fullscreen double click')
+  await command('script-message-to','primio_ui','open','episodes')
+  await until(ui,s=>s.fullscreen&&s.panel==='episodes','fullscreen controls remain usable')
+})
 await player('party', {party:true,locale:'fr',theme:{material:'glass'}},async ({command,get,capture,click})=>{
   const people=[{name:'Léna',host:true,control:true,eligible:true,state:'ready',id:'1234567890abcdef'},
     {name:'Sam',host:false,control:false,eligible:true,state:'choosing',id:'0123456789abcdef'}]

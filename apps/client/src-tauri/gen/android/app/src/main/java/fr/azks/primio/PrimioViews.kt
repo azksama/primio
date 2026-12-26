@@ -162,9 +162,13 @@ class PrimioLevelIndicator(context:Context,private val kind:String,private val l
   }
  }
  init{
-  orientation=VERTICAL;gravity=Gravity.CENTER_HORIZONTAL;setPadding(dp(12),dp(14),dp(12),dp(14));background=PrimioStyle.glass(context,30);visibility=View.GONE
-  addView(icon,LayoutParams(dp(28),dp(28)))
-  addView(meter,LayoutParams(dp(8),0,1f).apply{topMargin=dp(12);bottomMargin=dp(12)})
+  orientation=VERTICAL;gravity=Gravity.CENTER_HORIZONTAL;setPadding(dp(4),dp(16),dp(4),dp(14))
+  background=GradientDrawable().apply{
+   cornerRadius=dp(27).toFloat();setColor(0xcb101113.toInt());setStroke(dp(1),0x3dffffff)
+  }
+  visibility=View.GONE
+  addView(icon,LayoutParams(dp(22),dp(22)))
+  addView(meter,LayoutParams(dp(6),0,1f).apply{topMargin=dp(12);bottomMargin=dp(12)})
   addView(percentage,LayoutParams(-1,dp(18)))
  }
  fun showLevel(value:Float){fraction=value.coerceIn(0f,1f);val percent=(fraction*100).roundToInt();percentage.text="$percent%";contentDescription="$label $percent%";icon.setImageDrawable(PrimioIconDrawable(context,if(kind=="volume"&&fraction==0f)"mute" else kind));meter.invalidate();visibility=View.VISIBLE}
@@ -176,7 +180,8 @@ class PrimioEpisodeProgress(context:Context):View(context) {
  private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
  init{importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES}
  override fun onDraw(canvas:Canvas){
-  paint.color=0xb0000000.toInt()
+  if(fraction<=0f)return
+  paint.color=0x70ffffff
   canvas.drawRoundRect(0f,0f,width.toFloat(),height.toFloat(),height/2f,height/2f,paint)
   paint.color=PrimioStyle.palette(context).accent
   canvas.drawRoundRect(0f,0f,width*fraction,height.toFloat(),height/2f,height/2f,paint)

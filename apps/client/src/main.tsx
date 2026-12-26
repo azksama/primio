@@ -17,8 +17,10 @@ import './neumorphic.css'
 import './refinements.css'
 import './feature-detail.css'
 import './home-navigation.css'
+import { installRailDrag } from './rail-drag'
 import { trackInput } from './motion'
 trackInput()
+installRailDrag()
 // Keep the native WebView menu out of the app, including portalled dialogs.
 document.addEventListener('contextmenu', event => {
   event.preventDefault()

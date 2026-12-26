@@ -41,6 +41,9 @@ export function HomeDock({ open, setOpen, releases, artwork, today, evenings, ad
   const count = pending.length + unread.length + Number(!!update && !releases.inbox.read.includes('update:' + update.version))
   const enabled = addons.filter(a=>a.enabled)
   const checks = enabled.map(a=>online ? monitor.health[a.url] : undefined)
+  const responses = checks.flatMap(c => c && (c.state === 'online' || c.state === 'slow')
+    && typeof c.ms === 'number' && Number.isFinite(c.ms) && c.ms >= 0 ? [c.ms] : [])
+  const average = responses.length ? Math.round(responses.reduce((sum, ms) => sum + ms, 0) / responses.length) : null
   const slow = checks.filter(c=>c?.state==='slow').length
   const offline = checks.filter(c=>c?.state==='offline').length
   const last = Math.max(0,...checks.map(c=>c?.checkedAt ?? 0))
@@ -108,7 +111,7 @@ export function HomeDock({ open, setOpen, releases, artwork, today, evenings, ad
             {!view && heading('addons',<Activity/>)}
             {!online ? notice(false,t('Hors ligne')) : !enabled.length ? notice(false,t('Aucun addon activé')) : <>
               <div className="dock-health">
-                <span><i/>{checks.filter(c=>c?.state==='online').length} {t('Disponibles')}</span>
+                <span><i/>{checks.filter(c=>c?.state==='online').length} {t('Disponibles')}{average !== null && <span>· {t('{ms} ms en moyenne', { ms: average })}</span>}</span>
                 {slow>0&&<span><i className="slow"/>{slow} {t('Réponse lente')}</span>}
                 {offline>0&&<span><i className="offline-dot"/>{offline} {t('Indisponible')}</span>}
                 {monitor.busy&&<span>{t('Vérification…')}</span>}

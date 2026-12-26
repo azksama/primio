@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
+  ChevronDown,
+  Trash2,
   MonitorPlay,
   Pause,
   Play,
@@ -61,8 +63,11 @@ export function HandoffControls({
   const [previewOpen, setPreviewOpen] = useState(false)
   const [choiceOpen, setChoiceOpen] = useState(false)
   const [remoteOpen, setRemoteOpen] = useState(false)
-  const pressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const suppressClick = useRef(false)
+  const bubble = useRef<HTMLButtonElement>(null)
+  const target = useRef<HTMLDivElement>(null)
+  const press = useRef<{ id: number; x: number; y: number; offsetX: number; offsetY: number; dragged: boolean } | null>(null)
+  const [anchor, setAnchor] = useState({ right: true, height: 1 })
+  const [drag, setDrag] = useState<{ left: number; top: number; over: boolean } | null>(null)
   const canRemote = remote.platform === 'windows' && currentDevicePlatform() === 'android'
   const episode = episodeLabel(remote)
   const timecode = formatTimecode(remote.position)
@@ -74,147 +79,137 @@ export function HandoffControls({
       if (event.target instanceof Element && event.target.closest('.handoff-dock')) return
       setPreviewOpen(false)
     }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setPreviewOpen(false)
+      bubble.current?.focus()
+    }
     document.addEventListener('pointerdown', outside, true)
-    return () => document.removeEventListener('pointerdown', outside, true)
+    window.addEventListener('keydown', escape, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('keydown', escape, true)
+    }
   }, [previewOpen])
 
-  const cancelPress = () => {
-    if (pressTimer.current !== undefined) {
-      clearTimeout(pressTimer.current)
-      pressTimer.current = undefined
-    }
+  const begin = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!e.isPrimary || e.button !== 0 || press.current) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    press.current = { id:e.pointerId, x:e.clientX, y:e.clientY,
+      offsetX:e.clientX-rect.left, offsetY:e.clientY-rect.top, dragged:false }
+    e.currentTarget.setPointerCapture(e.pointerId)
   }
 
+  // The target stays in the layout while invisible. Check its actual circle
+  // on release too, even if the pointer skipped the final move event.
+  const position = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const start = press.current
+    if (!start || start.id !== e.pointerId || !target.current) return
+    if (!start.dragged && Math.hypot(e.clientX-start.x, e.clientY-start.y) < 6) return
+    start.dragged = true
+    const bounds = e.currentTarget.closest('.handoff-layer')!.getBoundingClientRect()
+    const zone = target.current.getBoundingClientRect()
+    const size = e.currentTarget.offsetWidth
+    const maxLeft = Math.max(0, bounds.width - size)
+    const maxTop = Math.max(0, bounds.height - size)
+    const left = Math.min(maxLeft, Math.max(0, e.clientX-bounds.left-start.offsetX))
+    const top = Math.min(maxTop, Math.max(0, e.clientY-bounds.top-start.offsetY))
+    const dx = bounds.left + left + size/2 - (zone.left + zone.width/2)
+    const dy = bounds.top + top + size/2 - (zone.top + zone.height/2)
+    return { left, top, maxLeft, maxTop, over: Math.hypot(dx,dy) <= zone.width/2 + 8 }
+  }
+
+  const move = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const next = position(e)
+    if (!next) return
+    if (next.over && !drag?.over) hapticLight()
+    setPreviewOpen(false)
+    setDrag(next)
+  }
+  const end = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (press.current?.id !== e.pointerId) return
+    const next = e.type === 'pointerup' ? position(e) : undefined
+    press.current = null
+    setDrag(null)
+    if (!next) {
+      if (e.type === 'pointerup') setPreviewOpen(open=>!open)
+      return
+    }
+    setPreviewOpen(false)
+    if (next.over) {
+      hapticLight()
+      onDismiss(remote.session)
+    } else {
+      setAnchor({ right:next.left >= next.maxLeft/2, height:next.top / Math.max(1,next.maxTop) })
+    }
+  }
   const send = (command: RemoteCommand) => {
     hapticLight()
     void sendRemoteCommand(profileId, remote.session, token, command)
   }
-
-  const pillPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'mouse') return
-    cancelPress()
-    suppressClick.current = false
-    pressTimer.current = setTimeout(() => {
-      pressTimer.current = undefined
-      suppressClick.current = true
-      setPreviewOpen(true)
-    }, 400)
-  }
-
-  const pillPointerUp = () => {
-    cancelPress()
-  }
-
-  const pillPointerEnter = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'mouse') setPreviewOpen(true)
-  }
-
-  const pillPointerLeave = (event: ReactPointerEvent<HTMLDivElement>) => {
-    cancelPress()
-    if (event.pointerType === 'mouse') setPreviewOpen(false)
-  }
-
   const choose = (action: OtherDeviceAction) => {
     setChoiceOpen(false)
     onResume(remote, action)
   }
-
-  const closePill = () => {
-    cancelPress()
-    setPreviewOpen(false)
-  }
-
-  const clickAllowed = () => {
-    if (!suppressClick.current) return true
-    suppressClick.current = false
-    return false
-  }
+  const label = [t('Reprendre ici'), canRemote && t('Télécommande'), remote.name].filter(Boolean).join(' · ')
+  const top = 'calc((100% - var(--bubble-size)) * ' + anchor.height + ')'
 
   return (
     <>
-      <div
-        className={`handoff-dock${aboveMenu ? ' above-menu' : ''}`}
-        onPointerDownCapture={(event) => {
-          if (!previewOpen) return
-          if (event.target instanceof Element && event.target.closest('button'))
-            setPreviewOpen(false)
-        }}
-      >
-        {previewOpen && (
-          <div className="handoff-preview" role="tooltip">
-            <MediaImage src={remote.poster} className="handoff-thumb" poster />
-            <div className="handoff-preview-copy">
-              <strong>{remote.name}</strong>
-              <span className="handoff-preview-meta">
-                {episode && <span>{episode}</span>}
-                <span className="handoff-time">
-                  {timecode} / {formatTimecode(remote.duration)}
-                </span>
+      <div className={`handoff-layer${aboveMenu ? ' above-menu' : ''}`} data-dragging-bubble={!!drag}>
+        <div className="handoff-dock" data-side={anchor.right ? 'right' : 'left'}
+          data-below={anchor.height < .5} data-over={!!drag?.over}
+          style={drag ? {left:drag.left,top:drag.top} : {top}}>
+          <button type="button" className="handoff-bubble" ref={bubble}
+            aria-label={label} aria-expanded={previewOpen} title={label}
+            onPointerDown={begin} onPointerMove={move} onPointerUp={end}
+            onPointerCancel={end} onLostPointerCapture={end}
+            onContextMenu={e=>e.preventDefault()}
+            onClick={e=>{ if (e.detail === 0) setPreviewOpen(open=>!open) }}>
+            <svg className="handoff-ring" viewBox="0 0 56 56" aria-hidden="true">
+              <circle cx="28" cy="28" r="24"/>
+              <circle cx="28" cy="28" r="24" pathLength="100" strokeDasharray={percent+' 100'}/>
+            </svg>
+            {previewOpen ? <ChevronDown size={23}/> : <MonitorPlay size={23}/>}
+          </button>
+          {previewOpen && (
+            <div className="handoff-panel" role="group" aria-label={remote.name}>
+              <div className="handoff-preview">
+                <MediaImage src={remote.poster} className="handoff-thumb" poster />
+                <div className="handoff-preview-copy">
+                  <strong>{remote.name}</strong>
+                  <span className="handoff-preview-meta">
+                    {episode && <span>{episode}</span>}
+                    <span className="handoff-time">{timecode} / {formatTimecode(remote.duration)}</span>
+                  </span>
+                  <span className="handoff-badge">{platformLabel(remote.platform)}</span>
+                </div>
+                <button type="button" className="handoff-dismiss" aria-label={t('Masquer pour cette session')}
+                  title={t('Masquer pour cette session')} onClick={()=>onDismiss(remote.session)}>
+                  <Trash2 size={17}/>
+                </button>
+              </div>
+              <div className="handoff-choices">
+                <button type="button" className="resume-here" onClick={()=>{setPreviewOpen(false);setChoiceOpen(true)}}>
+                  <Play size={16} fill="currentColor"/><span>{t('Reprendre ici')}</span>
+                </button>
+                {canRemote && <button type="button" className="handoff-icon"
+                  aria-label={t('Télécommande')} title={t('Télécommande')}
+                  onClick={()=>{setPreviewOpen(false);setRemoteOpen(true)}}>
+                  <MonitorPlay size={22}/>
+                </button>}
+              </div>
+              <span className="handoff-progress" role="progressbar" aria-label={t('Progression du visionnage')}
+                aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
+                <span style={{width:percent+'%'}}/>
               </span>
-              <span
-                className="handoff-progress"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(percent)}
-              >
-                <span style={{ width: `${percent}%` }} />
-              </span>
-              <span className="handoff-badge">{platformLabel(remote.platform)}</span>
             </div>
-          </div>
-        )}
-        <div
-          className="handoff-pill"
-          onPointerEnter={pillPointerEnter}
-          onPointerLeave={pillPointerLeave}
-          onPointerDown={pillPointerDown}
-          onPointerUp={pillPointerUp}
-          onPointerCancel={pillPointerUp}
-          onContextMenu={(event) => event.preventDefault()}
-        >
-          <button
-            type="button"
-            className="resume-here"
-            aria-label={`${t('Reprendre ici')} · ${remote.name}`}
-            title={remote.name}
-            onClick={() => {
-              if (!clickAllowed()) return
-              closePill()
-              setChoiceOpen(true)
-            }}
-          >
-            <Play size={16} aria-hidden="true" />
-            <span>{t('Reprendre ici')}</span>
-          </button>
-          {canRemote && (
-            <button
-              type="button"
-              className="handoff-icon"
-              aria-label={t('Télécommande')}
-              title={t('Télécommande')}
-              onClick={() => {
-                if (!clickAllowed()) return
-                closePill()
-                setRemoteOpen(true)
-              }}
-            >
-              <MonitorPlay size={17} aria-hidden="true" />
-            </button>
           )}
-          <button
-            type="button"
-            className="handoff-icon handoff-dismiss"
-            aria-label={t('Masquer pour cette session')}
-            title={t('Masquer pour cette session')}
-            onClick={() => {
-              if (!clickAllowed()) return
-              closePill()
-              onDismiss(remote.session)
-            }}
-          >
-            <X size={15} aria-hidden="true" />
-          </button>
+        </div>
+        <div ref={target} className="handoff-target" data-over={!!drag?.over} aria-hidden="true">
+          <X size={28}/><span>{t('Masquer pour cette session')}</span>
         </div>
       </div>
 

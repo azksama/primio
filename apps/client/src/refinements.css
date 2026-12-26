@@ -79,16 +79,35 @@
   gap: 12px;
 }
 .shelf .section-head .chat-action {
-  min-height: 36px;
-  border-radius: 50px;
-  background: var(--surface);
+  min-height: 44px;
+  border-radius: 22px;
+  background: transparent;
   color: var(--text);
-  padding: 6px 12px;
-  gap: 6px;
+  padding: 0 12px 0 4px;
+  gap: 1px;
+  font-weight: 650;
 }
-.shelf-links .chat-action svg {
-  width: 17px;
-  color: var(--accent-ui);
+.shelf .section-head .chat-action:is(:hover, :focus-visible) {
+  background: var(--control);
+}
+.shelf-links .openai-mark {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  background: currentColor;
+  mask: url('/brand/openai-blossom.svg') center / contain no-repeat;
+}
+.shelf-links .chat-action + button {
+  position: relative;
+  padding-left: 12px;
+}
+.shelf-links .chat-action + button::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  height: 16px;
+  width: 1px;
+  background: var(--line);
 }
 dialog.chat-picks {
   width: min(94vw, 540px);
@@ -461,8 +480,8 @@ dialog.choice-sheet .dialog-head h2 {
 @media (min-width: 380px) and (max-width: 799px) {
   .cinema .shelf .section-head button.chat-action {
     font-size: 0.84rem;
-    gap: 4px;
-    padding-inline: 9px;
+    gap: 0;
+    padding-inline: 0 5px;
   }
 }
 .preferences-page .management-heading {
@@ -609,16 +628,13 @@ dialog.choice-sheet .dialog-head h2 {
     gap: 2px;
   }
   .shelf .section-head button.chat-action {
-    padding: 6px;
-    min-width: 36px;
+    padding: 0;
+    min-width: 44px;
     justify-content: center;
     font-size: 0;
     gap: 0;
   }
-  .shelf .section-head .chat-action svg {
-    width: 20px;
-    height: 20px;
-  }
+  .shelf-links .chat-action + button::before { display:none }
   dialog.source-dialog .source-scroll {
     padding: 0 var(--gutter);
     max-height: calc(90dvh - 15px);

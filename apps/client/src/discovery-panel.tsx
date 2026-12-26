@@ -147,11 +147,11 @@ export function RandomPick({ onOpen, onConfigure, accountId }: { onOpen: (m: Met
           : 'Impossible de trouver une suggestion. Réessayez.'))
     } finally { setBusy(false) }
   }
+  const drawLabel = t(busy ? 'Recherche…' : result ? 'Une autre idée' : 'Surprenez-moi')
   return <section className="random-pick" aria-label={t('Je ne sais pas quoi regarder')}>
     <div className="random-heading">
-      <button className="random-draw" disabled={busy || invalidYears} onClick={() => void draw()}>
+      <button className="random-draw" title={drawLabel} aria-label={drawLabel} disabled={busy || invalidYears} onClick={() => void draw()}>
         {busy ? <LoaderCircle className="spin" size={21} /> : <Shuffle size={21} />}
-        <span>{t(busy ? 'Recherche…' : result ? 'Une autre idée' : 'Surprenez-moi')}</span>
       </button>
     </div>
     <button className="random-criteria" aria-expanded={criteria} aria-controls="random-criteria" onClick={() => setCriteria(!criteria)}>

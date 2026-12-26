@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, Bell, Bookmark, CalendarDays, ChevronDown, ChevronRight, Compass,
   Download, History, House, Puzzle, Search, Settings, Users, X } from 'lucide-react'
 import { t } from './i18n'
@@ -36,7 +36,7 @@ interface NavigationProps {
 export function Navigation({ page, tab, profile, navigate, profiles, back, circles, pendingInvites, search, quickAccess }: NavigationProps) {
   const [open, setOpen] = useState(false)
   const pill = useSyncExternalStore(observeWidth,()=>isAndroid() || matchMedia(compact).matches)
-  const main = ['home', 'explore', 'library', 'calendar', 'anime'].includes(page)
+  const main = !pill || ['home', 'explore', 'library', 'calendar', 'anime'].includes(page)
   const avatar = <img className="nav-avatar" src={avatarUrl(profile.avatar)} alt="" />
   return (
     <>
@@ -75,6 +75,47 @@ export function Navigation({ page, tab, profile, navigate, profiles, back, circl
       </DialogShell>}
     </>
   )
+}
+
+// Measure after the typeface loads as letter counts are poor predictors
+// of line breaks (including single words and custom system fonts).
+export function BannerTitle({ title }: { title: string }) {
+  const ref = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current!
+    const copy = el.parentElement!
+    let disposed = false
+    const fit = () => {
+      if (disposed || !copy.clientWidth) return
+      el.style.removeProperty('font-size')
+      el.style.removeProperty('overflow-wrap')
+      let max = Math.floor(parseFloat(getComputedStyle(el).fontSize))
+      let min = Math.min(max, 18)
+      const other = Array.from(copy.children).reduce((sum, child) => {
+        const style = getComputedStyle(child)
+        if (style.display === 'none') return sum
+        return sum + (child === el ? 0 : child.getBoundingClientRect().height)
+          + parseFloat(style.marginTop) + parseFloat(style.marginBottom)
+      }, 0)
+      const available = Math.max(56, copy.clientHeight - other)
+      while (min < max) {
+        const size = Math.ceil((min + max) / 2)
+        el.style.fontSize = size + 'px'
+        if (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= Math.min(available, size * 2.2 + 2)) min = size
+        else max = size - 1
+      }
+      el.style.fontSize = min + 'px'
+      if (el.scrollWidth > el.clientWidth + 1) el.style.overflowWrap = 'anywhere'
+    }
+    const observer = new ResizeObserver(fit)
+    observer.observe(copy)
+    for (const child of copy.children) if (child !== el) observer.observe(child)
+    fit()
+    void document.fonts.ready.then(fit)
+    return () => { disposed = true; observer.disconnect() }
+  }, [title])
+  return <h1 className="serif" ref={ref} title={title}
+    data-length={title.length > 24 ? 'long' : title.length > 11 ? 'medium' : 'short'}>{title}</h1>
 }
 
 export function Remaining({ item }: {item?: Progress}) {

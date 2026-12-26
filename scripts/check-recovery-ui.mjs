@@ -48,7 +48,9 @@ try {
     await goTo(page, 'My list')
     if (width > 800) {
       const buttons = page.locator('.window-actions button')
-      await expect(buttons).toHaveCount(3)
+      await expect(buttons).toHaveCount(4)
+      await expect(buttons.first()).toHaveAccessibleName('Full screen')
+      await expect(buttons.first()).toHaveAttribute('aria-keyshortcuts', 'F11')
       expect(await buttons.evaluateAll(list => list.every(el => {
         const bar = el.closest('header').getBoundingClientRect()
         const rect = el.getBoundingClientRect()

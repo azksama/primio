@@ -187,6 +187,7 @@ export function Choice({
         type="button"
         className="row"
         aria-label={label}
+        title={hideLabel ? label : undefined}
         disabled={disabled}
         aria-haspopup={sheet ? 'dialog' : undefined}
         aria-expanded={open}

@@ -26,7 +26,7 @@ html.desktop { --bar:36px }
 .desktop .desktop-modal,.desktop .boot-screen,.desktop .profile-picker,.desktop .onboarding {top:var(--bar)}
 .desktop .page-slide {scrollbar-gutter:auto}
 .desktop * {scrollbar-color:var(--raised) transparent}
-.desktop *::-webkit-scrollbar-thumb {background:var(--raised);border-color:var(--background)}
+.desktop *::-webkit-scrollbar-thumb {background-color:var(--raised);border-color:transparent}
 [hidden] {display:none!important}
 .app {max-width:none;padding:0 0 calc(32px + var(--bottom))}
 .app .page-slide {padding-top:calc(var(--nav) + var(--inset));scroll-padding-top:calc(var(--nav) + var(--inset) + 10px)}
@@ -45,7 +45,7 @@ button:active:not(:disabled) {opacity:.78}
 @media (hover:hover) {
   button:is(.icon,.secondary,.row):enabled:hover {background-color:var(--raised)}
   button.primary:enabled:hover {background:color-mix(in srgb, var(--accent) 78%, white)}
-  :is(.poster,.continue-card):hover .media-image {outline:2px solid var(--accent-ui);outline-offset:-2px}
+  .continue-card:hover .media-image {outline:2px solid var(--accent-ui);outline-offset:-2px}
 }
 .cinema-brand {display:inline-flex;align-items:center;gap:4px;font:900 34px/1 "DM Sans Variable",sans-serif;letter-spacing:-2px;color:var(--text)}
 .cinema-brand img {width:32px;height:32px;object-fit:contain}
@@ -135,7 +135,7 @@ progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
 .continue-more {position:absolute;bottom:9px;right:-5px}
 .continue-more svg {width:20px}
 .poster {padding:0;min-width:0;text-align:left;scroll-snap-align:start}
-.poster > .media-image {border-radius:var(--radius);box-shadow:inset 0 0 0 1px var(--line)}
+.poster > .media-image {border-radius:var(--radius);box-shadow:none;background:transparent;overflow:hidden}
 .poster-grid,.app .poster-grid {grid-template-columns:repeat(var(--tiles),minmax(0,1fr));gap:26px var(--gap)}
 .app.posters-compact {--tiles:8}
 .app.hide-poster-labels .poster :is(strong,small){display:none}

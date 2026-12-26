@@ -40,6 +40,12 @@ try {
         if(path==='/account/sync/version')return {version:1}
         if(path==='/account/sync/changes')return new Promise(()=>{})
         if(path==='/account/reviews')return {votes:1,average:7}
+        if(path==='/account/party'){
+          if(body.action==='create') window.screening={...body,code:'b'.repeat(24),host:true,count:1,capacity:8,
+            me:'one',participants:[{id:'one',name:'Ava',host:true,control:true,state:'choosing'}],messages:[],readyCount:0}
+          if(body.action==='leave') window.left=true
+          return structuredClone(window.screening)
+        }
         if(path==='/account/circles'){
           if(body.action==='agenda')return {events:(room?.events||[]).map(ev=>({...ev,title:ev.media.name,circle:room.name,circleId:room.id}))}
           window.actions.push(body.action)
@@ -128,6 +134,30 @@ try {
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(modal).toHaveCount(0)
+  if(width>800){
+    const rail=page.locator('.nav-party')
+    await rail.click()
+    await modal.locator('.circle-row').filter({hasText:'Les amis du jeudi'}).click()
+    await modal.getByRole('button',{name:/Explorer.*En groupe/}).click()
+    await expect(rail).toHaveAttribute('aria-pressed','true')
+    await expect(page.locator('.circle-session')).toContainText('Les amis du jeudi')
+    await page.locator('.bottom-nav button').nth(1).click()
+    await page.locator('main:visible .poster').first().click()
+    await page.locator('.detail-play').click()
+    await expect(page.locator('.party-lobby')).toBeVisible()
+    expect(await page.evaluate(()=>window.screening)).toMatchObject({circleId:'circle',action:'create',protocol:3})
+    await page.keyboard.press('Escape')
+    await expect.poll(()=>page.evaluate(()=>window.left)).toBe(true)
+    await page.locator('.circle-session .icon').click()
+    await expect(rail).toHaveAttribute('aria-pressed','false')
+    await page.locator('.detail-group').click()
+    await expect(page.locator('.party-art')).toBeVisible()
+    await capture('party-invite')
+    await page.locator('.party-feature > .primary').click()
+    await expect(page.locator('.party-person')).toBeVisible()
+    await capture('party-members')
+    await page.keyboard.press('Escape')
+  }
   expect(errors).toEqual([])
   console.log('Circles, invitations and reminders OK',width)
   await page.close()

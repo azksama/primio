@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { groupAnimeCards } from './anime-seasons'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -22,11 +23,9 @@ import { Shuffle, SlidersHorizontal, ChevronDown, ArrowRight, LoaderCircle, Mic 
 export function DiscoveryControls({
   value,
   onChange,
-  type = false,
 }: {
   value: DiscoveryFilters
   onChange: (v: DiscoveryFilters) => void
-  type?: boolean
 }) {
   const numeric = (
     key: 'from' | 'to' | 'rating' | 'minutes',
@@ -58,16 +57,6 @@ export function DiscoveryControls({
   )
   return (
     <div className="discovery-controls">
-      {type && <>
-        <Choice separateLabel label={t('Type')} value={value.type??''}
-          onChange={type=>onChange({...value,type,genre:undefined})}
-          options={['','movie','series','anime'].map((v,i)=>[v,t(['Tous','Films','Séries','Animes'][i])])}/>
-        <Choice separateLabel label={t('Genre')} value={value.genre??''}
-          onChange={genre=>onChange({...value,genre})}
-          options={['','Action','Adventure','Comedy','Drama','Fantasy','Horror','Romance','Science Fiction','Thriller']
-            .filter(g=>value.type!=='series'||!['Horror','Romance','Thriller'].includes(g))
-            .map(g=>[g,g?genreLabel(g):t('Tous')])}/>
-      </>}
       {numeric('from', 'Année minimum', 1900, 2100)}
       {numeric('to', 'Année maximum', 1900, 2100)}
       {numeric('rating', 'Note minimale', 0, 10, 0.5)}
@@ -108,24 +97,19 @@ export function AdvancedFilters({ value, onChange, open, onToggle }: {
   </details>
 }
 
-export function RandomPick({ onOpen, onConfigure, accountId }: { onOpen: (m: Meta) => void; onConfigure: () => void; accountId: string }) {
-  const [filters, setFilters] = useState<DiscoveryFilters>({}),
-    [busy, setBusy] = useState(false),
-    [result, setResult] = useState<Meta | null>(null),
-    [message, setMessage] = useState(''),
-    [criteria, setCriteria] = useState(false),
-    [configured, setConfigured] = useState<boolean | null>(null)
-  useEffect(() => {
-    let active = true
-    const refresh = () => { void tmdbToken(accountId).then(value => { if (active) setConfigured(!!value) }).catch(() => { if (active) setConfigured(false) }) }
-    refresh(); window.addEventListener('primio-metadata-changed', refresh)
-    return () => { active = false; window.removeEventListener('primio-metadata-changed', refresh) }
-  }, [accountId])
+export function RandomPick({ onOpen, onConfigure, accountId, filters, slot }: {
+  onOpen: (m: Meta) => void; onConfigure: () => void; accountId: string
+  filters: DiscoveryFilters; slot: HTMLElement | null
+}) {
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<Meta | null>(null)
+  const [message, setMessage] = useState('')
+  const [configured, setConfigured] = useState<boolean | null>(null)
   const recent = useRef<string[]>([])
   const invalidYears = !!(filters.from && filters.to && filters.from > filters.to)
   const draw = async () => {
     if (busy || invalidYears) return
-    setBusy(true); setMessage('')
+    setBusy(true); setMessage(''); setResult(null)
     try {
       const body = Object.fromEntries(Object.entries(filters).filter(([,v]) => v !== '' && v !== undefined))
       const token = await tmdbToken(accountId)
@@ -148,16 +132,11 @@ export function RandomPick({ onOpen, onConfigure, accountId }: { onOpen: (m: Met
     } finally { setBusy(false) }
   }
   const drawLabel = t(busy ? 'Recherche…' : result ? 'Une autre idée' : 'Surprenez-moi')
-  return <section className="random-pick" aria-label={t('Je ne sais pas quoi regarder')}>
-    <div className="random-heading">
+  return <>
       <button className="random-draw" title={drawLabel} aria-label={drawLabel} disabled={busy || invalidYears} onClick={() => void draw()}>
         {busy ? <LoaderCircle className="spin" size={21} /> : <Shuffle size={21} />}
       </button>
-    </div>
-    <button className="random-criteria" aria-expanded={criteria} aria-controls="random-criteria" onClick={() => setCriteria(!criteria)}>
-      <SlidersHorizontal size={17} /><span>{t('Affiner mes envies')}</span><ChevronDown className="dropdown-chevron" size={17} strokeWidth={2.25} />
-    </button>
-    <fieldset id="random-criteria" hidden={!criteria} disabled={busy}><DiscoveryControls type value={filters} onChange={value => { setFilters(value); setResult(null); setMessage('') }} /></fieldset>
+    {slot && (message || result) && createPortal(<section className="random-pick" aria-live="polite">
     {message && <p className="discovery-message" role="status">{message}</p>}
     {configured === false && <div className="random-provider"><span>{t('Animes via AniList. Films et séries avec votre jeton TMDB.')}</span><button onClick={onConfigure}>{t('Configurer TMDB')}<ArrowRight size={15} /></button></div>}
     {result && <button className="random-result" onClick={() => onOpen(result)}>
@@ -168,7 +147,8 @@ export function RandomPick({ onOpen, onConfigure, accountId }: { onOpen: (m: Met
         <span className="random-open">{t('Voir la fiche')} <ArrowRight size={16} /></span>
       </span>
     </button>}
-  </section>
+    </section>, slot)}
+  </>
 }
 
 export function SearchSuggestions({

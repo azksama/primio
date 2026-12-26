@@ -6,14 +6,14 @@ import { resolveNumbering } from './screen-credits'
 import { CatalogShelf, HomeEditor, useHomeRows } from './home-layout'
 import { RateButton, useTitleVotes } from './profile-actions'
 import { ratingKey, rate } from './profile-media'
-import { forShuffle, expandSeasons, groupAnimeCards, isGrouped } from './anime-seasons'
+import { episodeOrigin, forShuffle, expandSeasons, groupAnimeCards, isGrouped } from './anime-seasons'
 import { ChatSettings } from './chatgpt'
 import { Captcha } from './Captcha'
 import { useDiscord, DiscordSettings } from './discord'
 import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room, type PartySeed } from './watch-party'
-import type { Media as CircleMedia } from './circles'
+import type { BoundCircle, Media as CircleMedia } from './circles'
 import { useEvenings, EveningInvitations } from './evenings'
-import { UsersRound, Layers3, FolderPlus, MessageCircle, BookmarkPlus, BookmarkCheck, Star as RatingStar, Clapperboard as TrailerIcon, Play as TrailerPlay, Share2 } from 'lucide-react'
+import { Pause, Puzzle as PluginIcon, UsersRound, Layers3, FolderPlus, MessageCircle, BookmarkPlus, BookmarkCheck, Star as RatingStar, Clapperboard as TrailerIcon, Play as TrailerPlay, Share2 } from 'lucide-react'
 import { Captions, ChevronLeft as Previous, ChevronRight as Next, Info as DetailsIcon, Ellipsis } from 'lucide-react'
 import { allowMotion, motionOut, useBannerImage } from './motion'
 import { useFeatured, useFeaturedSwipe, imdbScore } from './featured'
@@ -90,7 +90,6 @@ import {
   ArrowLeft,
   Plus,
   Play,
-  Pause,
   Check,
   X,
   ChevronRight,
@@ -101,7 +100,6 @@ import {
   Download,
   WifiOff,
   LoaderCircle,
-  Sparkles,
   Copy,
   ArrowUp,
   ArrowDown,
@@ -184,6 +182,7 @@ function panel<P extends object>(load: () => Promise<ComponentType<P>>, showLoad
     </Suspense>
   }
 }
+const CircleSession = panel(() => import('./circles').then(m => m.CircleSession))
 const Circles = panel(() => import('./circles').then(m => m.Circles))
 const HandoffControls = panel(() => import('./handoff-controls').then(m => m.HandoffControls))
 const Reviews = panel(() => import('./reviews').then(m => m.Reviews))
@@ -196,19 +195,8 @@ const AdvancedFilters = panel(() => import('./discovery-panel').then(m => m.Adva
 const SearchSuggestions = panel(() => import('./discovery-panel').then(m => m.SearchSuggestions), false)
 // Mount the lazy boundary when entering Explore. Waiting for the first
 // debounced query to mount it would add a second delay before fetching.
-const SearchPanel = lazy(async () => {
-  const { UniversalSearch, RandomPick } = await import('./discovery-panel')
-  type Props = Parameters<typeof UniversalSearch>[0] & {
-    active: boolean
-    random: Parameters<typeof RandomPick>[0] | null
-  }
-  // Both panels are already in this chunk. Mount RandomPick (and read its
-  // account configuration) only when the advanced controls actually open.
-  return { default: ({ active, random, ...props }: Props) => <>
-    {random && <RandomPick key={random.accountId} {...random} />}
-    {active && <UniversalSearch {...props} />}
-  </> }
-})
+const SearchPanel = lazy(() => import('./discovery-panel').then(m => ({ default: m.UniversalSearch })))
+const RandomPick = panel(() => import('./discovery-panel').then(m => m.RandomPick), false)
 const VoiceSearch = panel(() => import('./discovery-panel').then(m => m.VoiceSearch), false)
 const UpdatePanel = panel(() => import('./update-panel').then(m => m.UpdatePanel))
 const ImportPanel = panel(() => import('./import-panel').then(m => m.ImportPanel))
@@ -349,6 +337,7 @@ export default function App() {
   const [selected, setSelected] = useState<Meta | null>(null),
     [sourceTarget, setSourceTarget] = useState<SourceTarget | null>(null)
   const [invitation, setInvitation] = useState<Invitation | null>(null)
+  const [boundCircle, bindCircle] = useState<BoundCircle>()
   const [circles, setCircles] = useState<{seed?: PartySeed; invite?: string; initialId?:string} | null>(null)
   const startingCircle = useRef(false)
   const sourceEpisode = sourceTarget?.meta.videos?.find(v => v.id === sourceTarget.id)
@@ -414,6 +403,7 @@ export default function App() {
     if (previousPlaybackScope.current === playbackScope) return
     previousPlaybackScope.current = playbackScope
     setInvitation(invite => invite?.code ? {code:invite.code} : null)
+    bindCircle(undefined)
     setCircles(previous => previous?.invite ? { invite: previous.invite } : null)
     warmNext.current = null
     warmed.current = null
@@ -439,6 +429,7 @@ export default function App() {
     setPluginConfiguration(null)
     setPluginCandidate(null)
   }, [playbackScope])
+  const [drawSlot, setDrawSlot] = useState<HTMLDivElement | null>(null)
   const [discoveryFilters, setDiscoveryFilters] = useState<DiscoveryFilters>({})
   const searchQuery = useDebounced(query)
   const [pendingLink, setPendingLink] = useState('')
@@ -1171,9 +1162,11 @@ export default function App() {
     forcePicker = false,
     party?: Room,
   ) {
-    if (party?.participants?.some(p => p.id === party.me && p.state !== "choosing")) {
+    if (party?.participants?.some(p => p.id === party?.me && p.state !== "choosing")) {
       void partyRequest(token,"choosing",{code:party.code, epoch:party.epoch}).catch(() => {})
     }
+    const group = !party && !forcePicker && !preferredAddon && boundCircle?.owner && token && !expired ? boundCircle : undefined
+    if (group && startingCircle.current) return
     setSourceTarget({ meta, id: id ?? meta.id, party })
     setSourceList([])
     setSourceGroups([])
@@ -1187,6 +1180,24 @@ export default function App() {
         id = watchVideoId(meta, state.progress)
         if (!id) throw Error(t('Aucun épisode disponible pour ce contenu.'))
         setSourceTarget({ meta, id, party })
+      }
+      if (group) {
+        const {name,type,id:contentId} = episodeOrigin(meta,id)
+        if (type !== 'movie' && type !== 'series' && type !== 'anime') throw Error(t('Aucun épisode disponible pour ce contenu.'))
+        startingCircle.current = true
+        try {
+          party = await partyRequest(token, 'create', {circleId:group.id, name:name.slice(0,240), type, id:contentId,
+            videoId:id, position:state.settings.rememberPosition ? resumePosition(state.progress,meta.type,id) : 0})
+        } catch (error) {
+          if ((error as {status?:number}).status === 409) throw Error(t('Une séance est déjà en cours dans ce salon.'))
+          throw error
+        } finally { startingCircle.current = false }
+        if (seq !== sourceSequence.current) {
+          void partyRequest(token,'leave',{code:party.code}).catch(()=>{})
+          return
+        }
+        forcePicker = true
+        setSourceTarget({meta,id,party})
       }
       const rankSources = plugins.length ? (await import('./plugin-runtime')).rankSources : (items: Stream[]) => items
       if (seq !== sourceSequence.current) return
@@ -2075,7 +2086,7 @@ export default function App() {
           [Captions, 'subtitles', t('Sous-titres'), t('Langue des sous-titres')],
           [SlidersHorizontal, 'options', t('Options'), t('Apparence et navigation')],
           [Puzzle, 'addons', t('Addons'), t('Catalogues et sources')],
-          [Sparkles, 'plugins', t('Plugins'), t('Personnaliser Primio')],
+          [PluginIcon, 'plugins', t('Plugins'), t('Personnaliser Primio')],
           [UserRound, 'account', t('Compte et profils'), t('Connexion, synchronisation et profils')],
           [RefreshCw, 'integrations', t('Services connectés'), 'ChatGPT · Discord · Trakt · AniList · MyAnimeList'],
           [Download, 'downloads', t('Téléchargements'), t('Vidéos hors connexion et stockage')],
@@ -2391,6 +2402,10 @@ export default function App() {
             }}
           />
         </div>
+        <RandomPick key={JSON.stringify([email,kind,genre,catalogChoice,discoveryFilters])}
+          accountId={token ? email : 'local'} slot={drawSlot} onOpen={details} onConfigure={() => navigate('integrations')}
+          filters={{...discoveryFilters, type: animeFilter ? 'anime' : kind === 'all' ? undefined : kind,
+            genre: catalogChoice === 'seasonal' ? undefined : genre || undefined}} />
         <button className="icon glass search-filter-toggle" aria-label={t('Filtres avancés')} title={t('Filtres avancés')} aria-expanded={advancedSearchOpen} aria-controls="advanced-search-filters" onClick={() => setAdvancedSearchOpen(open => !open)}>
           <SlidersHorizontal size={21} />
         </button>
@@ -2403,7 +2418,7 @@ export default function App() {
           </div>
           <div className="explorer-filters">
           <Choice
-            floating
+            floating hideLabel
             label={t('Catalogue')}
             value={catalogChoice}
             options={[
@@ -2435,7 +2450,7 @@ export default function App() {
             }}
           />
           <Choice
-            floating
+            floating hideLabel
             label={t('Genre')}
             value={genre}
             options={
@@ -2469,7 +2484,7 @@ export default function App() {
         </div>
         <div className="explorer-sort">
           <Choice
-            floating
+            floating hideLabel
             label={t('Trier par')}
             value={sort.key}
             options={[
@@ -2511,12 +2526,9 @@ export default function App() {
         </div>
         </div>
         <AdvancedFilters open={advancedSearchOpen} value={discoveryFilters} onChange={setDiscoveryFilters} />
-        <Suspense fallback={searching || advancedSearchOpen ? <div className="muted" role="status">{t('Chargement…')}</div> : null}>
-          <SearchPanel
-            active={searching}
-            random={advancedSearchOpen ? {
-              accountId: token ? email : 'local', onOpen: details, onConfigure: () => navigate('integrations'),
-            } : null}
+        <div className="draw-slot" ref={setDrawSlot} />
+        <Suspense fallback={searching ? <div className="muted" role="status">{t('Chargement…')}</div> : null}>
+          {searching && <SearchPanel
             choice={catalogChoice}
             query={searchQuery}
             addons={catalogAddons}
@@ -2527,7 +2539,7 @@ export default function App() {
               ...(genre ? { genre } : {}),
             }}
             renderItem={poster}
-          />
+          />}
         </Suspense>
         {seasonal ? (
           <SeasonalAnime
@@ -2734,13 +2746,7 @@ export default function App() {
                 <nav aria-label={selected.name}>
                   {([['main',selected.videos?.length?t('Épisodes'):t('Aperçu')],['about',selected.videos?.length?t('À propos'):t('Distribution')],['reviews',t('Avis')],['similar',t('Similaires')]] as const).map(([key,label])=>
                     <button key={key} className={'section-'+key} aria-pressed={detailSection===key}
-                      onClick={event=>{
-                        // A shorter tab must not clamp the scroller and shift the artwork.
-                        const page=event.currentTarget.closest<HTMLElement>('.desktop .page-slide')
-                        const detail=event.currentTarget.closest<HTMLElement>('.feature-detail')
-                        if(page && detail) detail.style.minHeight=page.scrollTop ? 'calc(100% + '+page.scrollTop+'px)' : ''
-                        setDetailSection(key)
-                      }}>{label}</button>)}
+                      onClick={()=>setDetailSection(key)}>{label}</button>)}
                 </nav>
                 {isDesktop() && (detailSection==='main'?watchControls:<NextAir meta={selected}/>)}
 
@@ -3017,7 +3023,7 @@ export default function App() {
               <div className="library-tools" data-expanded={libraryTools}>
               <div className="library-filters explorer-filters">
                 <Choice
-                  separateLabel
+                  floating hideLabel
                   label={t('État')}
                   value={libraryStatus}
                   options={['all', 'planned', 'watching', 'completed'].map((s) => [
@@ -3042,7 +3048,7 @@ export default function App() {
                   }}
                 />
                 <Choice
-                  separateLabel
+                  floating hideLabel
                   label={t('Trier par')}
                   value={librarySort}
                   options={[
@@ -3067,7 +3073,7 @@ export default function App() {
                   }}
                 />
                 <button
-                  className="icon glass"
+                  className="sort-direction"
                   aria-label={t(libraryDescending ? 'Ordre décroissant' : 'Ordre croissant')}
                   onClick={() => {
                     setLibraryDescending(!libraryDescending)
@@ -3080,6 +3086,7 @@ export default function App() {
                   }}
                 >
                   {libraryDescending ? <ArrowDown /> : <ArrowUp />}
+                  <span>{t(libraryDescending ? 'Décroissant' : 'Croissant')}</span>
                 </button>
               </div>
               <div className="chips" role="group" aria-label={t('Filtrer ma liste')}>
@@ -3544,8 +3551,11 @@ export default function App() {
         )}
       </div>
       {ready && !onboarding && !profileGate && !profileLocked && (
-        <Navigation search={()=>setQuickSearch(true)} quickAccess={()=>setDockOpen(true)} circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
+        <Navigation circleName={boundCircle?.name} search={()=>setQuickSearch(true)} quickAccess={()=>setDockOpen(true)} circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
+      {unlocked && token && !expired && boundCircle && !circles && !sourceTarget && !invitation && !playback &&
+        <CircleSession key={boundCircle.id} room={boundCircle} token={token} detach={bindCircle}
+          open={()=>showCircles()} join={code=>setInvitation({code})}/>}
       {unlocked && page==='home' && <HomeDock key={playbackScope} open={dockOpen} setOpen={setDockOpen}
         releases={releases} artwork={hero?.background} today={todayEpisodes} evenings={evenings} addons={state.addons} sources={addons} monitor={addonHealth}
         online={online} editor={editor} navigate={navigate} select={m=>void details(m)} invitation={initialId=>setCircles({initialId})}/>}
@@ -3834,7 +3844,7 @@ export default function App() {
       <CrashConsent ready={ready && !onboarding && !profileGate} token={token} onPending={setCrashPending} />
       {circles && token && unlocked && !authOpen && !expired &&
         <Circles key={playbackScope+(circles.invite ?? '')} token={token}
-          seed={circles.seed} invite={circles.invite} initialId={circles.initialId} onClose={()=>setCircles(null)}
+          bound={boundCircle} onBind={bindCircle} seed={circles.seed} invite={circles.invite} initialId={circles.initialId} onClose={()=>setCircles(null)}
           onStart={startCircle}
           onJoin={code=>{setCircles(null);setInvitation({code})}}/>}
       {!circles && invitation && ready && !onboarding && !profileGate && !profileLocked && !authOpen && !playback &&

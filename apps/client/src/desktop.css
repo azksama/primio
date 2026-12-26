@@ -150,23 +150,24 @@ html.desktop,
 }
 .desktop * {
   scrollbar-width: thin;
-  scrollbar-color: #aaa58d6e #181a16;
+  scrollbar-color: #aaa58d6e transparent;
 }
 .desktop *::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 .desktop *::-webkit-scrollbar-track {
-  background: #181a16;
+  background: transparent;
   border-radius: 20px;
 }
 .desktop *::-webkit-scrollbar-thumb {
   background: #aaa58d6e;
-  border: 3px solid #181a16;
+  border: 3px solid transparent;
+  background-clip: padding-box;
   border-radius: 20px;
 }
 .desktop *::-webkit-scrollbar-thumb:hover {
-  background: #d6ceb0a0;
+  background-color: #d6ceb0a0;
 }
 .desktop *::-webkit-scrollbar-corner {
   background: transparent;

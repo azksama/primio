@@ -133,7 +133,7 @@ return function(ui)
         ui.hit(x-6,cy-24,right-x+12,48,function()ui.open();switch(false);expanded=nil end)
     end
     local function link(a,x,y,w,caption,color,action)
-        label(a,x+7,y,caption,17,4,ui.hover(x,y-20,w,40) and 'FFFFFF' or color,nil,true)
+        label(a,x+7,y,caption,17,4,ui.blend(color or 'FAF9F7','FFFFFF',ui.fade(x,y-20,w,40)),nil,true)
         ui.hit(x,y-20,w,40,action)
     end
     local function people(a,x,y,w,h)
@@ -180,9 +180,9 @@ return function(ui)
         for i,value in ipairs(reactions)do
             local bx=x+(i-1)*(bw+6)
             ui.hit(bx,y,bw,42,function()send('react',nil,value);quick_until=0;choosing=false end)
-            local over=ui.hover(bx,y,bw,42)
-            emoji(a,bx+bw/2,y+21,glyphs[value],over and not view.reduceMotion and 38 or 29,'00',1)
-            if over then rect(a,bx+bw/2-6,y+42,12,2,1,ui.accent,'00')end
+            local t=ui.fade(bx,y,bw,42)
+            emoji(a,bx+bw/2,y+21,glyphs[value],view.reduceMotion and 29 or math.floor(29+9*t),'00',1)
+            if t>0 then rect(a,bx+bw/2-6,y+42,12,2,1,ui.accent,ui.blend('FF','00',t))end
         end
     end
     local function discussion(a,x,y,w,h)
@@ -211,6 +211,7 @@ return function(ui)
         local h=math.min(height-32,waiting and not chat and 270+math.max(1,view.count or 0)*70 or 740)
         local x=waiting and (width-w)/2 or width-w-16
         local y=(height-h)/2
+        if not waiting then ui.bounds(x,y,w,h)end
         if waiting then
             rect(a,0,0,width,height,0,'000000','60')
             rect(a,x,y,w,h,22,ui.surface,'04','1')

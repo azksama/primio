@@ -167,7 +167,9 @@ try {
     await expect(page.locator('.random-draw')).toHaveText('')
     if (language === 'fr') {
       const dropdown = page.locator('.choice > .row:visible').first()
-      for (const button of [dropdown, page.locator('.random-criteria')]) {
+      await expect(page.locator('.discovery-controls')).toHaveCount(1)
+      await expect(page.locator('.random-criteria')).toHaveCount(0)
+      for (const button of [dropdown, page.locator('.explorer-sort .choice > .row')]) {
         const chevron = button.locator('.dropdown-chevron')
         await expect(chevron).toBeVisible()
         await expect(chevron.locator('path').first()).toHaveCSS('stroke-width', '2.25px')
@@ -177,8 +179,7 @@ try {
         await button.click()
         await expect(button).toHaveAttribute('aria-expanded', 'true')
         await expect(chevron).toHaveCSS('transform', 'matrix(-1, 0, 0, -1, 0, 0)')
-        if (button === dropdown) await page.keyboard.press('Escape')
-        else await button.click()
+        await page.keyboard.press('Escape')
         await expect(button).toHaveAttribute('aria-expanded', 'false')
         await expect(chevron).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)')
       }

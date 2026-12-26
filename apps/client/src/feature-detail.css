@@ -234,10 +234,7 @@ dialog.detail-options .watch-controls .status-choice{padding-right:12px}
 .feature-detail .reviews-average svg{width:29px;height:29px}
 .feature-detail .reviews-summary .secondary{font-weight:540;border:1px solid #ffffff2b;background:#ffffff0f;color:var(--accent-ui);padding-inline:20px}
 @media(min-width:800px){
- .feature-detail .detail-actions :is(.detail-save,.detail-more),.feature-detail .detail-actions :is(.detail-save,.detail-more):hover{
-   min-width:44px;width:44px;padding:0;background:none;backdrop-filter:none;box-shadow:none;border:0
- }
- .feature-detail .detail-actions :is(.detail-save,.detail-more):hover{color:var(--accent-ui)}
+ .feature-detail .detail-actions :is(.detail-save,.detail-more){padding:0}
  .feature-detail .detail-actions .detail-more svg{width:24px;height:24px}
  .feature-detail .detail-actions :is(.detail-play,.detail-group){min-height:54px}
  .feature-detail .detail-copy{gap:17px}
@@ -419,16 +416,22 @@ dialog.episode-detail-dialog[open] {
   }
 }
 /* Shared rounded actions and persistent section selection. */
-.feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-play,.detail-group,.detail-trailer) {
+.feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-play,.detail-group) {
  border-radius:999px
 }
-.feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-group,.detail-trailer) {
+.feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-group) {
  background:#14161a99;border:1px solid #ffffff30;backdrop-filter:blur(16px) saturate(120%)
 }
-.feature-detail .detail-actions :is(.detail-group,.detail-more,.detail-save,.detail-trailer):hover {
+.feature-detail .detail-actions :is(.detail-group,.detail-more,.detail-save):hover {
  background:#ffffff26; color:var(--accent-ui)
 }
-.feature-detail .detail-actions :is(.detail-save,.detail-more) {width:48px;min-width:48px;min-height:48px}
+.feature-detail .detail-actions :is(.detail-save,.detail-more) {width:54px;min-width:54px;height:54px;min-height:54px;padding:0}
+.feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-group):hover {transform:none;translate:none}
+@media(min-width:800px){
+ .desktop .page-slide[data-page=detail] {padding-bottom:0}
+ .desktop .detail.feature-detail {padding-bottom:0;overflow:clip;min-height:100%}
+ .desktop .feature-detail .detail-body {padding-bottom:0}
+}
 .feature-detail .detail-sections {border:none;align-items:center}
 .feature-detail .detail-sections nav {align-items:center;gap:4px;padding-block:4px}
 .feature-detail .detail-sections nav button {
@@ -446,5 +449,5 @@ dialog.episode-detail-dialog[open] {
 @media(max-width:799px){
  .feature-detail .detail-sections nav {width:100%;justify-content:space-between}
  .feature-detail .detail-sections nav button {padding:0 clamp(6px,2vw,14px);font-size:clamp(.79rem,3.55vw,.96rem)}
- .feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-group) {width:44px;min-width:44px;min-height:44px}
+ .feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-group) {width:44px;min-width:44px;height:44px;min-height:44px}
 }

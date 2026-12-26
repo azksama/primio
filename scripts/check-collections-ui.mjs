@@ -131,10 +131,9 @@ try {
     if (!await page.locator('.explorer-sort').isVisible()) {
       await page.locator('.search-filter-toggle').click()
       await expect(page.locator('#advanced-search-filters')).toBeVisible()
-      // The suggestions must appear with the filters, without a second
-      // suspended render moving the visible results under the sort menu.
-      expect(await page.locator('.random-pick').count()).toBe(1)
-      await expect.poll(() => page.evaluate(() => window.__qaSuggestions)).toBe(1)
+      await expect(page.locator('.search-toolbar .random-draw')).toBeVisible()
+      await expect(page.locator('.discovery-controls')).toHaveCount(1)
+      expect(await page.evaluate(() => window.__qaSuggestions)).toBe(0)
     }
     await page.getByRole('button', { name: 'Sort by', exact: true }).scrollIntoViewIfNeeded()
     const before = await poster.boundingBox()

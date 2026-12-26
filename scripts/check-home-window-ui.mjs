@@ -73,20 +73,26 @@ try {
   await page.locator('.detail-art img').first().waitFor()
   await page.locator('.detail-skeleton').waitFor({state:'hidden'})
   await windowRow()
-  const rail = page.locator('.nav-back,.nav-tools .nav-search,.nav-tools .nav-download,.nav-tools .nav-profile')
-  await expect(rail).toHaveCount(4)
+  const rail = page.locator('.nav-back,.nav-tools .nav-search,.nav-tools .nav-party,.nav-tools .nav-download,.nav-tools .nav-profile')
+  await expect(rail).toHaveCount(5)
   for (const button of await rail.all()) {
     await expect(button).toBeVisible()
     expect(await button.boundingBox()).toMatchObject({x:16,width:42,height:42})
-    await expect(button).toHaveCSS('border-radius','16px')
+    await expect(button).toHaveCSS('border-radius',await button.locator('img').count()?'50%':'16px')
     if (!await button.locator('img').count()) {
       expect(await button.locator('svg').boundingBox()).toMatchObject({width:20,height:20})
     }
   }
   const scroll = page.locator('.page-slide')
-  await scroll.evaluate(el => el.scrollTop=96)
   const top = await scroll.evaluate(el => el.scrollTop)
-  expect(top).toBeGreaterThan(0)
+  expect(top).toBe(0)
+  const actions=page.locator('.detail-actions :is(.detail-save,.detail-more,.detail-group)')
+  for(const action of await actions.all()){
+    const box=await action.boundingBox()
+    expect(box.height).toBe(54)
+    await action.hover()
+    expect(await action.boundingBox()).toEqual(box)
+  }
   const geometry = () => page.evaluate(() => ['.detail-art img','.detail-sections nav'].map(selector => {
     const {x,y,height} = document.querySelector(selector).getBoundingClientRect()
     return {x,y,height}
@@ -94,6 +100,7 @@ try {
   const baseline = await geometry()
   for (const section of ['about','reviews','similar','main']) {
     await page.locator('.detail-sections .section-'+section).click()
+    if(section==='similar') expect(await scroll.evaluate(el=>el.scrollHeight-el.clientHeight)).toBe(0)
     expect(await geometry()).toEqual(baseline)
     expect(await scroll.evaluate(el => el.scrollTop)).toBe(top)
   }

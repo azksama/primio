@@ -22,7 +22,7 @@ async function until(read, test, timeout = 15000) {
   } while (Date.now() < deadline)
   throw Error(`Timed out: ${JSON.stringify(value)}`)
 }
-async function run(outro) {
+async function run(outro, coldUrl) {
   const late = process.argv.includes('--late')
   const intro = { kind: 'intro', start: 10, end: 20 }
   const config = path.join(output, `pip-${outro}.json`)
@@ -46,7 +46,7 @@ async function run(outro) {
       '--osc=no', '--log-file='+path.join(output,'preview-mpv.log'),
       '--no-audio', '--input-cursor=no',
       '--keep-open=yes',
-      path.resolve(process.env.PRIMIO_QA_VIDEO ?? 'tmp/player-tests/trailer.mp4'),
+      coldUrl ?? path.resolve(process.env.PRIMIO_QA_VIDEO ?? 'tmp/player-tests/trailer.mp4'),
     ],
     { windowsHide: true, env: { ...process.env, PRIMIO_PLAYER_CONFIG: config }, stdio: 'ignore' },
   )
@@ -100,6 +100,23 @@ async function run(outro) {
     if(theme) assert.equal((await get('user-data/primio/ui')).material, theme.material)
 
     await command('set_property','pause',true)
+    if (coldUrl) {
+      // Consecutive requests arrive faster than an HTTP response. At least one
+      // image must arrive before the pointer stops, and the final one must match.
+      let visibleDuringDrag = false
+      for(let i=0;i<80;i++){
+        await command('script-message-to','primio_preview','preview',String(24+i),'120','130')
+        const state=await get('user-data/primio/preview').catch(()=>undefined)
+        if(state?.visible) visibleDuringDrag=true
+        await delay(22)
+      }
+      const last=await until(()=>get('user-data/primio/preview'),v=>v?.visible && !v.loading && v.seconds===103)
+      assert.ok(visibleDuringDrag,'A cold seek must not starve while moving')
+      await command('screenshot-to-file',path.join(output,'cold-http.png'),'window')
+      await fs.writeFile(path.join(output,'cold-http.json'),JSON.stringify({visibleDuringDrag,last}))
+      console.log('PASS: HTTP cold scrub, first image during motion, exact last frame')
+      return
+    }
     if (late) {
       const file = path.join(output, 'optional.srt')
       await fs.writeFile(file, '1\n00:00:00,000 --> 00:00:30,000\nPrimio QA\n')
@@ -232,4 +249,19 @@ async function run(outro) {
     socket?.destroy()
   }
 }
-await run(false)
+if (process.argv.includes('--cold-http')) {
+  const {createServer}=await import('node:http')
+  const data=await fs.readFile(process.env.PRIMIO_QA_VIDEO)
+  const server=createServer((req,res)=>{
+    const start=Number(/^bytes=(\d+)-/.exec(req.headers.range??'')?.[1]??0)
+    setTimeout(()=>{
+      if(res.destroyed) return
+      res.writeHead(req.headers.range?206:200,{'Content-Type':'video/mp4','Accept-Ranges':'bytes',
+        'Content-Length':data.length-start,...(req.headers.range?{'Content-Range':`bytes ${start}-${data.length-1}/${data.length}`}:{})})
+      res.end(data.subarray(start))
+    },90)
+  })
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  try { await run(false,'http://127.0.0.1:'+server.address().port+'/synthetic.mp4') }
+  finally {server.closeAllConnections();server.close()}
+} else await run(false)

@@ -137,6 +137,27 @@ local pointer_x,pointer_y=-1,-1
 local function hover(x,y,w,h)
     return pointer_x>=x and pointer_x<=x+w and pointer_y>=y and pointer_y<=y+h
 end
+-- Animate paint only. Hit rectangles never move and are evaluated immediately.
+local fades,frame_time={},0
+local function fade(x,y,w,h,enabled)
+    local key=table.concat({panel or '',x,y,w,h},':')
+    local state=fades[key]
+    local over=enabled~=false and hover(x,y,w,h)
+    if not state and not over then return 0 end
+    state=state or {value=0,at=frame_time-.016}
+    local step=config.reduceMotion and 1 or (frame_time-state.at)/.15
+    state.at=frame_time
+    state.value=math.min(1,math.max(0,state.value+(over and step or -step)))
+    fades[key]=state
+    return state.value*state.value*(3-2*state.value)
+end
+local function blend(from,to,t)
+    local function mix(a,b)
+        return string.format('%02X',math.floor(tonumber(a,16)*(1-t)+tonumber(b,16)*t+.5))
+    end
+    if #from==2 then return mix(from,to)end
+    return mix(from:sub(1,2),to:sub(1,2))..mix(from:sub(3,4),to:sub(3,4))..mix(from:sub(5),to:sub(5))
+end
 -- libass rasterizes the glyphs at output resolution. Do not blur the glyph
 -- mask or scale a drop shadow with the video. Contrast comes from the scrim.
 local function label(a,x,y,s,size,align,color,font,bold)
@@ -167,7 +188,7 @@ end
 local function glass(a,x,y,w,h,active)
     if neo then relief(a,x,y,w,h,math.min(18,h/2),active);return end
     local r=math.min(12,h/2)
-    rect(a,x,y,w,h,r,hover(x,y,w,h) and '3E352D' or '2B241D','0A')
+    rect(a,x,y,w,h,r,blend('2B241D','3E352D',fade(x,y,w,h)),'0A')
     if active then rect(a,x,y,w,h,r,accent,'DD')end
 end
 local function icon(a,x,y,kind,ink,size)
@@ -180,7 +201,7 @@ local function icon(a,x,y,kind,ink,size)
 end
 local function button(a,x,y,w,h,text,action,active,trailing)
     if neo then glass(a,x,y,w,h,active)
-    else rect(a,x,y,w,h,11,active and accent or 'FFFFFF',hover(x,y,w,h) and 'B8' or active and 'CD' or 'EB')end
+    else rect(a,x,y,w,h,11,active and accent or 'FFFFFF',blend(active and 'CD' or 'EB','B8',fade(x,y,w,h)))end
     local size=17
     local limit=math.max(1,math.floor((w-(trailing and 48 or 12))/(size*.52)))
     label(a,trailing and x+15 or x+w/2,y+h/2,shorten(text,limit),size,trailing and 4 or 5,active and accent or nil,nil,active)
@@ -189,16 +210,15 @@ local function button(a,x,y,w,h,text,action,active,trailing)
 end
 local function icon_button(a,x,y,size,kind,action)
     local primary=kind=='pause' or kind=='play'
-    local over=hover(x,y,size,size)
+    local t=fade(x,y,size,size,true)
     local cx,cy=x+size/2,y+size/2
-    if neo then relief(a,x,y,size,size,size/2,over)
+    if neo then relief(a,x,y,size,size,size/2,false)
     elseif primary then
         rect(a,x,y,size,size,size/2,accent,'00')
-        if over then rect(a,x,y,size,size,size/2,'FFFFFF','D0')end
-    elseif over then
-        rect(a,x,y,size,size,size/2,over and '443B34' or '19120E',over and '05' or '58')
-        if over then rect(a,x,y,size,size,size/2,'FFFFFF','E2')end
+    elseif kind=='close' then
+        rect(a,x,y,size,size,size/2,'171514','80')
     end
+    if t>0 then rect(a,x,y,size,size,size/2,'FFFFFF',blend('FF',primary and 'C0' or 'CA',t))end
     if primary and not neo then
         if kind=='pause' then
             local unit=size/60
@@ -209,8 +229,8 @@ local function icon_button(a,x,y,size,kind,action)
     else
         local jump=kind=='rewind10' or kind=='forward10'
         local side=jump and 30 or kind=='episodes' and 28 or size*.55
-        icon(a,cx,cy,kind,over and accent or nil,side)
-        if jump then label(a,cx,cy,'10',11,5,over and accent or foreground)end
+        icon(a,cx,cy,kind,blend(foreground,accent,t),kind=='close' and size*.46 or side)
+        if jump then label(a,cx,cy,'10',11,5,blend(foreground,accent,t))end
     end
     hits[#hits+1]={x=x,y=y,w=size,h=size,action=action}
 end
@@ -447,6 +467,27 @@ local function play_selection(party)
         mp.commandv('script-message-to','primio','episode',ep.id)
     end
 end
+local panel_bounds,grab,previous_cursor
+-- mpv on Windows only exposes cursor visibility. Draw an open/closed hand in
+-- logical pixels and restore the user's cursor policy when leaving the rail.
+local function hand(a)
+    if not grab then
+        if previous_cursor then mp.set_property('cursor-autohide',previous_cursor);previous_cursor=nil end
+        return
+    end
+    if not previous_cursor then
+        previous_cursor=mp.get_property('cursor-autohide','1000')
+        mp.set_property('cursor-autohide','always')
+    end
+    a:new_event()
+    a:append(string.format('{\\an7\\pos(%.1f,%.1f)\\1c&HFFFFFF&\\3c&H111111&\\bord1.4\\shad0\\p1}',pointer_x-12,pointer_y-12))
+    if press and press.dragging then
+        a:append('m 5 15 l 3 12 b 1 9 4 8 6 10 l 6 8 b 6 5 10 5 10 8 b 10 4 14 4 14 8 b 14 5 18 5 18 9 b 18 7 22 7 22 11 l 21 17 18 21 10 21 5 15')
+    else
+        a:append('m 6 14 l 2 11 b 0 11 0 13 2 15 l 9 22 18 22 21 16 23 7 b 23 4 20 4 19 7 l 18 11 18 4 b 18 1 15 1 15 4 l 14 10 14 2 b 14 -1 10 -1 10 2 l 10 10 9 4 b 9 1 5 2 5 5 l 6 14')
+    end
+    a:append('{\\p0}')
+end
 local function render_episodes(a,party)
     if scroll_to_current then
         choose_season(1)
@@ -464,6 +505,8 @@ local function render_episodes(a,party)
     local count=math.max(1,math.min(12,math.ceil((width-margin)/stride)))
     local ty=height-th-82
     local sy=ty-54
+    panel_bounds={x=0,y=sy-26,w=width,h=height-sy+26}
+    grab=hover(margin,ty,width-margin,th+48) or (press and press.dragging)
     local py=ty-128
     local visible_images,requests={},{}
     local iw,ih=math.max(1,math.min(512,math.floor(tw*scale+.5))),math.max(1,math.min(512,math.floor(th*scale+.5)))
@@ -511,7 +554,7 @@ local function render_episodes(a,party)
         local key=seasons[i]
         local active=key==season
         local caption=key==0 and tr('Specials','Hors-série') or tr('Season ','Saison ')..key
-        label(a,tx,sy,caption,19,4,active and accent or hover(tx-8,sy-23,124,46) and foreground or muted)
+        label(a,tx,sy,caption,19,4,active and accent or blend(muted,foreground,fade(tx-8,sy-23,124,46)))
         if active then rect(a,tx,sy+23,87,3,1,accent,'00')end
         hits[#hits+1]={x=tx-8,y=sy-23,w=124,h=46,action=function()choose_season(i)end}
         tx=tx+132
@@ -530,16 +573,16 @@ local function render_episodes(a,party)
         local ix=margin+(i-1)*stride
         local playing=item.id==config.currentVideoId
         local focused=index==selected
-        local over=not (press and press.dragging) and hover(ix,ty,tw,th+48)
+        local t=fade(ix,ty,tw,th+48,not (press and press.dragging))
         local loaded_image=false
         local duration=playing and mp.get_property_number('duration',0) or (item.duration or 0)
         local pos=playing and mp.get_property_number('time-pos',0) or (item.position or 0)
         local fraction=item.watched and 1 or duration>0 and pos/duration or 0
         -- Bitmap and inverse ASS clip share one inner radius in logical pixels.
         local radius=math.min(12,th/5)
-        if focused or over then
+        if focused or t>0 then
             local edge=focused and 2 or 1
-            rect(a,ix-edge,ty-edge,tw+edge*2,th+edge*2,radius+edge,focused and accent or foreground,focused and '00' or '57')
+            rect(a,ix-edge,ty-edge,tw+edge*2,th+edge*2,radius+edge,focused and accent or foreground,focused and '00' or blend('FF','57',t))
         end
         if config.episodeImagePath and ((item.thumbnail and item.thumbnail~='') or (item.fallbackThumbnail and item.fallbackThumbnail~='')) then
             local path=config.episodeImagePath..'/episode-'..item.imageIndex..'-'..iw..'-'..ih..'.bgra'
@@ -615,9 +658,9 @@ local function shortcut(a,caption,y,progress,action,count)
     local reserved=count and 98 or 72
     local w=math.min(width-56,math.max(174,math.min(340,reserved+math.ceil(units*17))))
     local x=width-w-28
-    local over=hover(x,y,w,48)
+    local t=fade(x,y,w,48)
     local cx,cy=x+25,y+24
-    rect(a,x,y,w,48,24,over and '282626' or '100E0D',over and '14' or '35',over and 1 or .6)
+    rect(a,x,y,w,48,24,blend('100E0D','282626',t),blend('35','14',t),.6+.4*t)
     if count then
         rect(a,cx-18,cy-18,36,36,18,'FFFFFF','D5')
         rect(a,cx-16,cy-16,32,32,16,'100E0D','13')
@@ -637,6 +680,7 @@ local function render_panel(a)
     local x=math.max(0,width-w-24)
     local y=math.min(26,height*.035)
     local h=height-y*2
+    panel_bounds={x=x,y=y,w=w,h=h}
     -- The GPU samples the film. This feathered neutral shade also provides
     -- contrast on renderers where user shaders are not available.
     rect(a,x-18,-340,w+420,height+680,0,'000000','93',0,74)
@@ -647,11 +691,10 @@ local function render_panel(a)
     local size=math.min(44,(w-offset-72)/math.max(1,#title*.44))
     label(a,x+offset,y+44,title,math.max(18,math.floor(size)),4,nil,nil,true)
     icon_button(a,x+w-72,y+20,48,'close',function()panel=nil end)
-    rect(a,x+24,y+92,w-48,1,0,'FFFFFF','D5')
     local top=y+112
     local function row(cx,cy,rw,rh,name,detail,action,active,symbol)
-        local over=hover(cx,cy,rw,rh)
-        if active or over then rect(a,cx,cy,rw,rh,12,active and accent or 'FFFFFF',over and 'C0' or 'D9')end
+        local t=fade(cx,cy,rw,rh)
+        if active or t>0 then rect(a,cx,cy,rw,rh,12,active and accent or 'FFFFFF',blend(active and 'D9' or 'FF','C0',t))end
         local left=cx+(symbol and 48 or 14)
         local ink=active and accent or foreground
         if symbol then icon(a,cx+23,cy+rh/2,symbol,ink,22)end
@@ -663,7 +706,6 @@ local function render_panel(a)
         hits[#hits+1]={x=cx,y=cy,w=rw,h=rh,action=action}
     end
     local function link(cy,symbol,name,value,action)
-        rect(a,x+24,cy,w-48,1,0,'FFFFFF','D8')
         row(x+24,cy,w-48,70,name,nil,action,false,symbol)
         label(a,x+w-72,cy+35,value,19,6,muted)
         icon(a,x+w-44,cy+35,'next',foreground,19)
@@ -693,7 +735,8 @@ local function render_panel(a)
         for i=1,count do local display=displays[i+scroll];if display then
             local name=tr('Screen {n}','Écran {n}'):gsub('{n}',tostring(i+scroll))..' · '..display.width..' × '..display.height
             local active,dy=display.name==current,top+(i-1)*60
-            if active or hover(x+20,dy,w-40,52)then rect(a,x+20,dy,w-40,52,11,active and accent or 'FFFFFF','D5')end
+            local t=fade(x+20,dy,w-40,52)
+            if active or t>0 then rect(a,x+20,dy,w-40,52,11,active and accent or 'FFFFFF',blend(active and 'D5' or 'FF','BC',t))end
             icon(a,x+48,dy+26,'screen',active and accent or nil,24)
             label(a,x+74,dy+26,name,18,4,active and accent or nil,nil,true)
             if active then icon(a,x+w-48,dy+26,'tick',accent)end
@@ -757,7 +800,6 @@ local function render_panel(a)
         label(a,x+w/2,top+43,string.format('%+.1f s',delay),36,5,accent,nil,true)
         button(a,x+w-24-bw,top+14,bw,58,'+  '..tr('Later','Plus tard'),function()set_delay(delay+.5)end)
         row(x+w/2-92,top+84,184,48,tr('Reset','Réinitialiser'),nil,function()set_delay(0)end,false,'reset')
-        rect(a,x+24,top+152,w-48,1,0,'FFFFFF','D5')
         label(a,x+24,top+193,tr('Sync to a line','Recaler sur une réplique'),25,4,nil,nil,true)
         local position=mp.get_property_number('time-pos',0)
         local offset=top+224
@@ -808,7 +850,8 @@ local function render_panel(a)
                 local function update()set_style(r[2],value)end
                 if i==3 then
                     local mid=cx+stride/2
-                    if selected or hover(cx,ry,stride,52)then rect(a,mid-20,ry+6,40,40,20,accent,'00')end
+                    local t=fade(cx,ry,stride,52)
+                    if selected or t>0 then rect(a,mid-20,ry+6,40,40,20,accent,selected and '00' or blend('FF','AA',t))end
                     rect(a,mid-17,ry+9,34,34,17,'000000','00')
                     rect(a,mid-15,ry+11,30,30,15,bgr(value),'00')
                     if selected then icon(a,mid,ry+26,'tick','141414',17)end
@@ -849,9 +892,11 @@ local function enter_pip()
     mp.set_property_native('window-minimized',false);mp.set_property_native('ontop',true)
     local aspect=mp.get_property_number('video-out-params/aspect',mp.get_property_number('video-params/aspect',16/9))
     if aspect<=0 then aspect=16/9 end
-    mp.set_property('geometry',string.format('480x%d-24-24',math.floor(480/aspect+.5)))
+    local target=math.floor(math.min(620,mp.get_property_number('display-width',1920)*.65,
+        mp.get_property_number('display-height',1080)*.72*aspect))
+    mp.set_property('geometry',string.format('%dx%d-24-24',target,math.floor(target/aspect+.5)))
     local video_width=mp.get_property_number('video-out-params/dw',mp.get_property_number('video-params/dw',0))
-    if video_width>0 then mp.set_property_number('window-scale',480/video_width)end
+    if video_width>0 then mp.set_property_number('window-scale',target/video_width)end
     last_move=mp.get_time();return true
 end
 local function leave_player() if pip or not enter_pip() then mp.commandv('quit') end end
@@ -884,7 +929,7 @@ mp.add_forced_key_binding('MBTN_LEFT_DBL','primio-double',function()
     end
 end)
 local party=config.party and dofile(mp.find_config_file('primio-party.lua'))({
-    hover=hover,tr=tr,rect=rect,label=label,button=button,icon=icon_button,wrap=wrap,shorten=shorten,glyph=icon,
+    fade=fade,blend=blend,bounds=function(x,y,w,h)panel_bounds={x=x,y=y,w=w,h=h}end,tr=tr,rect=rect,label=label,button=button,icon=icon_button,wrap=wrap,shorten=shorten,glyph=icon,
     accent=accent,muted=muted,surface=surface,
     hit=function(x,y,w,h,action)hits[#hits+1]={x=x,y=y,w=w,h=h,action=action}end,
     opened=function()return panel=='party'end,
@@ -929,7 +974,9 @@ render=function()
     width,height=rw/scale,rh/scale
     pointer_x,pointer_y=mp.get_mouse_pos()
     pointer_x,pointer_y=pointer_x/scale,pointer_y/scale
-    hits={};artwork_holes={}
+    frame_time=mp.get_time()
+    for key,s in pairs(fades)do if frame_time-s.at>.25 or s.value==0 then fades[key]=nil end end
+    hits={};artwork_holes={};panel_bounds=nil;grab=false
     local a=assdraw.ass_new()
     local buffering=not loaded or (not scrub and mp.get_property_native('paused-for-cache',false))
     if panel~='episodes' or pip then hide_episode_images()end
@@ -940,10 +987,25 @@ render=function()
     if pip then
         hide_logo()
         if mp.get_time()-last_move<3 then
-            scrim(a,true,math.min(96,height*.5),.72)
-            icon_button(a,12,12,34,'close',function()mp.commandv('quit')end)
-            icon_button(a,width-46,12,34,'expand',restore_player)
-            icon_button(a,width/2-23,height/2-23,46,mp.get_property_native('pause') and 'play' or 'pause',function()mp.commandv('cycle','pause')end)
+            scrim(a,true,math.min(108,height*.44),.76)
+            scrim(a,false,math.min(132,height*.5),.85)
+            icon_button(a,12,10,38,'close',function()mp.commandv('quit')end)
+            icon_button(a,width-50,10,38,'expand',restore_player)
+            local pos,duration=mp.get_property_number('time-pos',0),mp.get_property_number('duration',0)
+            local cy=height-48
+            icon_button(a,width/2-91,cy-21,42,(config.seekBackward or 10)==10 and 'rewind10' or 'rewind',function()jump(false)end)
+            icon_button(a,width/2-25,cy-25,50,mp.get_property_native('pause') and 'play' or 'pause',function()mp.commandv('cycle','pause')end)
+            icon_button(a,width/2+49,cy-21,42,(config.seekForward or 10)==10 and 'forward10' or 'forward',function()jump(true)end)
+            icon_button(a,width-56,cy-20,40,mp.get_property_native('mute') and 'mute' or 'volume',function()mp.commandv('cycle','mute')end)
+            label(a,18,cy,time(pos)..(width>460 and ' / '..time(duration) or ''),15,4)
+            if duration>0 then
+                local w=width-40
+                rect(a,20,height-13,w,3,1,'FFFFFF','AA')
+                rect(a,20,height-13,w*math.min(1,pos/duration),3,1,accent,'00')
+                hits[#hits+1]={x=20,y=height-22,w=w,h=22,action=function(x)
+                    mp.commandv('seek',duration*(x-20)/w,'absolute+exact')
+                end}
+            end
         end
     elseif panel=='party' and party then hide_logo();party.draw(a,width,height)
     elseif buffering then loading(a)
@@ -984,7 +1046,7 @@ render=function()
             timeline(a,pos,duration)
             if not preview_visible and not scrub then
                 local cx,cy=width/2,track_y-26
-                icon(a,cx,cy,'chevron',hover(cx-22,cy-21,44,30) and foreground or 'C5C5C5',16)
+                icon(a,cx,cy,'chevron',blend('C5C5C5',foreground,fade(cx-22,cy-21,44,30)),16)
                 hits[#hits+1]={x=cx-22,y=cy-21,w=44,h=30,action=function(mx,my)
                     dismissed={x=mx,y=my,at=mp.get_time()}
                 end}
@@ -1070,6 +1132,16 @@ render=function()
     end
     publish_state('user-data/primio/countdown',{key=countdown_key,elapsed=countdown_elapsed,visible=warning,segment=segment and segment.kind or '',position=pos})
     if party and not pip and (not panel or panel=='party') then party.bubbles(a,width,height) end
+    if panel and panel_bounds then
+        -- Append dismissal zones last, behind every interactive target.
+        local b=panel_bounds
+        local function outside(x,y,w,h)
+            if w>0 and h>0 then hits[#hits+1]={x=x,y=y,w=w,h=h,outside=true,action=function()panel=nil end}end
+        end
+        outside(0,0,b.x,height);outside(b.x+b.w,0,width-b.x-b.w,height)
+        outside(b.x,0,b.w,b.y);outside(b.x,b.y+b.h,b.w,height-b.y-b.h)
+    end
+    hand(a)
     local clip=#artwork_holes>0 and '{\\iclip(1,'..table.concat(artwork_holes,' ')..')}' or ''
     local content=a.text:gsub('{PRIMIO_ARTWORK_CLIP}',function()return clip end)
     if overlay.res_x~=width or overlay.res_y~=height or overlay.data~=content then
@@ -1151,7 +1223,7 @@ mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
         elseif press then
             local hit=hit_at()
             if math.abs(mx-press.x)<12 and math.abs(my-press.y)<12 then
-                if hit and press.hit then hit.action(mx,my)
+                if hit and press.hit and hit.outside==press.hit.outside then hit.action(mx,my)
                 elseif not panel and not pip and mp.get_time()-seek_feedback_at<.7 and (mx<width/3 or mx>width*2/3) and (seek_feedback>0)==(mx>width/2) then jump(mx>width/2)end
             end
             press=nil

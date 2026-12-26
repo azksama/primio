@@ -71,14 +71,14 @@ export function WatchParty({ invite, token, presence, login, start, close, joinC
     if (room?.host && seed) void partyRequest(token,'leave',{code:room.code}).catch(() => {})
     close()
   }
-  return <DialogShell title="Watch Party" className="party-dialog" onClose={dismiss}>
+  return <DialogShell title="Watch Party" className={seed?'party-dialog party-feature':'party-dialog'} onClose={dismiss}>
+    {seed&&<div className="party-art"><MediaImage src={seed.meta.background || episode?.thumbnail || seed.meta.poster} fallback={seed.meta.poster} eager/></div>}
     <div className="dialog-head">
       <h2>{!seed&&!room?t('Rejoindre'):'Watch Party'}</h2>
       <button className="icon" aria-label={t('Fermer')} disabled={busy} onClick={dismiss}><X /></button>
     </div>
     {!token ? <p>{t('Connectez-vous à Primio pour regarder ensemble.')}</p> : <>
       {(seed || room) && <div className="invitation-media">
-        {seed&&<MediaImage src={seed.meta.background || seed.meta.poster} fallback={seed.meta.poster} eager/>}
         <div><h3>{seed?.meta.name ?? room?.name}</h3>
         {episode?.episode ? <small>{t('Saison {n}',{n:episode.season??1})} · {t('Épisode {n}',{n:episode.episode})}</small> : null}
         {room && !room.participants && <small>{room.count} / {room.capacity} · {room.paused ? t('En pause') : t('En cours de lecture')} · {Math.floor(room.position/60)}:{String(Math.floor(room.position%60)).padStart(2,'0')}</small>}
@@ -88,7 +88,7 @@ export function WatchParty({ invite, token, presence, login, start, close, joinC
         <JoinField value={input} change={value=>{setInput(value);setError('')}}/>
       </form>}
       {room?.host && !room.private && <InviteCode link={link} code={room.joinCode}/>}
-      {room?.participants && <PartyLobby room={room} token={token} active={!busy}/>}
+      {room?.participants && <PartyLobby room={room} token={token} active={!busy} showMembers={!!room.host}/>}
       {room?.host && !room.private && isDesktop() && presence && <label className="party-opt">
         <input type="checkbox" checked={advertise} onChange={e => setAdvertise(e.target.checked)} />
         {t('Afficher le lien pour rejoindre la séance sur mon profil Discord')}
@@ -99,7 +99,7 @@ export function WatchParty({ invite, token, presence, login, start, close, joinC
     <button className="primary" disabled={busy || (!!token && !seed && !room && !code&&!circle)} onClick={() => void action()}>
       {!token ? <ChevronRight/> : room ? <Play/> : seed ? <Link2/> : null}
       {!token ? t('Se connecter') : room ? room.host ? t('Choisir ma source') : t('Rejoindre la séance')
-        : seed ? t('Créer une invitation') : t('Continuer')}
+        : seed ? t('Inviter') : t('Continuer')}
     </button>
   </DialogShell>
 }
@@ -110,14 +110,14 @@ type Participant = {
 }
 type ChatLine = { id: number; name: string; author: string; text: string }
 
-export function PartyLobby({ room, token, active = true }: { room: Room; token: string; active?: boolean }) {
+export function PartyLobby({ room, token, active = true, showMembers = false }: { room: Room; token: string; active?: boolean; showMembers?:boolean }) {
   const [snapshot, setSnapshot] = useState(room)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [offline, setOffline] = useState(false)
   const [confirm, setConfirm] = useState('')
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(showMembers)
   const [menu,setMenu]=useState('')
   const serial = useRef(0)
   const history = useRef<HTMLDivElement>(null)

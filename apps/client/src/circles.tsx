@@ -10,6 +10,7 @@ import type { PartySeed } from './watch-party'
 import './circles.css'
 
 export type Media = { name:string; type:'movie'|'series'|'anime'; id:string; videoId:string }
+export type BoundCircle = Pick<Circle,'id'|'name'|'owner'>
 type Circle = {
   id:string; name:string; owner:boolean; invite?:string; joinCode?:string
   members: {id:string; name:string; me:boolean; owner:boolean}[]
@@ -19,10 +20,44 @@ type Circle = {
   active?:{code:string;media:Media}
 }
 type Reply = {circles:Circle[]; circleId?:string}
+// Only an explicitly attached guest checks for a new screening while browsing.
+export function CircleSession({room,token,open,join,detach}:{
+  room:BoundCircle;token:string;open:()=>void;join:(code:string)=>void;detach:(value:undefined)=>void
+}) {
+  const [live,setLive] = useState<Circle['active']>()
+  useEffect(()=>{
+    if(room.owner) return
+    let disposed=false, reading=false
+    async function refresh() {
+      if(document.hidden||reading) return
+      reading=true
+      try {
+        const response=await api<Reply>('/account/circles','POST',{action:'list'},token)
+        const current=response.circles.find(c=>c.id===room.id)
+        if(disposed) return
+        if(!current) detach(undefined)
+        else setLive(current.active)
+      } catch { if(!disposed) setLive(undefined) }
+      finally { reading=false }
+    }
+    void refresh()
+    const timer=setInterval(refresh,8000)
+    window.addEventListener('focus',refresh)
+    return ()=>{disposed=true;clearInterval(timer);window.removeEventListener('focus',refresh)}
+  },[room,token,detach])
+  return <div className="circle-session">
+    <button onClick={live?()=>join(live.code):open}>
+      {live?<Play/>:<Users/>}<span>{live?t('Rejoindre la séance')+' · '+display(live.media):room.name+' · '+(room.owner?t('Hôte'):t('En groupe'))}</span>
+    </button>
+    <button className="icon" aria-label={t('Annuler')+' · '+room.name} onClick={()=>detach(undefined)}><X/></button>
+  </div>
+}
+
 type Section = 'overview'|'items'|'events'|'history'|'members'
 type Confirm = {label:string; action:string; fields?:object}
 type Props = {
   token:string; seed?:PartySeed; invite?:string; initialId?:string; onClose:()=>void
+  bound?:BoundCircle; onBind:(circle?:BoundCircle)=>void
   onStart:(id:string, media:Media)=>Promise<void>; onJoin:(code:string)=>void
 }
 
@@ -45,9 +80,9 @@ export function eventTime(input:string,now:number) {
   if (ms>now && ms<=now+366*86400_000 && localDate(date)===input) return ms
 }
 
-export function Circles({token,seed,invite,initialId,onClose,onJoin,onStart}:Props) {
+export function Circles({token,seed,invite,initialId,bound,onBind,onClose,onJoin,onStart}:Props) {
   const [rooms,setRooms]=useState<Circle[]>()
-  const [id,setId]=useState(initialId)
+  const [id,setId]=useState(initialId ?? (!seed && !invite ? bound?.id : undefined))
   const [section,setSection]=useState<Section>(initialId?'events':'overview')
   const [name,setName]=useState('')
   const [input,setInput]=useState(invite??'')
@@ -59,6 +94,9 @@ export function Circles({token,seed,invite,initialId,onClose,onJoin,onStart}:Pro
   const [busy,setBusy]=useState(false)
   const revision=useRef(0), locked=useRef(false), scroll=useRef<HTMLDivElement>(null)
   const room=rooms?.find(c=>c.id===id)
+  useEffect(()=>{
+    if(rooms && bound && !rooms.some(r=>r.id===bound.id)) onBind()
+  },[rooms,bound,onBind])
   const media=selectedMedia(seed)
   const code=circleCode(input)
   const liveCode=partyCode(input)
@@ -183,6 +221,13 @@ export function Circles({token,seed,invite,initialId,onClose,onJoin,onStart}:Pro
             </button>{calendar(media)}{start(media)}
           </div></div>}
         {section==='overview'&&<>
+          {!seed && <div className="circle-feature">
+            <strong>{room.owner?t('Hôte'):t('Membres')} · Watch Party</strong>
+            <button className={bound?.id===room.id?'secondary':'primary'} onClick={()=>{
+              onBind(bound?.id===room.id ? undefined : {id:room.id,name:room.name,owner:room.owner})
+              onClose()
+            }}>{bound?.id===room.id?<><X/>{t('Annuler')}</>:<><Users/>{t('Explorer')} · {t('En groupe')}</>}</button>
+          </div>}
           <button className="circle-summary" onClick={()=>select(id,'members')}>
             <Users/><span>{room.members.length} / 8</span><strong>{room.owner?t('Inviter'):t('Membres')}</strong><ChevronRight/>
           </button>

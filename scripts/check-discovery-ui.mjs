@@ -29,7 +29,8 @@ try {
   await expect(nav).toBeVisible()
   await goTo(page, 'Explore')
   const filters = page.locator('.search-filter-toggle')
-  await filters.click()
+  await page.locator('.type-chips button').nth(1).click()
+  await page.locator('.random-draw').click()
   await page.getByRole('button', { name: 'Configure TMDB', exact:true }).click()
   await page.getByLabel('API Read Access Token').fill('invalid-token')
   await page.getByRole('button', { name:'Verify and save',exact:true }).click()
@@ -44,13 +45,9 @@ try {
   await expect(page.locator('main:visible .random-pick')).toHaveCount(0)
   await goTo(page, 'Explore')
   if (await filters.getAttribute('aria-expanded') !== 'true') await filters.click()
-  await page.locator('.random-pick').getByRole('button', { name: 'Refine my picks' }).click()
-  await page.locator('.random-pick').getByRole('button',{name:'Type',exact:true}).click()
-  await page.locator('.random-pick .choice-options button').filter({hasText:'Movies'}).click()
-  await page
-    .locator('.random-pick')
-    .getByRole('button', { name: 'Surprise me', exact: true })
-    .click()
+  await expect(page.locator('.discovery-controls')).toHaveCount(1)
+  await page.locator('.type-chips button').nth(1).click()
+  await page.locator('.search-toolbar .random-draw').click()
   await expect(page.locator('.random-result')).toBeVisible()
   expect(await page.evaluate(()=>window.__randomCalls)).toBe(1)
   await page.locator('.random-result').click()
@@ -60,7 +57,7 @@ try {
   await expect(page.locator('.copy-title')).toHaveText('QA Movie 0')
   await page.screenshot({path:output+'/detail-logo.png'})
   await page.locator(':is(.detail-toolbar,.cinema-nav[data-page=detail])').getByRole('button',{name:'Back',exact:true}).click()
-  await page.locator('.random-pick').scrollIntoViewIfNeeded()
+  await page.locator('.random-draw').scrollIntoViewIfNeeded()
   await page.screenshot({ path: output + '/mobile-random.png' })
   await page.locator('.search-filter-toggle').click()
   await goTo(page, 'Explore')
@@ -82,6 +79,11 @@ try {
     window.__keptPoster = node
     return true
   })
+  const restoredY = await page.evaluate(()=>{
+    const element = document.documentElement.classList.contains('desktop') ? document.querySelector('.page-slide') : document.scrollingElement
+    return Math.min(300,element.scrollHeight-element.clientHeight)
+  })
+  expect(restoredY).toBeGreaterThan(0)
   await page.evaluate(() =>
     (document.documentElement.classList.contains('desktop')
       ? document.querySelector('.page-slide')
@@ -96,7 +98,7 @@ try {
           : scrollY,
       ),
     )
-    .toBe(300)
+    .toBe(restoredY)
   const callsBefore = await page.evaluate(() => window.__catalogCalls)
   await firstResult.evaluate((node) => node.click())
   await page.getByRole('button', { name: 'Back', exact: true }).first().click()
@@ -109,7 +111,7 @@ try {
           : scrollY,
       ),
     )
-    .toBe(300)
+    .toBe(restoredY)
   if (
     !(await page
       .locator('main:visible .poster')

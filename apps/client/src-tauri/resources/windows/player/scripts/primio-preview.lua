@@ -5,7 +5,7 @@ local f = io.open(os.getenv('PRIMIO_PLAYER_CONFIG') or '', 'r')
 if f then config = utils.parse_json(f:read('*a')) or {}; f:close() end
 local base_output = config.previewPath or ''
 local output = base_output
-local job, requested, timeout, debounce
+local job, requested, timeout, pending, displayed
 local x, y, generation = 0, 0, 0
 local cache, order, strips, failures = {}, {}, {}, {}
 local cursor, bytes, count, ready_at = 0, 0, 0, 0
@@ -29,13 +29,15 @@ local function status()
 end
 local function hide()
   requested = nil
-  if debounce then debounce:kill(); debounce=nil end
+  displayed=nil
+  if pending then pending:kill(); pending=nil end
   mp.commandv('overlay-remove',43)
   mp.set_property_native('user-data/primio/preview',{visible=false})
 end
 local function show(key)
   local frame=cache[key]
   if not frame or not requested then return end
+  displayed=key
   mp.commandv('overlay-add',43,x,y,frame.path,frame.offset,'bgra',240,135,960)
   mp.set_property_native('user-data/primio/preview',{visible=true,seconds=key,target=requested,loading=key~=requested,x=x,y=y})
 end
@@ -52,6 +54,7 @@ local function source_args(args, path, remote)
   table.insert(args,'--'); table.insert(args,path)
   return args
 end
+local schedule
 local function launch(args,kind,key,last,callback)
   local token=generation
   local prefix=output
@@ -68,6 +71,7 @@ local function launch(args,kind,key,last,callback)
     job=nil
     if timeout then timeout:kill(); timeout=nil end
     callback(success and result.status==0,current.cancelled)
+    if requested and not cache[requested] then schedule() end
     status()
   end)
   timeout=mp.add_timeout(kind=='background' and 45 or 12,function()
@@ -80,7 +84,13 @@ local function cancel_background()
     job.cancelled=true; mp.abort_async_command(job.id)
   end
 end
-local function pump()
+-- Dispatch at most one decoder, coalescing motion to the latest target. Never
+-- restart a foreground seek on every mouse event: HTTP startup can take seconds.
+local pump
+schedule=function()
+  if not pending then pending=mp.add_timeout(.025,function() pending=nil; pump() end) end
+end
+pump=function()
   if not active or output=='' or not config.previewExecutable then return end
   if mp.get_property_native('paused-for-cache',false) then cancel_background(); status(); return end
   local path=mp.get_property('path')
@@ -92,11 +102,8 @@ local function pump()
   local warming_buffer=remote and buffered<math.min(12,math.max(0,remaining-.5)) and not mp.get_property_native('pause')
   local limited=remote and remaining>buffered+1
   if job then
-    if job.kind=='foreground' and not job.cancelled and requested~=job.key then
-      job.cancelled=true
-      mp.abort_async_command(job.id)
-    elseif warming_buffer or (requested~=nil and not cache[requested] and
-        (requested<job.key or requested>job.last)) then cancel_background() end
+    if job.kind=='background' and (warming_buffer or (requested and not cache[requested] and
+        (failures[requested] or 0)<mp.get_time())) then cancel_background() end
     return
   end
   if requested~=nil and not cache[requested] and (failures[requested] or 0)<mp.get_time() then
@@ -117,10 +124,10 @@ local function pump()
           os.remove(output..'.'..old..'.bgra')
           if cache[old] and cache[old].path==output..'.'..old..'.bgra' then cache[old]=nil end
         end
-        if key==requested then show(key) end
+        if requested and (key==requested or not displayed or math.abs(key-requested)<math.abs(displayed-requested)) then show(key) end
       else
         os.remove(destination); failures[key]=mp.get_time()+10
-        if requested==key then mp.set_property_native('user-data/primio/preview',{visible=false,unavailable=true,seconds=key}) end
+        if requested==key and not displayed then mp.set_property_native('user-data/primio/preview',{visible=false,unavailable=true,seconds=key}) end
       end
     end)
     return
@@ -189,7 +196,7 @@ mp.register_script_message('preview',function(seconds,px,py)
   if duration<=0 then return end
   x=math.floor(tonumber(px) or 0); y=math.floor(tonumber(py) or 0)
   local key=math.floor(math.max(0,math.min(tonumber(seconds) or 0,math.max(0,duration-.001))))
-  local previous=requested; requested=key
+  requested=key
   if cache[key] then show(key); return end
   -- Keep the closest local image under the cursor while refining a cold seek.
   local near
@@ -198,13 +205,9 @@ mp.register_script_message('preview',function(seconds,px,py)
     if cache[key+d] then near=key+d;break end
   end
   if near then show(near)
-  elseif previous~=key then
-    mp.commandv('overlay-remove',43)
-    mp.set_property_native('user-data/primio/preview',{visible=false,loading=true,seconds=key})
-  end
-  if previous==key then return end
-  if debounce then debounce:kill() end
-  debounce=mp.add_timeout(.025,function() debounce=nil; pump() end)
+  elseif displayed and cache[displayed] then show(displayed)
+  else mp.set_property_native('user-data/primio/preview',{visible=false,loading=true,seconds=key}) end
+  schedule()
 end)
 mp.register_script_message('hide',hide)
 local function clear()

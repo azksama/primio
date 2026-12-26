@@ -28,12 +28,13 @@ interface NavigationProps {
   navigate: (next: Destination) => void
   back?: () => void
   profiles: () => void
+  circleName?: string
   circles: () => void
   pendingInvites: boolean
   search: () => void
   quickAccess: () => void
 }
-export function Navigation({ page, tab, profile, navigate, profiles, back, circles, pendingInvites, search, quickAccess }: NavigationProps) {
+export function Navigation({ page, tab, profile, navigate, profiles, back, circleName, circles, pendingInvites, search, quickAccess }: NavigationProps) {
   const [open, setOpen] = useState(false)
   const pill = useSyncExternalStore(observeWidth,()=>isAndroid() || matchMedia(compact).matches)
   const main = !pill || ['home', 'explore', 'library', 'calendar', 'anime'].includes(page)
@@ -57,6 +58,7 @@ export function Navigation({ page, tab, profile, navigate, profiles, back, circl
         <div className="nav-tools">
           {page === 'library' && <button className="icon mobile-history" aria-label={t('Historique')} onClick={() => navigate('history')}><History /></button>}
           <button className="icon nav-search" aria-keyshortcuts="Control+f Control+k" title={t('Recherche rapide') + ' (Ctrl+F)'} aria-label={t('Rechercher')} onClick={search}><Search /></button>
+          {!pill && <button className="icon nav-party" aria-label="Watch Party" title={circleName || t('Salons entre amis')} aria-pressed={!!circleName} onClick={circles}><Users/></button>}
           <button className="icon nav-notifications" data-pending={pendingInvites||undefined} aria-label={t('Notifications')} title={t('Notifications')} aria-current={page==='notifications'?'page':undefined} onClick={()=>navigate('notifications')}><Bell /></button>
           <button className="icon nav-download" aria-label={t('Téléchargements')} aria-current={page === 'downloads' ? 'page' : undefined} onClick={() => navigate('downloads')}><Download /></button>
           <button className="nav-profile" aria-label={profile.name + ' · ' + t('Paramètres')} aria-haspopup="dialog"

@@ -212,11 +212,11 @@ return function(ui)
         local x=waiting and (width-w)/2 or width-w-16
         local y=(height-h)/2
         if waiting then
-            rect(a,0,0,width,height,0,'090705','43')
+            rect(a,0,0,width,height,0,'000000','60')
             rect(a,x,y,w,h,22,ui.surface,'04','1')
         else
-            rect(a,x-56,-400,w+560,height+800,0,'130D08','0A',0,124)
-            rect(a,x-24,-270,w+400,height+540,0,'100B08','9C',0,70)
+            rect(a,x-56,-400,w+560,height+800,0,'000000','92',0,124)
+            rect(a,x-24,-270,w+400,height+540,0,'000000','D0',0,70)
         end
         x=x+20;y=y+16;w=w-40
         ui.icon(a,x+w-42,y-1,42,'close',function()if waiting then mp.commandv('quit')else switch(false);ui.close()end end)
@@ -309,7 +309,7 @@ return function(ui)
             if view.waiting or mp.get_time()>=quick_until then return 0 end
             local w=math.min(right-140,300)
             if w<214 then palette(a,math.max(12,right-264),78,264);return 1 end
-            palette(a,right-w,22,w)
+            palette(a,right-w,34,w)
             return w
         end,
         canChoose=function()return view.closed or view.canChoose==true end,

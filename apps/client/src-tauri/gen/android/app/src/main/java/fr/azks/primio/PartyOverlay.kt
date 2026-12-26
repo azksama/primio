@@ -252,9 +252,9 @@ class PartyOverlay(
         tray(false)
         onPanel(true)
         card.background=if(waiting) PrimioStyle.glass(activity,22) else null
-        shade.background=if(waiting) android.graphics.drawable.ColorDrawable(0xac070b10.toInt())
+        shade.background=if(waiting) android.graphics.drawable.ColorDrawable(0xac000000.toInt())
             else GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(
-                0x08070b11,0x22070b11,0x5c070b11,0xd8091018.toInt(),0xf3091018.toInt(),0xfc091018.toInt()
+                0x00000000,0x05000000,0x15000000,0x45000000,0x75000000,0x85000000.toInt()
             ))
         shade.visibility = View.VISIBLE
         bubbles.removeAllViews()
@@ -293,7 +293,7 @@ class PartyOverlay(
         if (bubbles.childCount >= 2) bubbles.removeViewAt(0)
         val bubble = column().apply {
             setPadding(14.dp, 9.dp, 14.dp, 10.dp)
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(0x10070b11,0x89070b11.toInt(),0x99070b11.toInt(),0x64070b11))
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(0x10000000,0x89000000.toInt(),0x99000000.toInt(),0x64000000))
             setPadding(22.dp,7.dp,14.dp,7.dp)
             addView(text(name, 12f).apply {
                 setTextColor(palette.accent)

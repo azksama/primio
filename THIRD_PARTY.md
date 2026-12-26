@@ -4,7 +4,8 @@ Le code de Primio est MIT. Ce choix ne modifie pas la licence de ses dépendance
 
 - Tauri 2 et Wry : MIT / Apache-2.0.
 - React : MIT.
-- Hugeicons Stroke Rounded (core-free-icons et React) : MIT. Licence : [docs/HUGEICONS-LICENSE.md](docs/HUGEICONS-LICENSE.md). Les tracés des contrôles natifs sont générés depuis les mêmes icônes.
+- Hugeicons Stroke Rounded (core-free-icons et React), sous licence [MIT](docs/HUGEICONS-LICENSE.md).
+- Lucide React fournit les icônes de navigation et les tracés natifs du lecteur. Les licences ISC et MIT sont incluses dans les [ressources Windows](apps/client/src-tauri/resources/windows/licenses/lucide.txt) et Android. Le script de génération utilise svgpath (MIT) pendant la compilation.
 - AdonisJS : MIT.
 - libmpv2 6.0.0 : LGPL-2.1, https://github.com/kohsine/libmpv-rs.
 - libmpv, FFmpeg, libass et bibliothèques associées : licences amont, dont LGPL et éventuellement GPL selon options de compilation.

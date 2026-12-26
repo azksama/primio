@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { DialogShell } from './dialog-shell'
-import { Clapperboard, X } from './icons'
+import { Clapperboard, X } from 'lucide-react'
 import { t } from './i18n'
 
 export function Dialog({

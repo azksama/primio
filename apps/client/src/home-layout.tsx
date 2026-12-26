@@ -4,7 +4,9 @@ import { catalogTargets, type CatalogTarget } from './catalog-pager'
 import { groupAnimeCards } from './anime-seasons'
 import { isAnime, isJapaneseAnimation, needsAnimeMetadata } from './preferences'
 import { AddonIcon } from './components'
-import { ArrowDown, ArrowUp, Plus, Search, SlidersHorizontal, X } from './icons'
+import { ArrowDown, ArrowUp, Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, CircleMinus, CirclePlay, Clapperboard, Compass, GripVertical, House, Layers, LayoutGrid, PanelTop, Pencil, RotateCcw, Sparkles, Tv } from 'lucide-react'
+import { MediaImage } from './media-image'
 import { Dialog } from './app-ui'
 import { t } from './i18n'
 import type { Addon, Meta, Settings } from './types'
@@ -292,12 +294,18 @@ function AddSection({
   )
 }
 
-function EditSections({ addons, settings, save, close }: EditorProps & { close: () => void }) {
+const sectionIcons: Record<string, typeof Layers> = {
+  resume: CirclePlay, discover: Compass, movie: Clapperboard, series: Tv, anime: Sparkles, plugins: LayoutGrid,
+}
+function EditSections({ addons, settings, previews, save, close }: EditorProps & { close: () => void }) {
   const [draft, setDraft] = useState(() =>
     homeRows(addons, settings.homeRows).map((row) =>
       row.id === 'resume' ? { ...row, hidden: !settings.showContinue } : row,
     ),
   )
+  const [selected, select] = useState<string>()
+  const [detail, showDetail] = useState(false)
+  const drag = useRef<string | null>(null)
   const saved = useRef(settings.homeRows ?? [])
   const [picker, setPicker] = useState(false)
   useEffect(() => {
@@ -323,6 +331,8 @@ function EditSections({ addons, settings, save, close }: EditorProps & { close: 
   function add(row: Row) {
     setDraft((rows) => [...rows.filter((r) => r.id !== row.id), { ...row, hidden: false }])
     setPicker(false)
+    select(row.id)
+    showDetail(true)
     reveal(row.id)
   }
   function commit() {
@@ -340,132 +350,112 @@ function EditSections({ addons, settings, save, close }: EditorProps & { close: 
     )
     close()
   }
+  const row = active.find(r => r.id === selected) ?? active[0]
+  const number = visible.indexOf(row) + 1
+  const label = (r: Row) => r.source?.catalog.name || r.source?.catalog.id || r.label
+  const Icon = row && (sectionIcons[row.id] ?? Layers)
+  const [sample, setSample] = useState<{id:string;meta:Meta}>()
+  const art = previews.get(row?.id)?.find(m => m.background || m.poster) ?? (sample?.id===row?.id ? sample?.meta : undefined)
+  const source = row?.source
+  useEffect(() => {
+    if (!source || art || !row || !navigator.onLine) return
+    let active = true
+    const timer = setTimeout(() => {
+      const {addon, catalog: c, anime} = source
+      void catalog(addon, c.type, c.id, undefined, !!anime).then(items => {
+        const meta = items.find(item => item.background || item.poster)
+        if (active && meta) setSample({id:row.id,meta})
+      }, () => {})
+    }, 250)
+    return () => {active=false;clearTimeout(timer)}
+  }, [source, row?.id, art])
+  const back = () => { showDetail(false); if (row) reveal(row.id) }
+  const remove = () => {
+    change(row.id, {hidden:true, banner:false})
+    showDetail(false)
+    select(undefined)
+  }
   return (
-    <Dialog title={t('Personnaliser l’accueil')} className="home-editor" onClose={close}>
-      <div className="home-toolbar">
-        <p>{t('Saisissez une position ou utilisez les flèches.')}</p>
-        <button
-          className="home-add secondary"
-          disabled={
-            active.length === draft.length ||
-            draft.filter((r) => !r.source || activeRow(r)).length >= 200
-          }
-          onClick={() => setPicker(true)}
-        >
-          <Plus size={17} />
-          {t('Ajouter une section')}
-        </button>
-      </div>
-      <div className="home-order" ref={list}>
-        {!active.length && <p className="muted">{t('Aucune section active')}</p>}
-        {active.map((row, i) => {
-          const title = row.title || row.label
-          const name = row.source?.addon.manifest.name
-          const placeholder = row.source?.catalog.name || row.source?.catalog.id || row.label
-          const bannerOnly = row.hidden
-          return (
-            <div
-              key={row.id}
-              className="home-order-row"
-              tabIndex={-1}
-              data-shelf={row.id}
-              data-banner-only={bannerOnly}
-            >
-              {bannerOnly ? (
-                <AddonIcon logo={row.source?.addon.manifest.logo} />
-              ) : (
-                <ShelfPosition
-                  row={row}
-                  number={i + 1}
-                  count={visible.length}
-                  move={(n) => move(row.id, n)}
-                />
-              )}
-              <div className="home-row-title">
-                <label className="home-name">
-                  <input
-                    type="text"
-                    aria-label={t('Nom') + ' · ' + row.label}
-                    maxLength={70}
-                    value={row.title ?? ''}
-                    onChange={(e) => change(row.id, { title: e.target.value })}
-                    placeholder={placeholder}
-                  />
-                  <span aria-hidden="true">{row.title?.trim() || placeholder}</span>
-                </label>
-                {row.source && (
-                  <small>
-                    {name} · {catalogKind(row.source)}
-                  </small>
-                )}
-              </div>
-              <div className="home-row-controls">
-                {!bannerOnly && (
-                  <>
-                    <button
-                      className="icon"
-                      aria-label={t('Monter') + ' · ' + title}
-                      disabled={i === 0}
-                      onClick={() => move(row.id, i)}
-                    >
-                      <ArrowUp size={18} />
-                    </button>
-                    <button
-                      className="icon"
-                      aria-label={t('Descendre') + ' · ' + title}
-                      disabled={i === visible.length - 1}
-                      onClick={() => move(row.id, i + 2)}
-                    >
-                      <ArrowDown size={18} />
-                    </button>
-                  </>
-                )}
-                <button
-                  className="icon home-remove"
-                  aria-label={t('Retirer') + ' · ' + title}
-                  onClick={() => change(row.id, { hidden: true, banner: false })}
-                >
-                  <X size={17} />
-                </button>
-              </div>
-              {row.source && (
-                <div className="home-row-options">
-                  {row.banner && (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={!row.hidden}
-                        onChange={() => change(row.id, { hidden: !row.hidden })}
-                      />
-                      {t('Accueil')}
-                    </label>
-                  )}
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={row.banner}
-                      onChange={() => change(row.id, { banner: !row.banner })}
-                    />
-                    {t('Bannière')}
-                  </label>
-                </div>
-              )}
-            </div>
-          )
-        })}
+    <Dialog title={t('Personnaliser l’accueil')} className="home-editor sections-editor"
+      onClose={() => detail && matchMedia('(max-width:799px)').matches ? back() : close()}>
+      <div className="sections-panels" data-detail={detail && !!row}>
+        <div className="sections-list">
+          <div className="home-toolbar">
+            <strong>{t('Mes sections')} <b>{active.length}</b></strong>
+            <button className="home-add" disabled={active.length === draft.length ||
+              draft.filter(r => !r.source || activeRow(r)).length >= 200} onClick={() => setPicker(true)}>
+              <Plus size={18}/>{t('Ajouter une section')}
+            </button>
+          </div>
+          <div className="home-order" ref={list}>
+            {!active.length && <p className="muted">{t('Aucune section active')}</p>}
+            {active.map((item, i) => {
+              const Kind = sectionIcons[item.id] ?? Layers
+              return <button key={item.id} className="section-item" data-shelf={item.id} data-banner-only={item.hidden}
+                aria-pressed={item===row} onClick={()=>{select(item.id);showDetail(true)}}
+                draggable={!item.hidden}
+                onDragStart={e=>{drag.current=item.id; e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('text/plain',item.id)}}
+                onDragOver={e=>{if(drag.current&&!item.hidden)e.preventDefault()}}
+                onDrop={e=>{
+                  if(!drag.current||item.hidden)return
+                  e.preventDefault()
+                  select(drag.current)
+                  move(drag.current,i+1)
+                  drag.current=null
+                }}
+                onDragEnd={()=>{drag.current=null}}>
+                <GripVertical size={18}/><small>{item.hidden?'–':i+1}</small><Kind size={22}/>
+                <strong>{item.title?.trim() || label(item)}</strong>
+                {item.banner && <span><PanelTop size={16}/>{t('Bannière')}</span>}<ChevronRight size={17}/>
+              </button>
+            })}
+          </div>
+        </div>
+        {row && <div className="section-detail" key={row.id}>
+          <button className="section-back" onClick={back}><ArrowLeft size={18}/>{t('Mes sections')}</button>
+          <div className="section-art">
+            {art && <MediaImage src={art.background || art.poster} fallback={art.poster}/>}
+            <strong><Icon size={21}/>{row.source ? row.source.addon.manifest.name+' · '+catalogKind(row.source) : row.label}</strong>
+          </div>
+          <div className="section-fields">
+            <label>{t('Nom de la section')}
+              <span><input type="text" maxLength={70} value={row.title ?? ''} placeholder={label(row)}
+                onChange={e=>change(row.id,{title:e.target.value})}/><Pencil size={17}/></span>
+            </label>
+            {!row.hidden && <div>{t('Position')}
+              <span>
+                <ShelfPosition row={row} number={number} count={visible.length} move={n=>move(row.id,n)}/>
+                <button className="icon" aria-label={t('Monter')} disabled={number===1} onClick={()=>move(row.id,number-1)}><ArrowUp/></button>
+                <button className="icon" aria-label={t('Descendre')} disabled={number===visible.length} onClick={()=>move(row.id,number+1)}><ArrowDown/></button>
+              </span>
+            </div>}
+          </div>
+          {row.source && <>
+            <label className="section-switch"><House/><span>{t('Accueil')}<small>{t('Afficher la rangée à la position choisie.')}</small></span>
+              <input type="checkbox" role="switch" checked={!row.hidden} disabled={!row.banner}
+                onChange={()=>change(row.id,{hidden:!row.hidden})}/></label>
+            <label className="section-switch"><PanelTop/><span>{t('Bannière')}<small>{t('Proposer ces titres en haut de l’accueil.')}</small></span>
+              <input type="checkbox" role="switch" checked={row.banner}
+                onChange={()=>change(row.id,{banner:!row.banner,hidden:false})}/></label>
+          </>}
+          <button className="home-remove" onClick={remove}><CircleMinus size={19}/>{t('Retirer la section')}</button>
+        </div>}
       </div>
       <div className="home-save">
         <button
           className="secondary"
           onClick={() => {
+            select(undefined)
+            showDetail(false)
             setDraft(homeRows(addons, []))
             list.current?.scrollTo(0, 0)
           }}
         >
-          {t('Réinitialiser')}
+          <RotateCcw size={18}/>{t('Réinitialiser')}
         </button>
+        <button className="section-cancel" onClick={close}>{t('Annuler')}</button>
         <button className="primary" onClick={commit}>
-          {t('Enregistrer')}
+          <Check size={18}/>{t('Enregistrer')}
         </button>
       </div>
       {picker && <AddSection rows={draft} close={() => setPicker(false)} add={add} />}
@@ -473,7 +463,7 @@ function EditSections({ addons, settings, save, close }: EditorProps & { close: 
   )
 }
 
-type EditorProps = { addons: Addon[]; settings: Settings; save: (rows: RowChoice[]) => void }
+type EditorProps = { previews: Map<string, Meta[]>; addons: Addon[]; settings: Settings; save: (rows: RowChoice[]) => void }
 export function HomeEditor(props: EditorProps) {
   const [open, setOpen] = useState(false)
   return (

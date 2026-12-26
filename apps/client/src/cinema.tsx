@@ -1,9 +1,17 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, Bell, Bookmark, CalendarDays, ChevronDown, ChevronRight, Compass,
   Download, History, House, Puzzle, Search, Settings, Users, X } from 'lucide-react'
 import { t } from './i18n'
 import { avatarUrl, durationLabel } from './preferences'
 import { DialogShell } from './dialog-shell'
+import { isAndroid } from './platform'
+
+const compact = '(max-width:799px)'
+function observeWidth(update:()=>void) {
+  const media=matchMedia(compact)
+  media.addEventListener('change', update)
+  return ()=>media.removeEventListener('change', update)
+}
 import type { Meta, Progress } from './types'
 import { isWatched } from './progress'
 
@@ -22,20 +30,20 @@ interface NavigationProps {
   profiles: () => void
   circles: () => void
   pendingInvites: boolean
+  search: () => void
+  quickAccess: () => void
 }
-export function Navigation({ page, tab, profile, navigate, profiles, back, circles, pendingInvites }: NavigationProps) {
+export function Navigation({ page, tab, profile, navigate, profiles, back, circles, pendingInvites, search, quickAccess }: NavigationProps) {
   const [open, setOpen] = useState(false)
-  const search = () => {
-    navigate('explore')
-    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.search-box input')?.focus())
-  }
+  const pill = useSyncExternalStore(observeWidth,()=>isAndroid() || matchMedia(compact).matches)
   const main = ['home', 'explore', 'library', 'calendar', 'anime'].includes(page)
   const avatar = <img className="nav-avatar" src={avatarUrl(profile.avatar)} alt="" />
   return (
     <>
-      <header className={'cinema-nav' + (main ? ' nav-main' : '')} data-page={page}>
+      <header className={'cinema-nav' + (main ? ' nav-main' : '') + (pill ? ' nav-pill' : '')} data-page={page}>
         {back && <button className="icon back-button nav-back" aria-label={t('Retour')} title={t('Retour')} onClick={back}><ArrowLeft /></button>}
         <button className="brand-link" aria-label="Primio" onClick={() => navigate('home')}><Brand /></button>
+        {page === 'home' && <button className="mobile-access" aria-label={t('Accès rapide')} onClick={quickAccess}><Brand /></button>}
         <nav className="bottom-nav" aria-label={t('Navigation principale')}>
           {([
             [House, 'home', t('Accueil')], [Compass, 'explore', t('Explorer')],
@@ -48,7 +56,7 @@ export function Navigation({ page, tab, profile, navigate, profiles, back, circl
         </nav>
         <div className="nav-tools">
           {page === 'library' && <button className="icon mobile-history" aria-label={t('Historique')} onClick={() => navigate('history')}><History /></button>}
-          <button className="icon nav-search" aria-keyshortcuts="Control+k" title={t('Recherche rapide') + ' (Ctrl+K)'} aria-label={t('Rechercher')} onClick={search}><Search /></button>
+          <button className="icon nav-search" aria-keyshortcuts="Control+f Control+k" title={t('Recherche rapide') + ' (Ctrl+F)'} aria-label={t('Rechercher')} onClick={search}><Search /></button>
           <button className="icon nav-notifications" data-pending={pendingInvites||undefined} aria-label={t('Notifications')} title={t('Notifications')} aria-current={page==='notifications'?'page':undefined} onClick={()=>navigate('notifications')}><Bell /></button>
           <button className="icon nav-download" aria-label={t('Téléchargements')} aria-current={page === 'downloads' ? 'page' : undefined} onClick={() => navigate('downloads')}><Download /></button>
           <button className="nav-profile" aria-label={profile.name + ' · ' + t('Paramètres')} aria-haspopup="dialog"

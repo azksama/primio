@@ -46,7 +46,7 @@ async function run(outro) {
       '--osc=no', '--log-file='+path.join(output,'preview-mpv.log'),
       '--no-audio', '--input-cursor=no',
       '--keep-open=yes',
-      path.resolve('tmp/player-tests/trailer.mp4'),
+      path.resolve(process.env.PRIMIO_QA_VIDEO ?? 'tmp/player-tests/trailer.mp4'),
     ],
     { windowsHide: true, env: { ...process.env, PRIMIO_PLAYER_CONFIG: config }, stdio: 'ignore' },
   )
@@ -121,10 +121,11 @@ async function run(outro) {
     const before=await get('time-pos')
     const size=await get('osd-dimensions')
     const scale=(await get('user-data/primio/ui')).scale, height=size.h/scale
-    const mx=Math.round(size.w*.6), my=Math.round((height-100)*scale)
+    const width=size.w/scale, inset=Math.min(width*.22,width>=970?120:92)
+    const mx=Math.round(size.w*.6), my=Math.round((height-128)*scale)
     await command('mouse',mx,my)
     await command('keypress','mouse_move')
-    const target=(mx/scale-28)/(size.w/scale-56)*(await get('duration'))
+    const target=(mx/scale-inset)/(width-2*inset)*((await get('duration'))-.001)
     const seconds=Math.floor(target)
     const previewStart=performance.now()
     await until(()=>fs.stat(path.join(output,'preview.bgra.'+seconds+'.bgra')),info=>info.size===129600,20000)
@@ -137,9 +138,9 @@ async function run(outro) {
     await command('screenshot-to-file',path.join(output,'windows-preview.png'),'window')
     // The preview remains inside the video at either end and hiding cancels pending display.
     for (const ratio of [0,1]) {
-      const edgeX=Math.round(ratio===0?28*scale:(size.w-28*scale))
+      const edgeX=Math.round(ratio===0?Math.ceil(inset*scale):Math.floor(size.w-inset*scale))
       await command('mouse',edgeX,my);await command('keypress','mouse_move')
-      const edge=await until(()=>get('user-data/primio/preview'),p=>p?.visible&&p.x>=0&&p.x+240<=size.w&&Math.abs(p.x-(ratio===0?0:size.w-240))<2,20000)
+      const edge=await until(()=>get('user-data/primio/preview'),p=>p?.visible&&p.x>=0&&p.x+240<=size.w&&Math.abs(p.x-Math.max(0,Math.min(size.w-240,edgeX-120)))<2,20000)
       assert.ok(edge.y>=0)
     }
     await command('script-message-to','primio_preview','hide')
@@ -150,7 +151,7 @@ async function run(outro) {
     await command('keydown','MBTN_LEFT')
     const dragX=Math.round(size.w*.72)
     await command('mouse',dragX,my);await command('keypress','mouse_move')
-    const dragTarget=(dragX/scale-28)/(size.w/scale-56)*((await get('duration'))-.001)
+    const dragTarget=(dragX/scale-inset)/(width-2*inset)*((await get('duration'))-.001)
     const drag=await until(()=>get('user-data/primio/ui'),ui=>ui?.scrubbing&&Math.abs(ui.seekTarget-dragTarget)<.05)
     await until(()=>get('user-data/primio/preview'),p=>p?.visible&&p.seconds===Math.floor(drag.seekTarget),15000)
     assert.ok(Math.abs((await get('time-pos'))-before)<.1,'Dragging must not repeatedly seek the playback decoder')
@@ -162,15 +163,16 @@ async function run(outro) {
     await command('script-message-to','primio_ui','open','subtitle-delay')
     await until(()=>get('user-data/primio/ui'),ui=>ui?.panel==='subtitle-delay')
     const click=async(x,y)=>{await command('mouse',Math.round(x*scale),Math.round(y*scale));await command('keypress','MBTN_LEFT')}
-    const virtualWidth=size.w/scale,panelX=(virtualWidth-Math.min(860,virtualWidth-48))/2
-    await click(virtualWidth*.65,height/2+11)
+    const virtualWidth=size.w/scale, panelWidth=Math.min(virtualWidth-20, Math.max(486,Math.min(648,virtualWidth*.52)))
+    const panelX=Math.max(0,virtualWidth-panelWidth-24),top=Math.min(26,height*.035)+112
+    await click(panelX+panelWidth-90,top+43)
     await until(()=>get('sub-delay'),v=>Math.abs(v-.5)<.001)
-    await click(panelX+90,height/2+11)
+    await click(panelX+90,top+43)
     await until(()=>get('sub-delay'),v=>Math.abs(v)<.001)
-    await click(panelX+90,height/2+11)
+    await click(panelX+90,top+43)
     await until(()=>get('sub-delay'),v=>Math.abs(v+.5)<.001)
     await command('screenshot-to-file',path.join(output,'windows-subtitle-delay.png'),'window')
-    await click(virtualWidth/2,height/2+71)
+    await click(panelX+panelWidth/2,top+108)
     await until(()=>get('sub-delay'),v=>v===0)
     await command('script-message-to','primio_ui','close')
     const subtitles=path.join(output,'timing.srt')
@@ -194,7 +196,7 @@ async function run(outro) {
     await command('seek',10,'absolute+exact')
     await until(()=>get('user-data/primio/countdown'),v=>v?.segment==='intro'&&!v.visible)
     // Seeking into the middle of an intro exposes Skip immediately, without a new timer.
-    await command('mouse',Math.round(size.w-138*scale),Math.round((height-156)*scale));await delay(100)
+    await command('mouse',Math.round(size.w-138*scale),Math.round((height-188)*scale));await delay(100)
     await command('keypress','MBTN_LEFT')
     await until(()=>get('time-pos'),v=>v>=19.9)
     console.log('PASS: Segment warning precedes the intro, follows the media clock, and the skip button appears at its start.')

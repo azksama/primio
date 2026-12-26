@@ -50,8 +50,8 @@ internal class EpisodeGallery(
     private val panel = LinearLayout(player)
     private val widthPx = player.resources.displayMetrics.widthPixels
     private val heightPx = player.resources.displayMetrics.heightPixels
-    private val thumb = minOf((widthPx*.22).toInt(),(heightPx*.46).toInt()).coerceIn(112.dp,218.dp)
-    private val high = thumb*9/16
+    private val thumb = minOf((widthPx*.202).toInt(),(heightPx*.44).toInt()).coerceIn(112.dp,218.dp)
+    private val high = thumb*52/100
     private val cardWidth = thumb+16.dp
     private val layout = LinearLayoutManager(player,RecyclerView.HORIZONTAL,false)
     private val adapter = object : RecyclerView.Adapter<Card>() {
@@ -142,9 +142,9 @@ internal class EpisodeGallery(
             decorView.systemUiVisibility=player.window.decorView.systemUiVisibility
         }
         root.background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xd9070b11.toInt(),0x24070b11,0x4d070b11,0xec070b11.toInt(),0xff070b11.toInt()))
-        root.setPadding(24.dp,6.dp,24.dp,8.dp)
-        root.addView(PrimioIconButton(player,"back",tr("Retour")){dismiss()},FrameLayout.LayoutParams(48.dp,48.dp,Gravity.START))
+            intArrayOf(0x92000000.toInt(),0x11000000,0x28000000,0xb8000000.toInt(),0xdf000000.toInt()))
+        root.setPadding(32.dp,10.dp,24.dp,18.dp)
+        root.addView(PrimioIconButton(player,"back",tr("Retour")){dismiss()},FrameLayout.LayoutParams(48.dp,48.dp,Gravity.START).apply{leftMargin=-14.dp})
         label.gravity=Gravity.CENTER
         label.setSingleLine()
         label.ellipsize=TextUtils.TruncateAt.END
@@ -155,7 +155,7 @@ internal class EpisodeGallery(
         val line=LinearLayout(player).apply{gravity=Gravity.CENTER_VERTICAL}
         action.gravity=Gravity.CENTER_VERTICAL
         val launch={ choose(selected) }
-        action.addView(PrimioIconButton(player,"play",tr("Regarder"),launch),LinearLayout.LayoutParams(42.dp,42.dp))
+        action.addView(PrimioIconButton(player,"play",tr("Regarder"),launch),LinearLayout.LayoutParams(44.dp,44.dp))
         name.setPadding(10.dp,0,10.dp,0)
         name.setSingleLine()
         name.ellipsize=TextUtils.TruncateAt.END
@@ -169,7 +169,7 @@ internal class EpisodeGallery(
         tabs.isHorizontalScrollBarEnabled=false
         tabs.addView(strip,FrameLayout.LayoutParams(-2,-1))
         line.addView(tabs,LinearLayout.LayoutParams(0,48.dp,1f))
-        panel.addView(line,LinearLayout.LayoutParams(-1,52.dp).apply{bottomMargin=12.dp})
+        panel.addView(line,LinearLayout.LayoutParams(-1,52.dp).apply{bottomMargin=26.dp})
         cards.layoutManager=layout
         cards.itemAnimator=null
         cards.adapter=adapter
@@ -192,8 +192,10 @@ internal class EpisodeGallery(
                 isSelected=key==n
                 isFocusable=true
                 setTextColor(if(isSelected)palette.accent else palette.muted)
-                background=if(isSelected)GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(0x00000000,0x0cffffff,0x24ffffff)).apply{cornerRadius=14.dp.toFloat()} else PrimioStyle.bare(player)
+                background=PrimioStyle.bare(player)
+                if(isSelected)setCompoundDrawables(null,null,null,GradientDrawable().apply{
+                    setColor(palette.accent);cornerRadius=2.dp.toFloat();setBounds(0,0,58.dp,3.dp)
+                })
                 setOnClickListener { if(key!=season)bindSeason(key) }
             }
             strip.addView(tab,LinearLayout.LayoutParams(-2,44.dp))

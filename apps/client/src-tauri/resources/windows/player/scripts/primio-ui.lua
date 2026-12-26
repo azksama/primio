@@ -32,10 +32,30 @@ local overlay = mp.create_osd_overlay('ass-events')
 mp.set_property_native('input-builtin-dragging',false)
 overlay.z = 1000
 local width, height, scale = 1280, 720, 1
+local dismissed
+local controls_shader=mp.find_config_file('shaders/primio-controls.glsl')
+local panel_shader=mp.find_config_file('shaders/primio-panel.glsl')
+local blur_active
+local function blur_controls(active,side)
+    local shader=active and (side and panel_shader or controls_shader) or nil
+    if shader==blur_active then return end
+    local shaders=mp.get_property_native('glsl-shaders',{})
+    local updated={}
+    for _,file in ipairs(shaders)do if file~=controls_shader and file~=panel_shader then updated[#updated+1]=file end end
+    if shader then updated[#updated+1]=shader end
+    mp.set_property_native('glsl-shaders',updated)
+    if shader and not blur_active then
+        local pos=mp.get_property_number('sub-pos',100)
+        if pos==100 then mp.set_property_number('sub-pos',79)end
+    elseif not shader and blur_active and mp.get_property_number('sub-pos')==79 then
+        mp.set_property_number('sub-pos',100)
+    end
+    blur_active=shader
+end
 local hits, panel, scroll, last_move, loaded, logo_visible = {}, nil, 0, mp.get_time(), false, false
 local preview_visible=false
 local press,scrub=nil,nil
-local preview_target,preview_x=0,0
+local preview_target=0
 local next_offer=false
 local countdown_key,countdown_elapsed="",0
 local skipped_segments={}
@@ -122,7 +142,7 @@ local function scrim(a,top,depth,opacity)
     local offset=depth*(top and .4 or .57)
     local inset=sigma*3
     rect(a,-inset,top and -inset or height-offset,width+2*inset,offset+inset,0,
-        '100B08',string.format('%02X',255-math.floor(255*opacity)),0,sigma)
+        '000000',string.format('%02X',255-math.floor(255*opacity)),0,sigma)
 end
 local function relief(a,x,y,w,h,r,active)
     if active then
@@ -151,7 +171,8 @@ local function icon(a,x,y,kind,ink,size)
     end
 end
 local function button(a,x,y,w,h,text,action,active,trailing)
-    glass(a,x,y,w,h,active)
+    if neo then glass(a,x,y,w,h,active)
+    else rect(a,x,y,w,h,11,active and accent or 'FFFFFF',hover(x,y,w,h) and 'B8' or active and 'CD' or 'EB')end
     local size=17
     local limit=math.max(1,math.floor((w-(trailing and 48 or 12))/(size*.52)))
     label(a,trailing and x+15 or x+w/2,y+h/2,shorten(text,limit),size,trailing and 4 or 5,active and accent or nil,nil,active)
@@ -177,18 +198,15 @@ local function icon_button(a,x,y,size,kind,action)
         else
             a:new_event();a:append(string.format('{\\an7\\pos(%.2f,%.2f)\\fscx%.1f\\fscy%.1f\\1c&H101313&\\bord0\\shad0\\p1}m 0 0 l 19 12 0 24 0 0{\\p0}',cx-size*.12,cy-size*.2,size/60*100,size/60*100))
         end
-    else icon(a,cx,cy,kind,over and accent or nil,size*.55) end
+    else
+        local jump=kind=='rewind10' or kind=='forward10'
+        local side=jump and 30 or kind=='episodes' and 28 or size*.55
+        icon(a,cx,cy,kind,over and accent or nil,side)
+        if jump then label(a,cx,cy,'10',11,5,over and accent or foreground)end
+    end
     hits[#hits+1]={x=x,y=y,w=size,h=size,action=action}
 end
 -- Keep text readable over bright footage without dimming the whole image.
-local function video_time(a,x,y,text,align)
-    if neo then
-        local w=#text*10+20
-        local left=align==3 and x-w or x
-        relief(a,left,y-30,w,30,9,true)
-        label(a,left+10,y-15,text,17,4)
-    else label(a,x,y,text,17,align) end
-end
 -- Wrap on word boundaries where possible. Count full-width scripts separately
 -- and never split an encoded character, even on a very narrow screen.
 local function wrap(text,available,size,limit)
@@ -234,14 +252,15 @@ local function title(a,x,y,text,available,maxsize,centered)
 end
 local function heading(a,x,available,full)
     local text=config.displayTitle or config.title or mp.get_property('media-title','Primio')
-    if neo or available<135 then title(a,x,43,text,available,17,false);return end
+    if neo or available<135 then title(a,x,55,text,available,17,false);return end
     local caption=config.episodeLabel
-    local size=full and 32 or 24
-    local main=wrap(text,available-18,size,1)[1] or ''
-    local detail=caption and caption~='' and wrap(caption,available-18,16,1)[1]
-    rect(a,x,detail and 20 or 28,3,detail and 47 or 30,1.5,accent,'00')
-    label(a,x+15,detail and 31 or 43,main,size,4,nil,'Barlow Condensed ExtraBold')
-    if detail then label(a,x+15,58,detail,16,4,'EEE9E5')end
+    local size=full and 48 or 30
+    text=string.upper(text)
+    local main=wrap(text,available-18,size*.75,1)[1] or ''
+    local detail=caption and caption~='' and wrap(caption,available-18,18,1)[1]
+    rect(a,x,detail and 31 or 40,3,detail and 48 or 30,1.5,accent,'00')
+    label(a,x+14,detail and 42 or 55,main,size,4,nil,'Barlow Condensed ExtraBold')
+    if detail then label(a,x+14,72,detail,18,4,'EEE9E5')end
 end
 local function render_level(a,kind,value)
     local x=kind=='brightness' and 28 or width-92
@@ -261,10 +280,79 @@ local function end_scrub(commit)
     mp.commandv('script-message-to','primio_preview','hide');preview_visible=false
     press=nil;last_move=mp.get_time()
 end
-local function request_preview(target,vx)
-    preview_target=target;preview_x=vx;preview_visible=true
+-- Shared by the painter, hover preview, click and drag paths (virtual pixels).
+local function track()
+    local inset=math.min(width*.22,width>=970 and 120 or 92)
+    return inset,height-128,math.max(1,width-2*inset)
+end
+local function track_target(x,duration)
+    local left,_,w=track()
+    return math.max(0,math.min(1,(x-left)/w))*math.max(0,duration-.001)
+end
+local function timeline(a,pos,duration)
+    local left,y,w=track()
+    local function point(seconds)
+        return left+w*math.max(0,math.min(1,seconds/math.max(.001,duration)))
+    end
+    local x=point(pos)
+    local over=preview_visible or scrub or hover(left-6,y-16,w+12,32)
+    local half=over and 4 or 2
+    local target=preview_visible and point(preview_target) or x
+    local cache=point(mp.get_property_number('demuxer-cache-time',0))
+    if neo then
+        relief(a,left,y-5,w,10,5,true)
+        if x>left+1 then rect(a,left,y-3,x-left,6,3,accent,'00')end
+        relief(a,x-9,y-9,18,18,9,false)
+        rect(a,x-6,y-6,12,12,6,foreground,'00')
+    else
+        local stops={}
+        for _,s in ipairs(config.skipSegments or {})do
+            if s.start>=0 and s['end']>s.start and s['end']<=duration and
+                ((s.episodeLength or 0)<=0 or math.abs(s.episodeLength-duration)<math.max(10,duration*.03)) then
+                stops[#stops+1]=point(s.start)
+                stops[#stops+1]=point(s['end'])
+            end
+        end
+        table.sort(stops)
+        local from=left
+        local function segment(to)
+            local function strip(l,r,color,alpha)
+                l,r=math.max(l,from),math.min(r,to)
+                if r>l then rect(a,l,y-half,r-l,half*2,math.min(half,(r-l)/2),color,alpha)end
+            end
+            strip(from,to,'FFFFFF','BC')
+            strip(from,cache,'FFFFFF','9A')
+            strip(from,x,accent,'00')
+            if preview_visible then strip(math.min(x,target),math.max(x,target),'ABE9FF','00')end
+        end
+        for _,cut in ipairs(stops)do
+            if cut-from>8 and left+w-cut>8 then segment(cut-2.5);from=cut+2.5 end
+        end
+        segment(left+w)
+        rect(a,x-2,y-7,4,14,2,over and accent or foreground,'00')
+    end
+    hits[#hits+1]={x=left-6,y=y-16,w=w+12,h=32,timeline=true,action=function(mx)
+        if duration>0 then mp.commandv('seek',track_target(mx,duration),'absolute+exact')end
+    end}
+    if preview_visible then
+        local px=math.max(126,math.min(width-126,target))
+        for k=-10,10 do
+            local tick=k%5==0 and 8 or 4
+            rect(a,px+k*10,y-8-tick,1,tick,0,'FFFFFF','69')
+        end
+        local delta=preview_target-pos
+        rect(a,target-2,y-27,4,37,2,accent,'00')
+        rect(a,px-120,y-68,240,38,5,'000000','36')
+        label(a,px-108,y-49,time(preview_target),24,4)
+        label(a,px+106,y-49,(delta<0 and '− ' or '+ ')..time(math.abs(delta)),17,6,accent)
+    end
+end
+local function request_preview(target)
+    local left,y,w=track()
+    local vx=left+w*target/math.max(.001,mp.get_property_number('duration',0))
+    preview_target=target;preview_visible=true
     mp.commandv('script-message-to','primio_preview','preview',target,
-        math.max(0,math.min(width*scale-240,vx*scale-120)),math.max(0,(height-156)*scale-135))
+        math.max(0,math.min(width*scale-240,vx*scale-120)),math.max(0,(y-30)*scale-135))
 end
 local function hide_episode_images()
     for id in pairs(episode_images)do mp.commandv('overlay-remove',id)end
@@ -365,7 +453,7 @@ local function render_episodes(a,party)
     local iw,ih=math.max(1,math.min(512,math.floor(tw*scale+.5))),math.max(1,math.min(512,math.floor(th*scale+.5)))
     artwork_clipping=true;artwork_holes={}
     scrim(a,true,185,.86);scrim(a,false,height*.74,1)
-    rect(a,-width,-height,width*1.52,height*3,0,'100B08','35',0,math.min(width*.18,240))
+    rect(a,-width,-height,width*1.52,height*3,0,'000000','68',0,math.min(width*.18,240))
     icon_button(a,margin-18,24,46,'back',function()panel=nil end)
     label(a,margin+42,47,wrap(config.displayTitle or config.title,width*.52,22,1)[1],22,4,nil,nil,true)
     if party and party.active() then party.roster(a,width-margin,46)end
@@ -481,30 +569,41 @@ local function shortcut(a,caption,y,progress,action)
     hits[#hits+1]={x=x,y=y,w=w,h=48,action=action}
 end
 local function render_panel(a)
-    rect(a,0,0,width,height,0,'000000','80')
-    local panel_width=({displays=480,speed=412})[panel] or 860
-    local w=math.min(panel_width,width-48)
-    local x=(width-w)/2
-    local h=height-48
-    if panel=='tracks' then
-        local ac,sc=0,1
-        for _,track in ipairs(mp.get_property_native('track-list',{}))do if track.type=='audio' then ac=ac+1 elseif track.type=='sub' then sc=sc+1 end end
-        h=math.min(h,270+math.max(ac,sc)*52)
-    elseif panel=='speed' then h=math.min(h,312)
-    elseif panel=='style' then h=math.min(h,610)
-    elseif panel=='info' then w=math.min(w,560);x=(width-w)/2;h=math.min(h,432)
-    elseif panel=='subtitle-delay' then h=math.min(h,334+#cues*48)
-    elseif panel=='displays' then h=math.min(h,102+math.max(1,#(config.displays or {}))*60) end
-    local y=(height-h)/2
-    if neo then relief(a,x,y,w,h,24,false) else
-        rect(a,x-1,y-1,w+2,h+2,21,'433B33','00')
-        rect(a,x,y,w,h,20,surface,'00')
-    end
+    local w=math.min(width-20,math.max(486,math.min(648,width*.52)))
+    local x=math.max(0,width-w-24)
+    local y=math.min(26,height*.035)
+    local h=height-y*2
+    -- The GPU samples the film. This feathered neutral shade also provides
+    -- contrast on renderers where user shaders are not available.
+    rect(a,x-18,-340,w+420,height+680,0,'000000','93',0,74)
     local title=panel=='info' and tr('Stream information','Informations du flux') or panel=='displays' and tr('Playback screen','Écran de lecture') or panel=='style' and tr('Subtitle style','Style des sous-titres') or panel=='subtitle-delay' and tr('Subtitle delay','Décalage des sous-titres') or panel=='speed' and tr('Playback speed','Vitesse de lecture') or tr('Audio and subtitles','Audio et sous-titres')
-    label(a,x+24,y+38,title,28,4,nil,'Barlow Condensed ExtraBold')
-    icon_button(a,x+w-58,y+19,38,'close',function()panel=nil end)
-    if not neo then rect(a,x+20,y+74,w-40,1,0,'FFFFFF','E2')end
-    local top=y+84
+    local subpage=panel=='style' or panel=='subtitle-delay'
+    if subpage then icon_button(a,x+14,y+20,48,'back',function()open('tracks')end)end
+    local offset=subpage and 72 or 24
+    local size=math.min(44,(w-offset-72)/math.max(1,#title*.44))
+    label(a,x+offset,y+44,title,math.max(18,math.floor(size)),4,nil,nil,true)
+    icon_button(a,x+w-72,y+20,48,'close',function()panel=nil end)
+    rect(a,x+24,y+92,w-48,1,0,'FFFFFF','D5')
+    local top=y+112
+    local function row(cx,cy,rw,rh,name,detail,action,active,symbol)
+        local over=hover(cx,cy,rw,rh)
+        if active or over then rect(a,cx,cy,rw,rh,12,active and accent or 'FFFFFF',over and 'C0' or 'D9')end
+        local left=cx+(symbol and 48 or 14)
+        local ink=active and accent or foreground
+        if symbol then icon(a,cx+23,cy+rh/2,symbol,ink,22)end
+        local room=math.max(30,cx+rw-left-40)
+        local caption=detail and detail~=''
+        label(a,left,cy+rh/2-(caption and 12 or 0),wrap(name,room,20,1)[1] or '',22,4,ink,nil,active)
+        if caption then label(a,left,cy+rh/2+13,wrap(detail,room,17,1)[1] or '',17,4,active and 'B6E6FF' or 'D8D8D8')end
+        if active then icon(a,cx+rw-26,cy+rh/2,'tick',accent,21)end
+        hits[#hits+1]={x=cx,y=cy,w=rw,h=rh,action=action}
+    end
+    local function link(cy,symbol,name,value,action)
+        rect(a,x+24,cy,w-48,1,0,'FFFFFF','D8')
+        row(x+24,cy,w-48,70,name,nil,action,false,symbol)
+        label(a,x+w-72,cy+35,value,19,6,muted)
+        icon(a,x+w-44,cy+35,'next',foreground,19)
+    end
     if panel=='info' then
         local function measure(key,factor,unit)
             local n=mp.get_property_number(key)
@@ -525,12 +624,12 @@ local function render_panel(a)
     elseif panel=='displays' then
         local current=(mp.get_property_native('display-names',{}) or {})[1]
         local displays=config.displays or {}
-        local count=math.max(1,math.floor((h-102)/60));scroll=math.max(0,math.min(scroll,math.max(0,#displays-count)))
+        local count=math.max(1,math.floor((h-112)/60));scroll=math.max(0,math.min(scroll,math.max(0,#displays-count)))
         if #displays==0 then label(a,x+24,top,tr('No screen available','Aucun écran disponible'),18)end
         for i=1,count do local display=displays[i+scroll];if display then
             local name=tr('Screen {n}','Écran {n}'):gsub('{n}',tostring(i+scroll))..' · '..display.width..' × '..display.height
             local active,dy=display.name==current,top+(i-1)*60
-            glass(a,x+20,dy,w-40,52,active)
+            if active or hover(x+20,dy,w-40,52)then rect(a,x+20,dy,w-40,52,11,active and accent or 'FFFFFF','D5')end
             icon(a,x+48,dy+26,'screen',active and accent or nil,24)
             label(a,x+74,dy+26,name,18,4,active and accent or nil,nil,true)
             if active then icon(a,x+w-48,dy+26,'tick',accent)end
@@ -551,64 +650,117 @@ local function render_panel(a)
             end}
         end end
     elseif panel=='tracks' then
-        local col=(w-64)/2
-        label(a,x+24,top,'Audio',20);label(a,x+40+col,top,tr('Subtitles','Sous-titres'),20)
+        local col=(w-76)/2
         local tracks=mp.get_property_native('track-list',{})
         local audio,subs={},{{id='no',title=tr('Off','Désactivés'),selected=not mp.get_property_native('sub-visibility') or mp.get_property('sid')=='no'}}
         for _,track in ipairs(tracks) do if track.type=='audio' then audio[#audio+1]=track elseif track.type=='sub' then subs[#subs+1]=track end end
-        local count=math.max(1,math.floor((h-260)/52)); scroll=math.max(0,math.min(scroll,math.max(#audio,#subs)-count))
+        local bottom=math.max(top+220,height-240)
+        local stride=height>=800 and 78 or 66
+        local count=math.max(1,math.floor((bottom-top-50)/stride))
+        scroll=math.max(0,math.min(scroll,math.max(#audio,#subs)-count))
         for c,list in ipairs({audio,subs}) do
-            local cx=x+24+(c-1)*(col+16)
+            local cx=x+24+(c-1)*(col+28)
+            icon(a,cx+22,top+21,c==1 and 'audio' or 'subtitles',muted,22)
+            label(a,cx+46,top+21,c==1 and 'Audio' or tr('Subtitles','Sous-titres'),23)
+            if #list==0 then label(a,cx+14,top+80,'—',20,4,muted)end
             for i=1,count do local track=list[i+scroll];if track then
-                local name=track.title or track.lang or ((c==1 and 'Audio ' or tr('Subtitle ','Sous-titre '))..track.id)
-                if track.lang and track.title then name=track.lang:upper()..' · '..track.title end
-                button(a,cx,top+25+(i-1)*52,col,44,name,function()
+                local lang=(track.lang or ''):upper()
+                local names={fra='Français',fre='Français',fr='Français',eng='English',en='English',deu='Deutsch',spa='Español',jpn='日本語',por='Português',ita='Italiano'}
+                local name=names[lang:lower()] or (lang~='' and lang) or track.title or ((c==1 and 'Audio ' or tr('Subtitle ','Sous-titre '))..track.id)
+                local detail={}
+                if track.title and track.title~=name then detail[#detail+1]=track.title end
+                if track['audio-channels'] then detail[#detail+1]=tostring(track['audio-channels']) end
+                if #detail==0 and track.codec then detail[1]=track.codec:upper() end
+                local active=track.selected and (c==1 or track.id=='no' or mp.get_property_native('sub-visibility'))
+                row(cx,top+56+(i-1)*stride,col,stride-4,name,table.concat(detail,' · '),function()
                     mp.set_property(c==1 and 'aid' or 'sid',tostring(track.id))
                     mp.commandv('script-message-to','primio','remember-track',c==1 and 'audio' or 'sub',tostring(track.id))
                     if c==2 then mp.set_property_native('sub-visibility',track.id~='no') end
-                end,track.selected)
+                end,active)
             end end
         end
-        local bottom=y+h-132
-        button(a,x+24,bottom,col,44,tr('Embedded style','Style intégré'),function()forced=false;mp.set_property('sub-ass-override','no')end,not forced)
-        button(a,x+40+col,bottom,col,44,tr('Primio style','Style Primio'),function()forced=true;mp.set_property('sub-ass-override','force')end,forced)
-        button(a,x+24,bottom+58,col,44,tr('Style settings','Réglages du style'),function()open('style')end)
-        button(a,x+40+col,bottom+58,col,44,tr('Subtitle delay','Décalage des sous-titres'),function()open('subtitle-delay')end)
+        local total=math.max(#audio,#subs)
+        if total>count then
+            local lane=bottom-top-60
+            rect(a,x+w-14,top+56+lane*scroll/total,3,lane*count/total,1.5,foreground,'70')
+        end
+        link(bottom,'style',tr('Subtitle style','Style des sous-titres'),forced and 'Primio' or tr('Embedded style','Style intégré'),function()open('style')end)
+        link(bottom+76,'clock',tr('Subtitle delay','Décalage des sous-titres'),string.format('%+.1f s',mp.get_property_number('sub-delay',0)),function()open('subtitle-delay')end)
     elseif panel=='subtitle-delay' then
         local delay=mp.get_property_number('sub-delay',0)
-        local function adjust(amount) set_delay(delay+amount) end
-        label(a,x+w/2,top+28,string.format('%+.1f s',delay),32,5)
-        local bw=(w-60)/2
-        button(a,x+24,top+68,bw,48,'− 0.5 s · '..tr('Earlier','Plus tôt'),function()adjust(-.5)end)
-        button(a,x+36+bw,top+68,bw,48,'+ 0.5 s · '..tr('Later','Plus tard'),function()adjust(.5)end)
-        button(a,x+24,top+130,w-48,44,tr('Reset','Réinitialiser'),function()set_delay(0)end)
-        label(a,x+w/2,top+204,tr('A positive delay shows subtitles later.','Un décalage positif affiche les sous-titres plus tard.'),16,5)
+        local bw=(w-48)*.27
+        button(a,x+24,top+14,bw,58,'−  '..tr('Earlier','Plus tôt'),function()set_delay(delay-.5)end)
+        label(a,x+w/2,top+43,string.format('%+.1f s',delay),36,5,accent,nil,true)
+        button(a,x+w-24-bw,top+14,bw,58,'+  '..tr('Later','Plus tard'),function()set_delay(delay+.5)end)
+        row(x+w/2-92,top+84,184,48,tr('Reset','Réinitialiser'),nil,function()set_delay(0)end,false,'reset')
+        rect(a,x+24,top+152,w-48,1,0,'FFFFFF','D5')
+        label(a,x+24,top+193,tr('Sync to a line','Recaler sur une réplique'),25,4,nil,nil,true)
         local position=mp.get_property_number('time-pos',0)
-        for i,c in ipairs(cues) do
-            if math.abs(position-c.start)<=60 then
-                button(a,x+24,top+230+(i-1)*48,w-48,40,time(c.start)..'   '..c.text,function()
-                    set_delay(position-c.start);panel=nil
-                end)
-            end
-        end
+        local offset=top+224
+        local available={}
+        for _,c in ipairs(cues) do if math.abs(position-c.start)<=60 then available[#available+1]=c end end
+        if #available==0 then label(a,x+24,offset+20,tr('A positive delay shows subtitles later.','Un décalage positif affiche les sous-titres plus tard.'),17,4,muted)end
+        local count=math.max(1,math.floor((height-offset-10)/58))
+        scroll=math.max(0,math.min(scroll,#available-count))
+        for i=1,count do local c=available[i+scroll];if c then
+            local cy=offset+(i-1)*58
+            label(a,x+26,cy+27,time(c.start),18,4,accent)
+            row(x+112,cy,w-136,54,c.text,nil,function()set_delay(mp.get_property_number('time-pos',position)-c.start);panel=nil end,false)
+            icon(a,x+w-42,cy+27,'next',muted,18)
+        end end
     elseif panel=='speed' then
-        for i,speed in ipairs({0.5,0.75,1,1.25,1.5,1.75,2}) do button(a,x+24+((i-1)%2)*((w-60)/2+12),top+math.floor((i-1)/2)*52,(w-60)/2,44,tostring(speed)..'×',function()mp.set_property_number('speed',speed);panel=nil end,mp.get_property_number('speed',1)==speed) end
+        for i,speed in ipairs({0.5,0.75,1,1.25,1.5,1.75,2}) do
+            row(x+24,top+8+(i-1)*66,w-48,62,tostring(speed)..'×',nil,function()
+                mp.set_property_number('speed',speed);panel=nil
+            end,mp.get_property_number('speed',1)==speed,'speed')
+        end
     elseif panel=='style' then
-        local previewColor=mp.get_property('sub-color','#FFFFFF'):gsub('#',''):sub(1,6)
-        label(a,x+w/2,top+32,tr('Your next story starts here.','Votre prochaine histoire commence ici.'),mp.get_property_number('sub-font-size',40),5,previewColor:sub(5,6)..previewColor:sub(3,4)..previewColor:sub(1,2),mp.get_property('sub-font','Inter'))
+        local function mode(force)
+            forced=force
+            mp.set_property('sub-ass-override',force and 'force' or 'no')
+        end
+        local bw=(w-54)/2
+        button(a,x+24,top,bw,56,tr('Embedded style','Style intégré'),function()mode(false)end,not forced)
+        button(a,x+30+bw,top,bw,56,tr('Primio style','Style Primio'),function()mode(true)end,forced)
         local fonts={'Inter','Georgia','Consolas'}
         if config.customFont and config.customFont.family then fonts[#fonts+1]=config.customFont.family end
         local rows={
-            {tr('Size','Taille'),{'28','34','40','48','56'},function(v)set_style('sub-font-size',tonumber(v))end},
-            {tr('Font','Police'),fonts,function(v)set_style('sub-font',v)end},
-            {tr('Color','Couleur'),{tr('White','Blanc'),tr('Yellow','Jaune'),tr('Cream','Crème')},function(v)set_style('sub-color',v==tr('Yellow','Jaune') and '#FFE082' or v==tr('Cream','Crème') and '#E7E3C7' or '#FFFFFF')end},
-            {tr('Outline','Contour'),{'0','1','2','3','4'},function(v)set_style('sub-border-size',tonumber(v))end},
-            {tr('Background','Fond'),{tr('None','Aucun'),tr('Dark','Sombre')},function(v)set_style('sub-back-color',v==tr('Dark','Sombre') and '#99000000' or '#00000000')end}
+            {tr('Size','Taille'),'sub-font-size',{28,34,40,48,56}},
+            {tr('Font','Police'),'sub-font',fonts},
+            {tr('Color','Couleur'),'sub-color',{'#FFFFFF','#F5DE93','#BDE6FF','#BFE3C2','#FFE082','#E7E3C7'}},
+            {tr('Outline','Contour'),'sub-border-size',{0,1,2,3,4}},
+            {tr('Background','Fond'),'sub-back-color',{'#00000000','#99000000'},{tr('None','Aucun'),tr('Dark','Sombre')}}
         }
-        for i,row in ipairs(rows) do local ry=top+85+(i-1)*78
-            label(a,x+24,ry,row[1],16);local bw=(w-48-(#row[2]-1)*10)/#row[2]
-            for j,value in ipairs(row[2]) do button(a,x+24+(j-1)*(bw+10),ry+18,bw,42,value,function()row[3](value)end) end
+        local function bgr(s) return s:sub(-2)..s:sub(-4,-3)..s:sub(-6,-5) end
+        for i,r in ipairs(rows) do
+            local ry=top+86+(i-1)*72
+            local current=mp.get_property(r[2],'')
+            if i==3 and #current==9 then current='#'..current:sub(-6)end
+            label(a,x+24,ry+26,r[1],19,4)
+            local stride=(w-160)/#r[3]
+            for j,value in ipairs(r[3]) do
+                local cx=x+134+(j-1)*stride
+                local selected=type(value)=='number' and tonumber(current)==value or current:upper()==tostring(value):upper()
+                local function update()set_style(r[2],value)end
+                if i==3 then
+                    local mid=cx+stride/2
+                    if selected or hover(cx,ry,stride,52)then rect(a,mid-20,ry+6,40,40,20,accent,'00')end
+                    rect(a,mid-17,ry+9,34,34,17,'000000','00')
+                    rect(a,mid-15,ry+11,30,30,15,bgr(value),'00')
+                    if selected then icon(a,mid,ry+26,'tick','141414',17)end
+                    hits[#hits+1]={x=cx,y=ry,w=stride,h=52,action=update}
+                else
+                    button(a,cx,ry,stride-4,52,r[4] and r[4][j] or tostring(value),update,selected)
+                end
+            end
         end
+        local caption=tr('Your next story starts here.','Votre histoire commence.')
+        local fontSize=mp.get_property_number('sub-font-size',40)
+        local previewX=x>380 and x/2 or x+w/2
+        local previewY=x>380 and height-150 or height-80
+        local span=(x>380 and x or w)-36
+        if mp.get_property('sub-back-color','')~='#00000000' then rect(a,previewX-span/2,previewY-35,span,70,6,'000000','60')end
+        label(a,previewX,previewY,caption,math.floor(math.min(fontSize,span*1.9/#caption)),5,bgr(mp.get_property('sub-color','#FFFFFF')),mp.get_property('sub-font','Inter'))
     end
 end
 local pip=false
@@ -716,8 +868,10 @@ local function render()
     local a=assdraw.ass_new()
     local buffering=not loaded or (not scrub and mp.get_property_native('paused-for-cache',false))
     if panel~='episodes' or pip then hide_episode_images()end
-    if preview_visible and (buffering or panel or pip or (mp.get_time()-last_move>=3 and not mp.get_property_native('pause'))) then mp.commandv('script-message-to','primio_preview','hide');preview_visible=false end
-    publish_state('user-data/primio/ui',{loading=buffering,panel=panel or '',season=season,selectedVideoId=panel=='episodes' and ((groups[season] or {})[selected] or {}).id or nil,scale=scale,material=neo and 'neumorphic' or 'glass',nextOffered=next_offer,fullscreen=mp.get_property_native('fullscreen'),pip=pip,scrubbing=scrub~=nil,seekTarget=scrub and scrub.target or nil})
+    local controls=not dismissed and (scrub~=nil or mp.get_time()-last_move<3 or mp.get_property_native('pause',false))
+    blur_controls(not pip and not buffering and (panel~=nil or controls),panel and panel~='episodes')
+    if preview_visible and (dismissed or buffering or panel or pip or (mp.get_time()-last_move>=3 and not mp.get_property_native('pause'))) then mp.commandv('script-message-to','primio_preview','hide');preview_visible=false end
+    publish_state('user-data/primio/ui',{loading=buffering,controls=controls and not panel and not pip and not buffering,panel=panel or '',season=season,selectedVideoId=panel=='episodes' and ((groups[season] or {})[selected] or {}).id or nil,scale=scale,material=neo and 'neumorphic' or 'glass',nextOffered=next_offer,fullscreen=mp.get_property_native('fullscreen'),pip=pip,scrubbing=scrub~=nil,seekTarget=scrub and scrub.target or nil})
     if pip then
         hide_logo()
         if mp.get_time()-last_move<3 then
@@ -732,83 +886,68 @@ local function render()
         hide_logo()
         if panel=='episodes' then render_episodes(a,party)
         elseif panel then render_panel(a)
-        elseif scrub or mp.get_time()-last_move<3 or mp.get_property_native('pause') then
-            scrim(a,false,math.min(250,height*.34),.90)
-            if not scrub then
-                scrim(a,true,math.min(218,height*.3),.92)
-                icon_button(a,28,22,42,'back',leave_player,true)
-                icon_button(a,80,22,42,'close',function()mp.commandv('quit')end,true)
+        elseif controls then
+            scrim(a,false,math.min(320,height*.43),.56)
+            do
+                scrim(a,true,math.min(244,height*.33),.53)
+                icon_button(a,41,31,48,'back',leave_player,true)
+                icon_button(a,91,31,48,'close',function()mp.commandv('quit')end,true)
                 local series=#(config.episodes or {})>0
                 local full=width>=680
-                local space=series and 86 or 28
+                local space=series and 114 or 40
                 if party and party.active() then
-                    if series then rect(a,width-82,32,1,22,0,foreground,'AB')end
-                    icon_button(a,width-space-48,19,48,'chat',party.open)
-                    if party.unread() then rect(a,width-space-18,27,9,9,4.5,accent,'00')end
+                    if series then rect(a,width-99,44,1,22,0,foreground,'AB')end
+                    icon_button(a,width-space-48,31,48,'chat',party.open)
+                    if party.unread() then rect(a,width-space-18,40,9,9,4.5,accent,'00')end
                     local picker_width=party.picker(a,width-space-111)
-                    icon_button(a,width-space-106,19,48,picker_width>0 and 'close' or 'react',party.quick)
-                    space=space+116+picker_width
+                    icon_button(a,width-space-115,31,48,picker_width>0 and 'close' or 'react',party.quick)
+                    space=space+124+picker_width
                 end
-                if width-146-space>65 then heading(a,146,width-146-space,full)end
-                if series then icon_button(a,width-72,19,48,'episodes',function()open('episodes')end)end
-                local cy=width>=820 and height-48 or height/2
-                icon_button(a,width/2-106,cy-23,46,(config.seekBackward or 10)==10 and 'rewind10' or 'rewind',function()jump(false)end,true)
-                icon_button(a,width/2-30,cy-30,60,mp.get_property_native('pause') and 'play' or 'pause',function()mp.commandv('cycle','pause')end)
-                icon_button(a,width/2+60,cy-23,46,(config.seekForward or 10)==10 and 'forward10' or 'forward',function()jump(true)end,true)
+                if width-164-space>65 then heading(a,164,width-164-space,full)end
+                if series then icon_button(a,width-81,31,48,'episodes',function()open('episodes')end)end
+                local cy=width>=820 and height-56 or height/2
+                icon_button(a,width/2-113,cy-27,54,(config.seekBackward or 10)==10 and 'rewind10' or 'rewind',function()jump(false)end,true)
+                icon_button(a,width/2-33,cy-33,66,mp.get_property_native('pause') and 'play' or 'pause',function()mp.commandv('cycle','pause')end)
+                icon_button(a,width/2+59,cy-27,54,(config.seekForward or 10)==10 and 'forward10' or 'forward',function()jump(true)end,true)
             end
             local pos,duration=mp.get_property_number('time-pos',0),mp.get_property_number('duration',0)
-            if scrub then pos=scrub.target end
-            video_time(a,28,height-108,time(pos),1)
-            if not scrub then
-                video_time(a,width-28,height-108,'−'..time(duration-pos),3)
-                if width>=970 and duration>pos then
-                    local finish=tr('Ends at','Fin à')..' '..os.date('%H:%M',os.time()+math.floor((duration-pos)/math.max(.1,mp.get_property_number('speed',1))))
-                    icon(a,width-352,height-48,'clock',accent,18)
-                    label(a,width-334,height-48,finish,16,4)
-                    rect(a,width-205,height-59,1,22,0,foreground,'AB')
-                end
+            local left,track_y=track()
+            local pad=math.min(46,math.max(8,left-86))
+            if duration<3600 and width>=970 then pad=46 end
+            label(a,pad,track_y,time(pos),19,4)
+            label(a,width-pad,track_y,'−'..time(duration-(preview_visible and preview_target or pos)),19,6)
+            timeline(a,pos,duration)
+            if not preview_visible and not scrub then
+                local cx,cy=width/2,track_y-26
+                icon(a,cx,cy,'chevron',hover(cx-22,cy-21,44,30) and foreground or 'C5C5C5',16)
+                hits[#hits+1]={x=cx-22,y=cy-21,w=44,h=30,action=function(mx,my)
+                    dismissed={x=mx,y=my,at=mp.get_time()}
+                end}
             end
-            local y,w=height-100,width-56;local fill=duration>0 and math.min(1,pos/duration)*w or 0
-            if neo then
-                relief(a,28,y-1,w,9,4,true)
-                if fill>1 then rect(a,28,y,fill,7,3,accent,'00')end
-                relief(a,19+fill,y-5.5,18,18,9,false)
-                rect(a,22+fill,y-2.5,12,12,6,foreground,'00')
-            else
-                local over=scrub or hover(22,y-12,w+12,30)
-                local bar=over and 8 or 5
-                local top=y+2-bar/2
-                rect(a,28,top,w,bar,bar/2,'FFFFFF','AC')
-                local cache=mp.get_property_number('demuxer-cache-time',0)
-                if cache>pos and duration>0 then rect(a,28,top,math.min(w,cache*w/duration),bar,bar/2,'FFFFFF','99') end
-                if fill>1 then rect(a,28,top,fill,bar,math.min(fill,bar)/2,accent,'00')end
-                if over then rect(a,15+fill,y-11,26,26,13,accent,'A4')end
-                rect(a,26+fill,y-6,4,16,2,foreground,'00')
+            if width>=970 and duration>pos then
+                local finish=tr('Ends at','Fin à')..' '..os.date('%H:%M',os.time()+math.floor((duration-pos)/math.max(.1,mp.get_property_number('speed',1))))
+                icon(a,width-346,height-58,'clock',accent,18)
+                label(a,width-330,height-58,finish,18,4)
+                rect(a,width-221,height-69,1,22,0,foreground,'AB')
             end
-            hits[#hits+1]={x=22,y=y-12,w=w+12,h=30,timeline=true,action=function(mx)if duration>0 then mp.commandv('seek',math.max(0,math.min(1,(mx-28)/w))*duration,'absolute+exact')end end}
-            if preview_visible then
-                rect(a,preview_x-4,y-2,8,11,4,'FFFFFF','50')
-                local px=math.max(60,math.min(width-60,preview_x))
-                glass(a,px-44,y-45,88,30,false);label(a,px,y-30,time(preview_target),17,5)
-            end
-            if not scrub then
-                local bottom=height-69
-                icon_button(a,28,bottom,42,'source',function()mp.commandv('script-message-to','primio','episode',config.currentVideoId)end)
-                icon_button(a,80,bottom,42,'screen',function()open('displays')end)
+            do
+                local bottom=height-79
+                icon_button(a,36,bottom,42,'source',function()mp.commandv('script-message-to','primio','episode',config.currentVideoId)end)
+                icon_button(a,88,bottom,42,'screen',function()open('displays')end)
                 if width>=360 then
-                    icon_button(a,132,bottom,42,mp.get_property_native('mute') and 'mute' or 'volume',function()mp.commandv('cycle','mute')end)
-                    local vx,vw=186,math.min(100,width/2-320)
+                    icon_button(a,140,bottom,42,mp.get_property_native('mute') and 'mute' or 'volume',function()mp.commandv('cycle','mute')end)
+                    local vx,vw=194,math.min(100,width/2-320)
                     if vw>32 then
-                        rect(a,vx,height-50,vw,4,2,'FFFFFF','AA')
+                        rect(a,vx,height-60,vw,4,2,'FFFFFF','AA')
                         local amount=math.min(1,mp.get_property_number('volume',0)/100)*vw
-                        if amount>0 then rect(a,vx,height-50,amount,4,2,'FFFFFF','00')end
-                        if hover(vx,height-66,vw,36)then rect(a,vx+amount-5,height-53,10,10,5,'FFFFFF','00')end
-                        hits[#hits+1]={x=vx,y=height-66,w=vw,h=36,action=function(mx)mp.set_property_number('volume',100*(mx-vx)/vw)end}
+                        if amount>0 then rect(a,vx,height-60,amount,4,2,'FFFFFF','00')end
+                        rect(a,vx+amount-5,height-63,10,10,5,'FFFFFF','00')
+                        hits[#hits+1]={x=vx,y=height-76,w=vw,h=36,action=function(mx)mp.set_property_number('volume',100*(mx-vx)/vw)end}
                     end
                 end
-                if width>=400 then icon_button(a,width-174,bottom,42,'info',function()open('info')end) end
-                icon_button(a,width-122,bottom,42,'speed',function()open('speed')end)
-                icon_button(a,width-70,bottom,42,'subtitles',function()open('tracks')end)
+                if width>=400 then icon_button(a,width-196,bottom,42,'info',function()open('info')end) end
+                icon_button(a,width-138,bottom,42,'speed',function()open('speed')end)
+                icon_button(a,width-80,bottom,42,'subtitles',function()open('tracks')end)
             end
         end
     end
@@ -846,7 +985,7 @@ local function render()
     countdown_elapsed=upcoming and 3-(upcoming.start-pos) or fallback and 63-(duration-pos) or 3
     local can_show=not buffering and not panel and not pip and not scrub
     local warning=can_show and countdown_key~='' and not segment
-    local x,y=width-76,height-180
+    local x,y=width-76,height-212
     if warning then
         glass(a,x,y,48,48,false)
         a:new_event();a:append('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&HF3F2E9&}');a:draw_start()
@@ -876,11 +1015,17 @@ local function render()
     end
 end
 mp.add_forced_key_binding('mouse_move','primio-move',function()
- last_move=mp.get_time()
  local mx,my=mp.get_mouse_pos();local vx,vy=mx/scale,my/scale
+ if dismissed then
+  -- Ignore cursor jitter and a synthetic recenter when mpv hides the OSD.
+  if mp.get_time()-dismissed.at<.3 then dismissed.x,dismissed.y=vx,vy;return end
+  if math.abs(dismissed.x-vx)+math.abs(dismissed.y-vy)<12 then return end
+  dismissed=nil
+ end
+ last_move=mp.get_time()
  if scrub and scrub.timeline then
-  scrub.target=math.max(0,math.min(1,(vx-28)/(width-56)))*math.max(0,mp.get_property_number('duration',0)-.001)
-  request_preview(scrub.target,math.max(28,math.min(width-28,vx)))
+  scrub.target=track_target(vx,mp.get_property_number('duration',0))
+  request_preview(scrub.target)
   render();return
  end
  if press and not press.hit and loaded and not panel and not pip then
@@ -891,15 +1036,15 @@ mp.add_forced_key_binding('mouse_move','primio-move',function()
   end
   if scrub then
    scrub.target=math.max(0,math.min(math.max(0,mp.get_property_number('duration',0)-.1),math.floor(scrub.start+dx/8+.5)))
-   request_preview(scrub.target,math.max(28,math.min(width-28,vx)))
+   request_preview(scrub.target)
    render();return
   end
  end
- if not pip and not panel and loaded and vy>=height-116 and vy<=height-84 and vx>=28 and vx<=width-28 then
+ local left,y,w=track()
+ if not pip and not panel and loaded and math.abs(vy-y)<=16 and vx>=left and vx<=left+w then
   local duration=mp.get_property_number('duration',0)
   if duration>0 then
-   local target=math.max(0,math.min(1,(vx-28)/(width-56)))*duration
-   request_preview(target,vx)
+   request_preview(track_target(vx,duration))
   end
  elseif preview_visible then mp.commandv('script-message-to','primio_preview','hide');preview_visible=false end
 end)
@@ -911,6 +1056,7 @@ mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
         for _,hit in ipairs(hits)do if mx>=hit.x and mx<=hit.x+hit.w and my>=hit.y and my<=hit.y+hit.h then return hit end end
     end
     if event.event=='down' then
+        dismissed=nil
         press={x=mx,y=my,at=mp.get_time(),position=mp.get_property_number('time-pos',0),hit=hit_at()}
         stop_hold()
         if not press.hit and loaded and not pip and not panel and not double_up and not mp.get_property_native('pause') then
@@ -923,8 +1069,8 @@ mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
             end)
         end
         if press.hit and press.hit.timeline and mp.get_property_number('duration',0)>0 then
-            scrub={timeline=true,target=math.max(0,math.min(1,(mx-28)/(width-56)))*math.max(0,mp.get_property_number('duration',0)-.001),paused=mp.get_property_native('pause')}
-            mp.set_property_native('pause',true);request_preview(scrub.target,mx);render()
+            scrub={timeline=true,target=track_target(mx,mp.get_property_number('duration',0)),paused=mp.get_property_native('pause')}
+            mp.set_property_native('pause',true);request_preview(scrub.target);render()
         end
     elseif event.event=='up' then
         if stop_hold() then press=nil
@@ -940,10 +1086,11 @@ mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
         end
         last_move=mp.get_time();render()
     elseif event.event=='press' then
+        dismissed=nil
         local hit=hit_at();if hit then hit.action(mx,my)elseif not panel and not pip and mp.get_time()-seek_feedback_at<.7 and (mx<width/3 or mx>width*2/3) and (seek_feedback>0)==(mx>width/2)then jump(mx>width/2)end;last_move=mp.get_time();render()
     end
 end,{complex=true})
-mp.add_forced_key_binding('ESC','primio-close',function()if panel=='party' then party.escape() elseif scrub then end_scrub(false)elseif panel then panel=nil else leave_player()end end)
+mp.add_forced_key_binding('ESC','primio-close',function()if panel=='party' then party.escape() elseif scrub then end_scrub(false)elseif panel=='style' or panel=='subtitle-delay' then open('tracks')elseif panel then panel=nil else leave_player()end end)
 mp.add_forced_key_binding('WHEEL_UP','primio-wheel-up',function()if panel=='party' then party.wheel(-1) elseif panel=='episodes' then move_selection(-1) elseif panel then scroll=math.max(0,scroll-1)else mp.commandv('add','volume',5)end end)
 mp.add_forced_key_binding('WHEEL_DOWN','primio-wheel-down',function()if panel=='party' then party.wheel(1) elseif panel=='episodes' then move_selection(1) elseif panel then scroll=scroll+1 else mp.commandv('add','volume',-5)end end)
 mp.add_key_binding('i','primio-info',function()if panel=='info' then panel=nil else open('info')end end)
@@ -952,9 +1099,9 @@ mp.register_script_message('close',function()panel=nil end)
 mp.register_script_message('open',function(name)open(name=='info' and 'info' or name=='episodes' and 'episodes' or name=='style' and 'style' or name=='subtitle-delay' and 'subtitle-delay' or name=='speed' and 'speed' or 'tracks')end)
 mp.register_script_message('next-offer',function()next_offer=true end)
 mp.register_script_message('inferred-watched',function(raw)for _,change in ipairs(utils.parse_json(raw) or {})do for _,ep in ipairs(config.episodes or {})do if ep.id==change.videoId then ep.watched=true end end end end)
-mp.register_event('start-file',function()stop_hold();press=nil;loaded=false end)
+mp.register_event('start-file',function()stop_hold();press=nil;dismissed=nil;loaded=false end)
 mp.register_event('playback-restart',function()loaded=true;last_move=mp.get_time()end)
-mp.register_event('shutdown',function()hide_logo();hide_episode_images()end)
+mp.register_event('shutdown',function()blur_controls(false);hide_logo();hide_episode_images()end)
 local last_volume,last_brightness,last_mute
 mp.observe_property('volume','number',function(_,value)
     if value and last_volume~=nil and value~=last_volume and loaded then levels.volume={fraction=mp.get_property_native('mute') and 0 or value/100,at=mp.get_time()}end

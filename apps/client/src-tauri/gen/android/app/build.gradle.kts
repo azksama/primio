@@ -14,6 +14,7 @@ val tauriProperties = Properties().apply {
 }
 
 android {
+    sourceSets["main"].assets.srcDir("../../../resources/windows/player/shaders")
     compileSdk = 36
     namespace = "fr.azks.primio"
     defaultConfig {

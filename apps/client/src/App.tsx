@@ -34,7 +34,8 @@ import { collectionKey } from './library-key'
 import { SelectablePoster } from './selectable-poster'
 import { collectionMembers, remainingEpisodesCount, sortCollection } from './collection-rules'
 import { type SharedCollection } from './collection-share'
-import { TodayReleasesCard, todayReleases } from './today-releases'
+import { todayReleases } from './today-releases'
+import { HomeDock } from './home-dock'
 import { hapticLight } from './haptics'
 import { shouldPreloadCollections, useCollectionMetadata } from './collection-metadata'
 import { useInterfaceFont } from './interface-font'
@@ -309,6 +310,7 @@ export default function App() {
   const [selectingLibrary, setSelectingLibrary] = useState(false)
   const [quickAdd, setQuickAdd] = useState<{ meta: Meta; open: boolean }>()
   const [quickSearch, setQuickSearch] = useState(false)
+  const [dockOpen, setDockOpen] = useState(false)
   const [collectionPicker, setCollectionPicker] = useState(false)
   useEffect(() => {
     setSelectedLibrary([])
@@ -339,7 +341,7 @@ export default function App() {
     [query, setQuery] = useState(''),
     [kind, setKind] = useState('all')
   const animeFilter = tab === 'anime' || kind === 'anime'
-  const addonHealth = useAddonHealth(state.addons, ready && online && tab === 'addons', providers.recovered)
+  const addonHealth = useAddonHealth(state.addons, ready && online && (tab === 'addons' || (tab === 'home' && dockOpen)), providers.recovered)
   const [refreshingDetail, setRefreshingDetail] = useState(false)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailActions, setDetailActions] = useState(false)
@@ -432,6 +434,7 @@ export default function App() {
     setCollectionPicker(false)
     setQuickAdd(undefined)
     setQuickSearch(false)
+    setDockOpen(false)
     setCastTarget(null)
     setPluginConfiguration(null)
     setPluginCandidate(null)
@@ -833,11 +836,13 @@ export default function App() {
   }, [])
   const navigationTabs: Tab[] = ['home', 'explore', 'library', 'calendar']
   const isSubpage = !!selected || !!pluginPage || !navigationTabs.includes(tab)
+  const canOpenDock = tab === 'home' && !isSubpage && !isDesktop()
   useSwipeNavigation(
     pageRef,
-    ready && state.settings.swipeNavigation && !onboarding && !profileGate && !profileLocked && !playback,
-    direction => isSubpage ? direction === 'right' : !!navigationTabs[navigationTabs.indexOf(tab) + (direction === 'left' ? 1 : -1)],
+    ready && state.settings.swipeNavigation && !onboarding && !profileGate && !profileLocked && !playback && !dockOpen,
+    direction => isSubpage ? direction === 'right' : (canOpenDock && direction === 'right') || !!navigationTabs[navigationTabs.indexOf(tab) + (direction === 'left' ? 1 : -1)],
     direction => {
+      if (canOpenDock && direction === 'right') { setDockOpen(true); return }
       swipeDirection.current = direction
       if (isSubpage) goBack()
       else navigate(navigationTabs[navigationTabs.indexOf(tab) + (direction === 'left' ? 1 : -1)])
@@ -1091,11 +1096,17 @@ export default function App() {
     } finally { startingCircle.current = false }
   }
   useEffect(() => {
-    if (!unlocked) { setQuickSearch(false); setQuickAdd(undefined); return }
+    if (!unlocked) { setQuickSearch(false); setQuickAdd(undefined); setDockOpen(false); return }
     const shortcut = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !['f','k'].includes(e.key.toLowerCase())) return
       e.preventDefault()
-      if (e.repeat || e.isComposing || document.querySelector('dialog[open]:not(.quick-search)')) return
+      if (e.repeat || e.isComposing || document.querySelector('dialog[open]:not(.quick-search):not(.home-dock)')) return
+      setDockOpen(false)
+      if (e.key.toLowerCase() === 'f') {
+        setQuickSearch(true)
+        document.querySelector<HTMLInputElement>('.quick-search input')?.select()
+        return
+      }
       setQuickSearch(v => !v)
     }
     window.addEventListener('keydown', shortcut)
@@ -1872,6 +1883,8 @@ export default function App() {
   const animePool=useAnimePool(catalogAddons,ready&&online,playbackScope,state.library,state.settings.dismissedRecommendations)
   const home=useHomeRows(catalogAddons,state.settings.homeRows,ready&&online,state.settings.uiLanguage)
   const editor=<HomeEditor key={playbackScope} addons={catalogAddons} settings={state.settings}
+    previews={new Map(home.results).set('resume', continuing.map(p=>p.meta??p)).set('discover',catalogue)
+      .set('movie',catalogue.filter(m=>m.type==='movie')).set('series',catalogue.filter(m=>m.type==='series')).set('anime',animePool.items)}
     save={homeRows=>setState(s=>({...s,settings:{...s.settings,homeRows,showContinue:!homeRows.find(r=>r.id==='resume')?.hidden}}))}/>
   const featured = useFeatured(
     catalogAddons,
@@ -2091,6 +2104,7 @@ export default function App() {
   const navigationTab = tab === 'history' ? 'library' : tab === 'anime' ? 'explore'
     : ['notifications', 'continue'].includes(tab) ? 'home' : tab
   const page = selected ? 'detail' : pluginPage ? 'plugin' : tab
+  useEffect(() => { if (page !== 'home') setDockOpen(false) }, [page])
   const visitedPages = useRef(new Set<string>())
   const pageScroll = useRef(new Map<string, number>())
   const previousPage = useRef(page)
@@ -2156,7 +2170,8 @@ export default function App() {
       [{opacity:0},{opacity:1}],{duration:160,easing:motionOut})
     return ()=>{move.cancel();fade?.cancel()}
   }, [screenKey])
-  const featuredSwipe = useFeaturedSwipe(featured.index, featured.items.length, featured.setIndex)
+  const featuredSwipe = useFeaturedSwipe(featured.index, featured.items.length, featured.setIndex,
+    canOpenDock && state.settings.swipeNavigation ? () => setDockOpen(true) : undefined)
   useEffect(() => {
     if (canPreloadDetails && tab === 'home' && hero) preloadDetail(hero)
   }, [canPreloadDetails, tab, hero, preloadDetail])
@@ -2184,7 +2199,7 @@ export default function App() {
           <div className="hero-actions">
             <button className="primary" disabled={(addonsLoading || busy) && !hero}
               onClick={() => hero ? chooseSources(hero) : navigate('addons')}>
-              <Play />{!hero ? t('Explorer les addons') : t('Regarder')}
+              <TrailerPlay fill="currentColor" />{!hero ? t('Explorer les addons') : t('Regarder')}
             </button>
             {hero && <>
               <button className="secondary hero-details" onClick={() => details(hero)}><DetailsIcon />{t('Détails')}</button>
@@ -2224,11 +2239,6 @@ export default function App() {
           </div>
         )}
       </section>
-      <TodayReleasesCard
-        entries={todayEpisodes}
-        onOpen={(meta) => void details(meta)}
-        onCalendar={() => navigate('calendar')}
-      />
       {home.rows.filter(row=>row.id==='resume'?state.settings.showContinue:!row.hidden).map(row=>{
         const title=row.title||row.label
         if(row.id==='resume')return state.settings.showContinue && continuing.length>0 && (
@@ -2335,7 +2345,6 @@ export default function App() {
         </section>
       )
       })}
-      <div className="home-customize-wrap">{editor}</div>
     </main>
   )
   const seasonal = catalogChoice === 'seasonal' && animeFilter
@@ -3530,8 +3539,11 @@ export default function App() {
         )}
       </div>
       {ready && !onboarding && !profileGate && !profileLocked && (
-        <Navigation circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
+        <Navigation search={()=>setQuickSearch(true)} quickAccess={()=>setDockOpen(true)} circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
+      {unlocked && page==='home' && <HomeDock key={playbackScope} open={dockOpen} setOpen={setDockOpen}
+        releases={releases} artwork={hero?.background} today={todayEpisodes} evenings={evenings} addons={state.addons} sources={addons} monitor={addonHealth}
+        online={online} editor={editor} navigate={navigate} select={m=>void details(m)} invitation={initialId=>setCircles({initialId})}/>}
       {ready && expired && !reminderHidden && !onboarding && !profileGate && !profileLocked && !authOpen && !selected &&
         !['account', 'history', 'library'].includes(tab) && <div className="reconnect-float">{reconnectNotice}</div>}
       {ready && profileGate && !onboarding && (

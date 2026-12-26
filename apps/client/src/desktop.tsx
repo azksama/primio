@@ -34,10 +34,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
   return (
     <div className="desktop-shell">
       <header className="window-bar">
-        <div className="window-drag" data-tauri-drag-region>
-          <img src="/brand/primio.png" alt="" draggable={false} />
-          <span>Primio</span>
-        </div>
+        <div className="window-drag" data-tauri-drag-region />
         <div className="window-actions">
           <button
             aria-label={t('Réduire la fenêtre')}

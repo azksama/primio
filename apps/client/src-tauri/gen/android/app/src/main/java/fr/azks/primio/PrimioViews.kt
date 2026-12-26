@@ -39,6 +39,14 @@ object PrimioStyle {
 }
 
 class PrimioSheet(context:Context,title:String,private val lateral:Boolean=false):Dialog(context) {
+ private val player=context as? PlayerActivity
+ private val docked=player!=null&&lateral&&context.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE
+ private var returnTo:(()->Unit)?=null
+ fun backTo(action:()->Unit){
+  returnTo=action
+  head.addView(PrimioIconButton(context,"back",PrimioI18n.text(context,"Retour")){dismiss();action()},0,LinearLayout.LayoutParams(48.dp,48.dp))
+ }
+ override fun cancel(){val back=returnTo;if(back!=null){dismiss();back()}else super.cancel()}
  val content=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL;setPadding(20.dp,0,20.dp,12.dp)}
  val scroll=ScrollView(context).apply{isFillViewport=false;addView(content)}
  private val Int.dp:Int get()=PrimioStyle.dp(context,this)
@@ -46,8 +54,13 @@ class PrimioSheet(context:Context,title:String,private val lateral:Boolean=false
  private val head=LinearLayout(context).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(20.dp,12.dp,16.dp,16.dp)}
  init {
   head.addView(PrimioStyle.text(context,title,20f).apply{setSingleLine(true);ellipsize=android.text.TextUtils.TruncateAt.END},LinearLayout.LayoutParams(0,-2,1f))
-  head.addView(PrimioStyle.button(context,"×",PrimioI18n.text(context,"Fermer")){dismiss()},LinearLayout.LayoutParams(48.dp,48.dp).apply{leftMargin=16.dp})
+  head.addView(PrimioIconButton(context,"close",PrimioI18n.text(context,"Fermer")){dismiss()},LinearLayout.LayoutParams(48.dp,48.dp))
+  if(docked){
+   head.setPadding(20.dp,7.dp,14.dp,7.dp)
+   panel.background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(0x38000000,0x64000000,0x80000000.toInt()))
+  }
   panel.addView(head)
+  panel.addView(View(context).apply{setBackgroundColor(0x30ffffff)},LinearLayout.LayoutParams(-1,1.dp).apply{leftMargin=20.dp;rightMargin=20.dp})
   panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
   requestWindowFeature(Window.FEATURE_NO_TITLE);setContentView(panel)
   window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -61,7 +74,43 @@ class PrimioSheet(context:Context,title:String,private val lateral:Boolean=false
   },1,LinearLayout.LayoutParams(132.dp,48.dp).apply{leftMargin=8.dp})
  }
  fun section(title:String){content.addView(PrimioStyle.text(context,title,12f).apply{setTextColor(PrimioStyle.palette(context).muted);setPadding(0,12.dp,0,10.dp)})}
- fun option(label:String,selected:Boolean=false,trailingIcon:String?=null,action:()->Unit){content.addView(PrimioStyle.button(context,(if(selected)"✓  " else "")+label,label){action()}.apply{gravity=Gravity.CENTER_VERTICAL or Gravity.START;isSelected=selected;if(selected){val palette=PrimioStyle.palette(context);setTextColor(palette.accent);if(!palette.neumorphic)backgroundTintList=android.content.res.ColorStateList.valueOf(androidx.core.graphics.ColorUtils.blendARGB(palette.surface,palette.accent,.09f))};if(trailingIcon!=null){setCompoundDrawablesWithIntrinsicBounds(null,null,PrimioIconDrawable(context,trailingIcon),null);compoundDrawablePadding=12.dp}},LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=10.dp})}
+ fun row(label:String,selected:Boolean=false,trailingIcon:String?=null,action:()->Unit):TextView{
+  val palette=PrimioStyle.palette(context)
+  return PrimioStyle.button(context,label,label){action()}.apply{
+   gravity=Gravity.CENTER_VERTICAL or Gravity.START
+   isSelected=selected
+   background=if(!selected)PrimioStyle.bare(context) else GradientDrawable().apply{
+    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(palette.accent,42));cornerRadius=10.dp.toFloat()
+   }
+   setPadding(12.dp,6.dp,12.dp,6.dp)
+   textSize=14f
+   if(selected)setTextColor(palette.accent)
+   val glyph=if(selected)"tick" else trailingIcon
+   if(glyph!=null){
+    val icon=PrimioIconDrawable(context,glyph).apply{
+     setBounds(0,0,18.dp,18.dp)
+     if(selected)colorFilter=PorterDuffColorFilter(palette.accent,PorterDuff.Mode.SRC_IN)
+    }
+    setCompoundDrawablesRelative(null,null,icon,null);compoundDrawablePadding=6.dp
+   }
+  }
+ }
+ fun option(label:String,selected:Boolean=false,trailingIcon:String?=null,action:()->Unit){
+  content.addView(row(label,selected,trailingIcon,action),LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=3.dp})
+ }
+ fun link(symbol:String,label:String,value:String,action:()->Unit){
+  content.addView(View(context).apply{setBackgroundColor(0x2bffffff)},LinearLayout.LayoutParams(-1,1.dp))
+  val line=LinearLayout(context).apply{
+   gravity=Gravity.CENTER_VERTICAL;isFocusable=true;background=PrimioStyle.bare(context);setOnClickListener{action()}
+   setPadding(6.dp,0,6.dp,0)
+  }
+  line.addView(ImageView(context).apply{setImageDrawable(PrimioIconDrawable(context,symbol))},LinearLayout.LayoutParams(18.dp,18.dp))
+  line.addView(PrimioStyle.text(context,label,14f),LinearLayout.LayoutParams(0,-2,1f).apply{leftMargin=10.dp})
+  line.addView(PrimioStyle.text(context,value,14f).apply{setTextColor(0xffcccccc.toInt())})
+  line.addView(ImageView(context).apply{setImageDrawable(PrimioIconDrawable(context,"next"))},LinearLayout.LayoutParams(16.dp,16.dp).apply{leftMargin=10.dp})
+  content.addView(line,LinearLayout.LayoutParams(-1,48.dp))
+ }
+ override fun onStop(){if(docked)player?.panelBlur(false);super.onStop()}
  override fun onStart(){
   super.onStart()
   val manager=context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -71,14 +120,18 @@ class PrimioSheet(context:Context,title:String,private val lateral:Boolean=false
    val insets=windowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
    Rect(windowMetrics.bounds).apply{left+=insets.left;top+=insets.top;right-=insets.right;bottom-=insets.bottom}
   }else Rect(0,0,metrics.widthPixels,metrics.heightPixels)
-  val height=(bounds.height()-32.dp).coerceAtLeast(120.dp)
-  val width=min(bounds.width()-32.dp,if(lateral)380.dp else 800.dp).coerceAtLeast(160.dp)
+  val height=(if(docked)metrics.heightPixels else bounds.height()-32.dp).coerceAtLeast(120.dp)
+  val width=if(docked)min((metrics.widthPixels*.62f).toInt().coerceIn(450.dp,620.dp),metrics.widthPixels) else min(bounds.width()-32.dp,if(lateral)380.dp else 800.dp).coerceAtLeast(160.dp)
   content.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED))
   window?.decorView?.setPadding(0,0,0,0)
   window?.setGravity(if(lateral)Gravity.END or Gravity.CENTER_VERTICAL else Gravity.CENTER)
-  window?.attributes=window?.attributes?.apply{x=if(lateral)16.dp else 0;y=0}
+  window?.attributes=window?.attributes?.apply{x=if(lateral&&!docked)16.dp else 0;y=0}
+  if(docked){
+   window?.decorView?.systemUiVisibility=player!!.window.decorView.systemUiVisibility
+   player?.panelBlur(true)
+  }
   window?.setLayout(width,if(lateral)height else min(height,content.measuredHeight+80.dp))
-  window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window?.setDimAmount(.48f)
+  window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window?.setDimAmount(if(docked)0.06f else .48f)
  }
 
 }
@@ -131,7 +184,16 @@ class PrimioEpisodeProgress(context:Context):View(context) {
 }
 
 class PrimioTimeline(context:Context):View(context) {
- var segments:List<Pair<Float,Float>> = emptyList();set(value){field=value;invalidate()}
+ var segments:List<Pair<Float,Float>> = emptyList()
+  set(value){
+   if(field==value)return
+   field=value
+   cuts=value.flatMap{listOf(it.first,it.second)}.distinct().sorted()
+   invalidate()
+  }
+ private var cuts=emptyList<Float>()
+ var previewFraction:Float?=null
+  set(value){field=value?.coerceIn(0f,1f);invalidate()}
  var fraction=0f;set(v){field=v.coerceIn(0f,1f);invalidate()}
  var buffered=0f;set(v){field=v.coerceIn(0f,1f);invalidate()}
  var onSeek:(Float,Boolean)->Unit={_,_->}
@@ -143,20 +205,43 @@ class PrimioTimeline(context:Context):View(context) {
  override fun onDraw(canvas:Canvas){
   if(PrimioStyle.palette(context).neumorphic){drawRelief(canvas);return}
   val left=14*density;val right=width-left;val y=height/2f
-  val half=2*density;val radius=half;val x=left+(right-left)*fraction
+  val half=(if(previewFraction!=null)3f else 1.75f)*density
+  val x=left+(right-left)*fraction
+  val target=left+(right-left)*(previewFraction?:fraction)
   val accent=PrimioStyle.palette(context).accent
   paint.style=Paint.Style.FILL
-  paint.color=0x44ffffff
-  canvas.drawRoundRect(left,y-half,right,y+half,radius,radius,paint)
-  paint.color=0x55ffffff
-  canvas.drawRoundRect(left,y-half,left+(right-left)*buffered,y+half,radius,radius,paint)
-  paint.color=accent
-  canvas.drawRoundRect(left,y-half,x,y+half,radius,radius,paint)
-  paint.color=0xaaffffff.toInt()
-  segments.forEach{(start,end)->canvas.drawRect(left+(right-left)*start,y-half,left+(right-left)*end,y+half,paint)}
-  paint.color=Color.WHITE
-  val marker=(if(dragging||isFocused)2.5f else 1.5f)*density
+  var start=left
+  fun segment(end:Float){
+   fun strip(from:Float,to:Float,color:Int){
+    val a=max(start,from);val b=min(end,to)
+    if(b<=a)return
+    paint.color=color
+    canvas.drawRoundRect(a,y-half,b,y+half,half,half,paint)
+   }
+   strip(start,end,0x44ffffff)
+   strip(start,left+(right-left)*buffered,0x55ffffff)
+   strip(start,x,accent)
+   if(previewFraction!=null)strip(min(x,target),max(x,target),0xffffe9ab.toInt())
+  }
+  for(cut in cuts){
+   val at=left+(right-left)*cut
+   if(at-start>5*density&&right-at>5*density){
+    segment(at-1.5f*density)
+    start=at+1.5f*density
+   }
+  }
+  segment(right)
+  paint.color=if(previewFraction==null)Color.WHITE else accent
+  val marker=(if(dragging||isFocused)2.5f else 2f)*density
   canvas.drawRoundRect(x-marker,y-7*density,x+marker,y+7*density,marker,marker,paint)
+  if(previewFraction!=null){
+   canvas.drawRoundRect(target-2*density,y-19*density,target+2*density,y+10*density,density,density,paint)
+   paint.color=0x9affffff.toInt()
+   for(i in -10..10)if(i!=0){
+    val tick=target+i*7*density
+    canvas.drawRect(tick,y-(if(i%5==0)16 else 12)*density,tick+density,y-8*density,paint)
+   }
+  }
  }
  private fun drawRelief(canvas:Canvas){
   val palette=PrimioStyle.palette(context);val left=14*density;val right=width-left;val y=height/2f;val half=4*density;val x=left+(right-left)*fraction
@@ -175,6 +260,7 @@ class PrimioTimeline(context:Context):View(context) {
   if(!dragging)return
   dragging=false
   parent?.requestDisallowInterceptTouchEvent(false)
+  previewFraction=null
   onSeekCancelled()
   invalidate()
  }
@@ -184,10 +270,12 @@ class PrimioTimeline(context:Context):View(context) {
    MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN->{cancelDrag();return true}
   }
   if(!dragging)return true
-  fraction=((e.x-14*density)/(width-28*density).coerceAtLeast(1f)).coerceIn(0f,1f)
+  val target=((e.x-14*density)/(width-28*density).coerceAtLeast(1f)).coerceIn(0f,1f)
+  previewFraction=target
   val done=e.actionMasked==MotionEvent.ACTION_UP
   if(done){dragging=false;parent?.requestDisallowInterceptTouchEvent(false);performClick()}
-  onSeek(fraction,done);return true
+  if(done){fraction=target;previewFraction=null}
+  onSeek(target,done);return true
  }
  override fun performClick():Boolean{super.performClick();return true}
  override fun onKeyDown(keyCode:Int,event:KeyEvent):Boolean {if(keyCode==KeyEvent.KEYCODE_DPAD_LEFT||keyCode==KeyEvent.KEYCODE_DPAD_RIGHT){fraction+=if(keyCode==KeyEvent.KEYCODE_DPAD_RIGHT).02f else -.02f;onSeek(fraction,true);return true};return super.onKeyDown(keyCode,event)}
@@ -221,8 +309,14 @@ class PrimioIconButton(context:Context,symbol:String,description:String,action:(
    return
   }
   paint.color=if(symbol=="send"&&androidx.core.graphics.ColorUtils.calculateLuminance(theme.accent)>.179)0xff131310.toInt() else if(isSelected)theme.accent else theme.text
-  val size=PrimioStyle.dp(context,if(symbol=="play"||symbol=="pause")36 else 24).toFloat();val saved=canvas.save();canvas.translate((width-size)/2,(height-size)/2);canvas.scale(size/24,size/24);paint.style=Paint.Style.STROKE
-  (PrimioIcons.paths[symbol]?:PrimioIcons.paths.getValue("pause")).forEach{canvas.drawPath(it,paint)};canvas.restoreToCount(saved)
+  val jump=symbol=="rewind10"||symbol=="forward10"
+  val size=PrimioStyle.dp(context,when{symbol=="collapse"->18;jump->30;symbol=="play"||symbol=="pause"->36;else->24}).toFloat();val saved=canvas.save();canvas.translate((width-size)/2,(height-size)/2);canvas.scale(size/24,size/24);paint.style=Paint.Style.STROKE
+  (PrimioIcons.paths[if(symbol=="collapse")"chevron" else symbol]?:PrimioIcons.paths.getValue("pause")).forEach{canvas.drawPath(it,paint)};canvas.restoreToCount(saved)
+  if(jump){
+   paint.style=Paint.Style.FILL;paint.textSize=PrimioStyle.dp(context,9).toFloat()
+   paint.textAlign=Paint.Align.CENTER;paint.typeface=PrimioStyle.body(context)
+   canvas.drawText("10",width/2f,height/2f-(paint.ascent()+paint.descent())/2,paint)
+  }
   if(unread){paint.style=Paint.Style.FILL;paint.color=theme.accent;canvas.drawCircle(width*.72f,height*.28f,PrimioStyle.dp(context,5).toFloat(),paint)}
  }
  override fun onInitializeAccessibilityNodeInfo(info:AccessibilityNodeInfo){super.onInitializeAccessibilityNodeInfo(info);info.className="android.widget.Button"}

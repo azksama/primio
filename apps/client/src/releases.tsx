@@ -268,7 +268,13 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
       setInbox((s) => ({ ...s, read: [...new Set([...s.read, id])].slice(-1000) })),
   }
 }
-type Releases = ReturnType<typeof useReleases>
+export type Releases = ReturnType<typeof useReleases>
+export function inboxEpisodes(releases: Releases) {
+  return releases.entries
+    .filter((e) => !e.unconfirmed && e.at <= releases.now && e.at >= releases.inbox.since)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 100)
+}
 function Entry({ entry, onSelect }: { entry: ReleaseEntry; onSelect: (meta: Meta) => void }) {
   const preload = usePreloadTarget<HTMLButtonElement>(entry.meta)
   return (
@@ -423,10 +429,7 @@ export function NotificationCenter({
       window.removeEventListener('focus', check)
     }
   }, [])
-  const episodes = releases.entries
-    .filter((e) => !e.unconfirmed && e.at <= releases.now && e.at >= releases.inbox.since)
-    .sort((a, b) => b.at - a.at)
-    .slice(0, 100)
+  const episodes = inboxEpisodes(releases)
   return (
     <>
       <Toggle

@@ -52,7 +52,7 @@ export function useFeaturedClock(count: number, active: boolean) {
   return { index, setIndex, paused, setPaused, clockRef: paint }
 }
 
-export function useFeaturedSwipe(index: number, count: number, select: (index: number) => void) {
+export function useFeaturedSwipe(index: number, count: number, select: (index: number) => void, openLeft?: () => void) {
   const gesture = useRef<{ id: number; x: number; y: number; horizontal: boolean } | null>(null)
   const cancel = () => {
     gesture.current = null
@@ -83,8 +83,10 @@ export function useFeaturedSwipe(index: number, count: number, select: (index: n
     onPointerUp: (e: PointerEvent<HTMLElement>) => {
       const g = gesture.current
       cancel()
-      if (g?.id === e.pointerId && g.horizontal && Math.abs(e.clientX - g.x) >= 56 && count > 1)
-        select(index + (e.clientX < g.x ? 1 : -1))
+      if (g?.id === e.pointerId && g.horizontal && Math.abs(e.clientX - g.x) >= 56) {
+        if (openLeft && e.clientX > g.x) openLeft()
+        else if (count > 1) select(index + (e.clientX < g.x ? 1 : -1))
+      }
       if (e.currentTarget.hasPointerCapture(e.pointerId))
         e.currentTarget.releasePointerCapture(e.pointerId)
     },

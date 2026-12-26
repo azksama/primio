@@ -27,7 +27,7 @@ export function QuickSearch({ addons, items, onOpen, onClose }: {
     }, 250)
     return () => { current = false; clearTimeout(id) }
   }, [term, addons])
-  const local = items.filter(m => !term || normalize(m.name).includes(normalize(term)))
+  const local = term ? items.filter(m => normalize(m.name).includes(normalize(term))) : []
   const all = [...local, ...(remote?.term === term ? remote.items : [])]
     .sort((a,b) => term ? fuzzyScore(b.name,term) - fuzzyScore(a.name,term) : 0)
   const choices = groupAnimeCards([...new Map(all.map(m => [m.type + ':' + m.id, m])).values()]).slice(0, 10)
@@ -38,9 +38,9 @@ export function QuickSearch({ addons, items, onOpen, onClose }: {
   return <DialogShell title={t('Recherche rapide')} className="quick-search" onClose={onClose}>
     <div className="quick-input">
       <Search size={20} />
-      <input role="combobox" aria-label={t('Recherche rapide')} aria-expanded aria-controls="quick-results"
+      <input role="combobox" autoFocus autoComplete="off" aria-label={t('Recherche rapide')} aria-expanded={!!term} aria-controls="quick-results"
         aria-activedescendant={choices.length ? 'quick-' + active : undefined}
-        value={query} placeholder={t('Rechercher')} maxLength={150}
+        value={query} placeholder={innerWidth<390?t('Rechercher'):t('Rechercher un film, une série, un anime…')} maxLength={150}
         onChange={e => { setQuery(e.target.value); setIndex(0) }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing || !choices.length) return
@@ -50,9 +50,9 @@ export function QuickSearch({ addons, items, onOpen, onClose }: {
             setIndex((active + (e.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length)
           }
         }} />
-      <button className="icon" aria-label={t('Fermer')} onClick={onClose}><X /></button>
+      <button className="icon" aria-label={t('Fermer')} onClick={onClose}><kbd>{t('Échap')}</kbd><X /></button>
     </div>
-    {!choices.length && <p className="muted" role="status">{t(!term ? 'Rechercher' : term.length >= 2 && remote?.term !== term ? 'Chargement…' : 'Aucun résultat')}</p>}
+    {term && !choices.length && <p className="muted" role="status">{t(term.length >= 2 && remote?.term !== term ? 'Chargement…' : 'Aucun résultat')}</p>}
     <div ref={ref} id="quick-results" role="listbox" aria-label={t('Recherche rapide')}>
       {choices.map((m, i) => <button key={m.type + ':' + m.id} role="option" id={'quick-' + i}
         tabIndex={-1} aria-selected={active === i} onClick={() => onOpen(m)}>

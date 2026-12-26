@@ -16,6 +16,7 @@ import './cinema.css'
 import './neumorphic.css'
 import './refinements.css'
 import './feature-detail.css'
+import './home-navigation.css'
 import { trackInput } from './motion'
 trackInput()
 import { isAndroid } from './platform'

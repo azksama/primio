@@ -12,7 +12,7 @@ import type { Meta } from './types'
 export type PartySeed = { meta: Meta; videoId: string; position: number }
 export type Room = {
   code: string; joinCode?:string; name: string; type: string; id: string; videoId: string; host: boolean
-  participants?: Participant[]; me?: string; readyCount?: number; waiting?: boolean
+  started?:boolean; participants?: Participant[]; me?: string; readyCount?: number; waiting?: boolean
   revision?: number; lastMessage?: number; messages?: ChatLine[]
   epoch?: number; lastReaction?: number; canSwitch?: boolean; private?: boolean
   position: number; count: number; capacity: number; paused: boolean; advertise?: boolean
@@ -106,7 +106,7 @@ export function WatchParty({ invite, token, presence, login, start, close, joinC
 
 type Participant = {
   id: string; name: string; host: boolean; control: boolean; eligible: boolean
-  state: 'choosing' | 'loading' | 'ready'
+  prepared?:boolean; state: 'choosing' | 'loading' | 'ready'
 }
 type ChatLine = { id: number; name: string; author: string; text: string }
 

@@ -103,6 +103,7 @@ const extra = {
   seekForward: 30,
   subtitleSize: 40,
   forceSubtitleStyle: false,
+  nightAudio: true,
 }
 const args = {
   url: 'http://127.0.0.1:9341/fixture.mkv',
@@ -161,6 +162,10 @@ try {
   )
   assert.equal(tracks.filter((t) => t.type === 'audio').length, 2)
   passed('Native MKV playback, two audio tracks and external subtitles')
+  const filters=JSON.stringify(await player.get('af'))
+  assert.match(filters,/acompressor/)
+  assert.match(filters,/alimiter/)
+  passed('Audio normalization loads both compressor and limiter')
   await player.command('set_property', 'pause', true)
   const position = await player.get('time-pos')
   await delay(300)

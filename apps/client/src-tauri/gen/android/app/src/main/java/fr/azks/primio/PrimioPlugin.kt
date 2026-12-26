@@ -34,6 +34,10 @@ import app.tauri.plugin.Invoke
 @TauriPlugin
 class PrimioPlugin(private val activity:Activity):Plugin(activity) {
  @Command fun setTheme(invoke:Invoke){val args=invoke.parseArgs(StoreArgs::class.java);activity.runOnUiThread{try{require(args.value.length<=4096);(activity as? MainActivity)?.applyTheme(org.json.JSONObject(args.value));invoke.resolve()}catch(_:Exception){invoke.reject("Invalid theme")}}}
+ @Command fun voiceReply(invoke:Invoke){
+  val a=org.json.JSONObject(invoke.parseArgs(TextArgs::class.java).text)
+  (activity as? MainActivity)?.say(invoke,a.optString("text"),a.optString("language"))?:invoke.reject("Voice unavailable")
+ }
  @Command fun voiceSearch(invoke:Invoke){val a=invoke.parseArgs(TextArgs::class.java);(activity as? MainActivity)?.recognizeSpeech(invoke,a.text)?:invoke.reject("Voice recognition unavailable")}
  @Command fun googleCast(invoke:Invoke){val args=invoke.parseArgs(CastArgs::class.java);PrimioCast.execute(activity,args.action,org.json.JSONObject(args.data),invoke)}
  @Command fun tvDevice(invoke:Invoke){val tv=(activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK)==android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;invoke.resolve(JSObject().put("tv",tv) as JSObject)}
@@ -93,7 +97,7 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
       .put("headers",org.json.JSONObject(args.headers)).put("subtitles",org.json.JSONArray(args.subtitles))
     val extra=org.json.JSONObject(args.playerExtra)
     PlayerActivity.openingSession(extra.optString("mediaSession"))
-    for(key in listOf("mediaSession","displayTitle","episodeLabel","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
+    for(key in listOf("mediaSession","sourceChanged","displayTitle","episodeLabel","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
     PlayerLaunch.start(activity,options)
    }
    invoke.resolve()

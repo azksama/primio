@@ -1,3 +1,4 @@
+import { hiddenByProfile } from './taste'
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { canonicalGenre, distinctGenres } from './genres'
 import { ratedTitles, type PersonalRating } from './profile-media'
@@ -205,7 +206,7 @@ export function bannerSelection(
 ) {
   const excluded = new Set(dismissed)
   const watching = new Set(continuing.map(collectionKey))
-  const allowed = (m: Meta) => !excluded.has(m.type + ':' + m.id) && !watching.has(collectionKey(m))
+  const allowed = (m: Meta) => !hiddenByProfile(m,excluded) && !watching.has(collectionKey(m))
   const custom = groups.flat().filter(allowed)
   const pool = candidates([...custom, ...automatic.filter(allowed)], library, ratings, history)
   const pinned = new Set(custom.map(collectionKey))

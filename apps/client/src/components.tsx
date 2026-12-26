@@ -1,3 +1,4 @@
+import { Blocks } from 'lucide-react'
 import { RateButton, RandomEpisode } from './profile-actions'
 import { nextBroadcast } from './episode-order'
 import { Clock3, EllipsisVertical } from 'lucide-react'
@@ -40,7 +41,7 @@ export function AddonIcon({ logo }: { logo?: string }) {
           onError={() => setFailed(true)}
         />
       ) : (
-        <Puzzle />
+        <Blocks />
       )}
     </span>
   )

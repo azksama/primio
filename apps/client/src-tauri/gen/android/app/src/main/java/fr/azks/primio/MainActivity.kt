@@ -30,7 +30,42 @@ class MainActivity:TauriActivity(),PrimioThemeOwner {
   super.onActivityResult(requestCode,resultCode,data)
   if(requestCode==913){speechHandler.removeCallbacks(speechTimeout);val result=data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty();speech?.resolve(app.tauri.plugin.JSObject().put("text",if(resultCode==RESULT_OK)result else "") as app.tauri.plugin.JSObject);speech=null}
  }
- override fun onDestroy(){speechHandler.removeCallbacks(speechTimeout);speech?.reject("Activity closed");speech=null;super.onDestroy()}
+ private var reader:android.speech.tts.TextToSpeech?=null
+ private var reading:app.tauri.plugin.Invoke?=null
+ private fun stopReader(){
+  reader?.stop();reader?.shutdown();reader=null
+  reading?.resolve();reading=null
+ }
+ fun say(call:app.tauri.plugin.Invoke,text:String,language:String){runOnUiThread{
+  stopReader()
+  if(text.isBlank()){
+   if(speech!=null){finishActivity(913);speechHandler.removeCallbacks(speechTimeout);speech?.resolve();speech=null}
+   call.resolve()
+   return@runOnUiThread
+  }
+  reading=call
+  fun finish(ok:Boolean){runOnUiThread{
+   if(reading===call){
+    reading=null;stopReader()
+    if(ok)call.resolve() else call.reject("Voice unavailable")
+   }
+  }}
+  reader=android.speech.tts.TextToSpeech(this){status->
+   if(reading===call){
+    val engine=reader
+    if(status!=android.speech.tts.TextToSpeech.SUCCESS||engine==null||engine.setLanguage(java.util.Locale.forLanguageTag(language))<0)finish(false)
+    else{
+     engine.setOnUtteranceProgressListener(object:android.speech.tts.UtteranceProgressListener(){
+      override fun onStart(id:String?){}
+      override fun onDone(id:String?){finish(true)}
+      override fun onError(id:String?){finish(false)}
+     })
+     if(engine.speak(text.take(3800),android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"primio")<0)finish(false)
+    }
+   }
+  }
+ }}
+ override fun onDestroy(){stopReader();speechHandler.removeCallbacks(speechTimeout);speech?.reject("Activity closed");speech=null;super.onDestroy()}
 
  override fun onWebViewCreate(webView:WebView){
   super.onWebViewCreate(webView)

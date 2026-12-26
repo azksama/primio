@@ -7,9 +7,14 @@ import { CatalogShelf, HomeEditor, useHomeRows } from './home-layout'
 import { RateButton, useTitleVotes } from './profile-actions'
 import { ratingKey, rate } from './profile-media'
 import { episodeOrigin, forShuffle, expandSeasons, groupAnimeCards, isGrouped } from './anime-seasons'
+import { TasteButtons, ManageExclusions, PosterPreview } from './taste-controls'
+import { Universes } from './universes'
+import { negatives } from './taste'
 import { ChatSettings } from './chatgpt'
 import { Captcha } from './Captcha'
 import { useDiscord, DiscordSettings } from './discord'
+import { useSmartDownloads,SmartControls,smartDownload } from './smart-downloads'
+import { Waiting } from './waiting'
 import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room, type PartySeed } from './watch-party'
 import type { BoundCircle, Media as CircleMedia } from './circles'
 import { useEvenings, EveningInvitations } from './evenings'
@@ -51,7 +56,9 @@ import { Dialog, Empty } from './app-ui'
 import { trailerUrl } from './content'
 import { CrashConsent } from './crash-consent'
 import { useInstalledAddons } from './installed-addons'
-import { AddonHealthStatus, useAddonHealth } from './addon-health'
+import { AddonRoster } from './addon-roster'
+import { Blocks, FileUp, MessagesSquare } from 'lucide-react'
+import { useAddonHealth } from './addon-health'
 import { SeasonalAnime, seasonOptions, currentSeason } from './seasonal'
 import { Sources } from './sources'
 import { t } from './i18n'
@@ -152,14 +159,15 @@ import { catalog, inspectAddon, cachedMetadata, clearMetadataCache, metadataKey,
 import { api, openLink, readSecure, writeSecure, isAndroid, isDesktop, scrollToTop } from './platform'
 import type { Addon, Collection, Meta, Stream, UserState, Subtitle } from './types'
 
-function PosterTile({ meta, watched, onOpen }: { meta: Meta; watched: boolean; onOpen: (m: Meta) => void }) {
+function PosterTile({ meta, watched, onOpen, play, why }: { meta: Meta; play:(m:Meta)=>void; why?:()=>void; watched: boolean; onOpen: (m: Meta) => void }) {
   const preload = usePreloadTarget<HTMLButtonElement>(meta)
   return (
-    <button
+    <PosterPreview meta={meta} open={onOpen} play={play} why={why} render={events=><button
       className="poster"
       aria-label={meta.name}
       onClick={() => onOpen(meta)}
       {...preload}
+      onMouseEnter={events.enter} onMouseLeave={events.leave}
     >
       <MediaImage src={meta.poster} poster />
       {watched && (
@@ -169,7 +177,7 @@ function PosterTile({ meta, watched, onOpen }: { meta: Meta; watched: boolean; o
       )}
       <strong>{meta.name}</strong>
       <small>{meta.releaseInfo ?? (meta.type === 'series' ? t('Série') : t('Film'))}</small>
-    </button>
+    </button>}/>
   )
 }
 
@@ -215,6 +223,7 @@ const Collections = panel(() => import('./collections').then(m => m.Collections)
 const AddToCollection = panel(() => import('./collections').then(m => m.AddToCollection))
 const ImportCollectionDialog = panel(() => import('./collections').then(m => m.ImportCollectionDialog))
 const People=panel(()=>import('./person-sheet').then(m=>m.People))
+const ChatButton = panel(() => import('./conversation-panel').then(m=>m.ChatButton),false)
 const PluginStore = panel(() => import('./plugin-store').then(m => m.PluginStore))
 const InstalledPlugins = panel(() => import('./plugin-store').then(m => m.InstalledPlugins))
 
@@ -336,6 +345,8 @@ export default function App() {
   const [detailSection, setDetailSection] = useState<'main'|'about'|'reviews'|'similar'>('main')
   const [selected, setSelected] = useState<Meta | null>(null),
     [sourceTarget, setSourceTarget] = useState<SourceTarget | null>(null)
+  const autoQueue=useRef<(()=>void)|null>(null)
+  const [stage,setStage]=useState<{code:string;stream:Stream}>()
   const [invitation, setInvitation] = useState<Invitation | null>(null)
   const [boundCircle, bindCircle] = useState<BoundCircle>()
   const [circles, setCircles] = useState<{seed?: PartySeed; invite?: string; initialId?:string} | null>(null)
@@ -1132,8 +1143,16 @@ export default function App() {
           ],
     }))
   }
+  const smart=useSmartDownloads(playbackScope,fail)
+  useEffect(()=>{
+    if(!ready||!smart.policy.cleanup||!isDesktop()||!isTauri())return
+    const timer=window.setInterval(()=>{
+      void invoke('download_list').catch(()=>recordDiagnostic('download','Cleanup unavailable'))
+    },15*60*1000)
+    return ()=>window.clearInterval(timer)
+  },[ready,playbackScope,smart.policy.cleanup])
   useEffect(() => {
-    if (!ready || !isTauri()) return
+    if (!ready || !isTauri() || !smart.all) return
     const snapshot = snapshotState(state)
     void writeSecure(
       'downloadPolicy',
@@ -1142,14 +1161,15 @@ export default function App() {
         profiles: snapshot.profiles.map((p) => ({
           id: p.id,
           days: p.settings.unwatchedDownloadDays,
-          watched: p.progress.filter(isWatched).map((v) => ({ type: v.type, videoId: v.videoId })),
+          smart: smart.all?.[JSON.stringify([token?email:'local',p.id])],
+          watched: p.progress.filter(isWatched).map((v) => ({type:v.type,id:v.id,videoId:v.videoId,at:v.updatedAt})),
         })),
       }),
     ).catch(fail)
   }, [
     ready,
     state.profiles,
-    state.settings.unwatchedDownloadDays,
+    smart.all, state.settings.unwatchedDownloadDays,
     state.progress,
     state.activeProfileId,
     token,
@@ -1162,6 +1182,7 @@ export default function App() {
     forcePicker = false,
     party?: Room,
   ) {
+    setStage(undefined)
     if (party?.participants?.some(p => p.id === party?.me && p.state !== "choosing")) {
       void partyRequest(token,"choosing",{code:party.code, epoch:party.epoch}).catch(() => {})
     }
@@ -1214,7 +1235,7 @@ export default function App() {
         const ordered = result.groups.flatMap(group => equivalentSources(rankSources(result.items.filter(s => s.addonKey === group.key), plugins), state.settings, meta).items)
         setSourceList(ordered)
         setSourceLoading(result.pending > 0)
-        if (!forcePicker && !early && saved?.fingerprint && !saved.failedAt &&
+        if (!party && !forcePicker && !early && saved?.fingerprint && !saved.failedAt &&
             result.groups.some(g => g.key === saved.provider && !g.pending && !g.failed) &&
             !result.groups.some(g => g.key === saved.provider && g.pending)) {
           early = previouslyUsedSource(ordered, state.settings, meta, videoId).then(async stream => {
@@ -1239,7 +1260,7 @@ export default function App() {
       const ranked = r.groups.flatMap(group => matching.items.filter(s => s.addonKey === group.key))
       setSourceList(ranked)
       const failedSource = state.settings.sourcePreferences?.some(p => p.contentId === meta.type + ':' + meta.id && p.videoId === id && p.failedAt)
-      const nextStream = forcePicker || failedSource
+      const nextStream = forcePicker || failedSource || party
         ? undefined
         : ((await previouslyUsedSource(ranked, state.settings, meta, id)) ??
           (preferredAddon ? matching.equivalent : undefined))
@@ -1292,8 +1313,8 @@ export default function App() {
     update(latestState.current)
     setState(update)
     if (validated) setPlugins(list => {
-      const updated = list.map(p => p.id === validated.id ? { ...validated, enabled:p.enabled } : p)
-      return validated.id === 'primio.oled' ? enableInstalledPlugin(updated, validated) : updated
+      const updated = list.map(p => p.id === validated.id ? { ...validated, enabled:plugin?.enabled??p.enabled } : p)
+      return plugin?.enabled !== false && (pluginConfiguration?.plugin?.enabled===false || validated.id === 'primio.oled') ? enableInstalledPlugin(updated, validated) : updated
     })
     if (id) {
       setCollectionId(id); setLibrarySort('manual'); setLibraryDescending(false); setLibraryStatus('all'); setLibraryFilter('all')
@@ -1316,6 +1337,9 @@ export default function App() {
       return
     }
     if (!event.closed) {
+      if(!restored && event.position>0 && event.duration>0 && autoQueue.current){
+        const queue=autoQueue.current;autoQueue.current=null;queue()
+      }
       if (!restored) warmNext.current?.(event)
       return
     }
@@ -1333,7 +1357,7 @@ export default function App() {
     if (!recovery || state.activeProfileId !== previous.profileId || (token ? email : 'local') !== previous.accountId) return
     const sequence = sourceSequence.current
     sourceResume.current = { videoId: previous.videoId, position: recovery.position }
-    const next = navigator.onLine ? await recovery.next() : undefined
+    const next = navigator.onLine && state.settings.autoSource!==false ? await recovery.next() : undefined
     if (sequence !== sourceSequence.current || playbackScope !== previousPlaybackScope.current || launchLock.current) return
     if (next && navigator.onLine) {
       notify(t('Préparation de la source…'))
@@ -1458,6 +1482,11 @@ export default function App() {
         const queue = episodeQueue(target.meta, target.id, Date.now(), hideSpoilers, state.progress)
         const currentEpisode = queue.episodes.find(item => item.current)
         const current = () => currentPlayback.current === p && previousPlaybackScope.current === playbackScope
+        autoQueue.current=smart.now.current.next && queue.nextVideoId && !external && !target.party ? ()=>{
+          void smartDownload(target.meta,queue.nextVideoId,p.profileId,p.accountId,state.progress,catalogAddons,remembered,
+            ()=>current()&&smart.now.current.next,items=>ranking?ranking.rankSources(items,plugins):items)
+            .catch(()=>recordDiagnostic('download','Automatic episode download unavailable'))
+        }:null
         warmNext.current = autoNextEpisode && queue.nextVideoId && !external && !target.party ? event => {
           if (!current() || event.updatedAt < p.startedAt || event.context?.videoId !== p.videoId ||
               event.context.profileId !== p.profileId || (event.context.accountId ?? 'local') !== p.accountId ||
@@ -1476,6 +1505,7 @@ export default function App() {
           playerExtra: JSON.stringify({
             theme: resolveTheme(plugins, state.settings.oledAccent),
             mediaSession,
+            sourceChanged: !!retry,
             party: target.party && {code:target.party.code,host:target.party.host,revision:target.party.revision,
               lastMessage:target.party.lastMessage,lastReaction:target.party.lastReaction,epoch:target.party.epoch,
               canSwitch:target.party.canSwitch,autoNext:autoNextEpisode && !target.meta.shuffleEpisode},
@@ -1604,6 +1634,7 @@ export default function App() {
         options: {
           theme: resolveTheme(plugins, state.settings.oledAccent),
           ...options,
+          deleteWatched:!item.meta.automatic&&options.deleteWatched,
           trackPreferences: state.settings.trackPreferences?.find(
             (p) => p.contentId === item.meta.meta.id,
           ),
@@ -1891,7 +1922,8 @@ export default function App() {
       setLoggingOut(false)
     }
   }
-  const animePool=useAnimePool(catalogAddons,ready&&online,playbackScope,state.library,state.settings.dismissedRecommendations)
+  const dismissed=useMemo(()=>negatives(state.settings),[state.settings.opinions,state.settings.dismissedRecommendations])
+  const animePool=useAnimePool(catalogAddons,ready&&online,playbackScope,state.library,dismissed)
   const home=useHomeRows(catalogAddons,state.settings.homeRows,ready&&online,state.settings.uiLanguage)
   const editor=<HomeEditor key={playbackScope} addons={catalogAddons} settings={state.settings}
     previews={new Map(home.results).set('resume', continuing.map(p=>p.meta??p)).set('discover',catalogue)
@@ -1902,7 +1934,7 @@ export default function App() {
     catalogue,
     state.library,
     tab === 'home' && !selected && !playback,
-    state.settings.dismissedRecommendations,
+    dismissed,
     continuing,
     home.featured,
     animePool.items, state.settings.ratings, state.progress,
@@ -1976,8 +2008,11 @@ export default function App() {
     const timer = setTimeout(() => preloader.prepare(preload, detailsId), 180)
     return () => { clearTimeout(timer); preloader.clear() }
   }, [preload, detailsId, preloader])
-  const poster = (m: Meta) => (
+  const poster = (m: Meta) => posterWithActions(m)
+  const posterWithActions = (m: Meta, why?:()=>void) => (
     <PosterTile
+      play={meta=>void chooseSources(meta)}
+      why={why}
       key={m.type + ':' + m.id}
       meta={m}
       watched={isWatched(findProgress(state.progress, m.type, m.id))}
@@ -2085,7 +2120,7 @@ export default function App() {
           [Play, 'player', t('Lecture'), t('Lecteur')],
           [Captions, 'subtitles', t('Sous-titres'), t('Langue des sous-titres')],
           [SlidersHorizontal, 'options', t('Options'), t('Apparence et navigation')],
-          [Puzzle, 'addons', t('Addons'), t('Catalogues et sources')],
+          [Blocks, 'addons', t('Addons'), t('Catalogues et sources')],
           [PluginIcon, 'plugins', t('Plugins'), t('Personnaliser Primio')],
           [UserRound, 'account', t('Compte et profils'), t('Connexion, synchronisation et profils')],
           [RefreshCw, 'integrations', t('Services connectés'), 'ChatGPT · Discord · Trakt · AniList · MyAnimeList'],
@@ -2317,19 +2352,19 @@ export default function App() {
           addons={catalogAddons}
           library={state.library}
           progress={state.progress}
-          dismissed={state.settings.dismissedRecommendations ?? []}
-          onDismiss={(m) =>
+          dismissed={dismissed} opinions={state.settings.opinions}
+          onDismiss={(m,key) =>
             setState((s) => ({
               ...s,
               settings: {
                 ...s.settings,
                 dismissedRecommendations: [
-                  ...new Set([...(s.settings.dismissedRecommendations ?? []), m.type + ':' + m.id]),
+                  ...new Set([...(s.settings.dismissedRecommendations ?? []), key??(m.type + ':' + m.id)]),
                 ].slice(-2000),
               },
             }))
           }
-          renderItem={poster}
+          renderItem={posterWithActions}
           onExplore={() => {
             navigate('explore')
             setKind(category)
@@ -2771,6 +2806,7 @@ export default function App() {
 
             {detailActions && <Dialog className="detail-options" title={selected.name} onClose={() => setDetailActions(false)}>
               <ContentLogo src={selected.logo} title={selected.name} />
+              <TasteButtons meta={selected} settings={state.settings} change={settings=>setState(s=>({...s,settings}))}/>
               {!isDesktop() && watchControls}
               {trailerUrl(selected) && <button className="detail-action" onClick={() => {
                 setDetailActions(false)
@@ -2788,7 +2824,7 @@ export default function App() {
               {detailsId && <button className="detail-action" onClick={() => {
                 setDetailActions(false)
                 showCircles({meta:selected, videoId:detailsId, position:0})
-              }}><span><UsersRound /></span>{t('Salons entre amis')}<ChevronRight /></button>}
+              }}><span><MessagesSquare /></span>{t('Salons entre amis')}<ChevronRight /></button>}
               <button className="detail-action" disabled={refreshingDetail} onClick={() => {
                 setDetailActions(false)
                 void details(selected, true)
@@ -3001,6 +3037,12 @@ export default function App() {
                   }}
                 />
               )}
+              {!selectingLibrary&&!collectionId&&<Universes key={'universes:'+playbackScope} state={state} plugins={plugins}
+                follow={id=>setState(s=>{
+                  const ids=s.settings.followedUniverses??[]
+                  const followedUniverses=ids.includes(id)?ids.filter(k=>k!==id):[id,...ids].slice(0,200)
+                  return {...s,settings:{...s.settings,followedUniverses}}
+                })} pool={[...catalogue,...libraryMetas]} open={m=>void details(m)} play={m=>void chooseSources(m)}/>}
               <Collections
                 key={playbackScope}
                 state={state}
@@ -3172,7 +3214,7 @@ export default function App() {
         ) : tab === 'addons' ? (
           <main className="preferences-page panel-addons">
             <div className="management-heading">
-              {heading(t('Vos addons'))}
+              {heading(t('Addons'))}
               <div className="management-action">
                 <button className="secondary" disabled={addonHealth.busy || !state.addons.some(a => a.enabled)} onClick={addonHealth.refresh}><RefreshCw size={16} />{t('Vérifier les addons')}</button>
                 <button
@@ -3188,136 +3230,20 @@ export default function App() {
             </div>
             <section className="page-content settings-content addon-content">
               {settingsDirectory}
-              <p className="intro">{t('Un cinéma à votre image.')}</p>
-              <p className="muted">
-                {t('Catalogues, sources et sous-titres, réunis dans Primio.')}
-              </p>
-
-              <div className="section-head">
-                <h2>{t('Installés')}</h2>
-                <span className="muted">{state.addons.length}</span>
-              </div>
-              {state.addons.map((item, index) => {
-                const a = addons.find((a) => a.url === item.url)
-                return (
-                  <article className="addon-card glass" key={item.url}>
-                    <div className="row unlined">
-                      <AddonIcon key={a?.manifest.logo} logo={a?.manifest.logo} />
-                      <div className="grow">
-                        <h3>{a?.manifest.name ?? new URL(item.url).hostname}</h3>
-                        {a && <small>{a.manifest.version}</small>}
-                        <AddonHealthStatus health={addonHealth.health[item.url]} enabled={item.enabled} />
-                      </div>
-                      <button
-                        role="switch"
-                        aria-checked={item.enabled}
-                        aria-label={t('Activer ') + (a?.manifest.name ?? t('l’addon'))}
-                        className={'switch ' + (item.enabled ? 'on' : '')}
-                        onClick={() =>
-                          setState((s) => ({
-                            ...s,
-                            addons: s.addons.map((x) =>
-                              x.url === item.url ? { ...x, enabled: !x.enabled } : x,
-                            ),
-                          }))
-                        }
-                      >
-                        <span />
-                      </button>
-                    </div>
-                    <div className="addon-actions">
-                      <button
-                        className="icon"
-                        title={t('Copier le manifeste')}
-                        aria-label={t('Copier le manifeste')}
-                        onClick={() => copyManifest(item.url)}
-                      >
-                        <Copy size={18} />
-                      </button>
-                      <div className="addon-order">
-                        <button
-                          className="icon"
-                          aria-label={t('Monter ') + (a?.manifest.name ?? 'cet addon')}
-                          disabled={index === 0}
-                          onClick={() => moveAddon(index, -1)}
-                        >
-                          <ArrowUp />
-                        </button>
-                        <span>
-                          {t('Priorité')} {index + 1}
-                        </span>
-                        <button
-                          className="icon"
-                          aria-label={t('Descendre ') + (a?.manifest.name ?? 'cet addon')}
-                          disabled={index === state.addons.length - 1}
-                          onClick={() => moveAddon(index, 1)}
-                        >
-                          <ArrowDown />
-                        </button>
-                      </div>
-                      <button
-                        className="icon"
-                        aria-label={t('Désinstaller ') + (a?.manifest.name ?? 'cet addon')}
-                        onClick={() =>
-                          setState((s) => ({
-                            ...s,
-                            addons: s.addons.filter((x) => x.url !== item.url),
-                          }))
-                        }
-                      >
-                        <Trash2 size={18} />
-                      </button>
-                    </div>
-                    {a?.manifest.description
-                      ? <Description limit={140} text={a.manifest.description} />
-                      : !a && item.enabled && !addonsLoading &&
-                        <p className="muted">{t('Le manifeste n’a pas pu être chargé.')}</p>}
-                    <div className="addon-tools">
-                      {a?.manifest.behaviorHints?.configurable && (
-                        <button
-                          className="secondary"
-                          onClick={() =>
-                            openLink(item.url.replace(/\/manifest.json$/, '/configure')).catch(fail)
-                          }
-                        >
-                          <ExternalLink />
-                          {t('Configurer')}
-                        </button>
-                      )}
-                    </div>
-                    <div className="section-head">
-                      <div className="badges">
-                        {a?.manifest.resources.map((r) => (
-                          <span key={typeof r === 'string' ? r : r.name}>
-                            {typeof r === 'string' ? r : r.name}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </article>
-                )
-              })}
-              {!state.addons.length && (
-                <Empty title={t('Aucun addon installé')}>
-                  {t('Ajoutez un manifeste Stremio pour commencer.')}
-                </Empty>
-              )}
-              <button className="row" onClick={() => navigate('plugins')}>
-                <Puzzle /> {t('Plugins Primio')}
-                <ChevronRight />
-              </button>
+              <AddonRoster key={playbackScope} items={state.addons} manifests={addons} health={addonHealth.health}
+                loading={addonsLoading} move={moveAddon} copy={copyManifest}
+                configure={url=>openLink(url.replace(/\/manifest\.json(?=\?|$)/,'/configure')).catch(fail)}
+                toggle={url=>setState(s=>({...s,addons:s.addons.map(x=>x.url===url?{...x,enabled:!x.enabled}:x)}))}
+                remove={url=>setState(s=>({...s,addons:s.addons.filter(x=>x.url!==url)}))}/>
             </section>
           </main>
         ) : tab === 'plugins' ? (
           <main className="preferences-page panel-plugins">
             <div className="management-heading">
-              {heading(t(pluginView === 'store' ? 'Magasin de plugins' : 'Plugins Primio'))}
+              {heading(t('Plugins'))}
               <div className="management-action">
-                <button className="icon glass plugin-store-open" aria-label={t(pluginView === 'store' ? 'Plugins installés' : 'Ouvrir le magasin de plugins')} onClick={() => { setPluginView(pluginView === 'store' ? 'installed' : 'store'); scrollToTop() }}>
-                  {pluginView === 'store' ? <Puzzle /> : <Store />}
-                </button>
-                <label className="primary file-picker">
-                  <Download /> {t('Installer un plugin')}
+                <label className="secondary file-picker">
+                  <FileUp/> {t('Importer un fichier')}
                   <input
                     type="file"
                     accept=".json,.primio"
@@ -3341,6 +3267,12 @@ export default function App() {
             </div>
             <section className="page-content settings-content addon-content">
               {settingsDirectory}
+              <div className="extension-tabs">
+                {(['installed','store'] as const).map(v=><button key={v} aria-pressed={pluginView===v}
+                  aria-label={t(v==='store'?'Ouvrir le magasin de plugins':'Plugins installés')}
+                  className={v===pluginView?'':'plugin-store-open'}
+                  onClick={()=>{setPluginView(v);scrollToTop()}}>{t(v==='store'?'Magasin':'Installés')}</button>)}
+              </div>
               {pluginView === 'store' ? <PluginStore
                 installed={installedPlugins}
                 onInstall={setPluginCandidate}
@@ -3391,6 +3323,7 @@ export default function App() {
                     {t('Revoir le guide de bienvenue')}
                     <ChevronRight />
                   </button>
+                  <ManageExclusions state={state} items={catalogue} restore={key=>setState(s=>({...s,settings:{...s.settings,dismissedRecommendations:s.settings.dismissedRecommendations?.filter(k=>k!==key)}}))}/>
                   <DetailStorage onClear={() => { detailPreloader.clear(); clearReleaseCache() }} />
                   {isTauri() && <UpdateChannel onChange={releases.refresh} />}
                   <div className="about">
@@ -3532,12 +3465,14 @@ export default function App() {
                 <>
                   {' '}
                   <Downloads
+                    policy={smart.policy} update={smart.update}
                     accountId={token ? email : 'local'}
                     profileId={state.activeProfileId}
                     onPlay={playOffline}
                     onError={fail}
                   />
                   <aside className="storage-options"><h2>{t('Sur cet appareil')}</h2>
+                  <SmartControls config={smart}/>
                   <Preferences
                     section="storage"
                     settings={state.settings}
@@ -3553,6 +3488,8 @@ export default function App() {
       {ready && !onboarding && !profileGate && !profileLocked && (
         <Navigation circleName={boundCircle?.name} search={()=>setQuickSearch(true)} quickAccess={()=>setDockOpen(true)} circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
+      {unlocked && isTauri() && !dockOpen && !quickSearch && !sourceTarget && !invitation && !circles && !authOpen &&
+        <ChatButton key={'conversation:'+playbackScope} state={state} scope={playbackScope} enriched={libraryMetas} configure={()=>navigate('integrations')}/>}
       {unlocked && token && !expired && boundCircle && !circles && !sourceTarget && !invitation && !playback &&
         <CircleSession key={boundCircle.id} room={boundCircle} token={token} detach={bindCircle}
           open={()=>showCircles()} join={code=>setInvitation({code})}/>}
@@ -3671,14 +3608,20 @@ export default function App() {
       )}
       {sourceTarget && (
         <Dialog className="source-dialog"
-          title={sourceTarget.party ? 'Watch Party · '+t('Choisir une source') : t('Choisir une source')}
+          title={sourceTarget.party ? stage ? 'Primio WatchParty' : 'Watch Party · '+t('Choisir une source') : t('Choisir une source')}
           onClose={() => {
+            setStage(undefined)
             if (sourceTarget.party) void partyRequest(token,'leave',{code:sourceTarget.party.code}).catch(() => {})
             ++sourceSequence.current
             sourceResume.current = null
             setSourceTarget(null)
           }}
         >
+          {stage && sourceTarget.party && stage.code===sourceTarget.party.code ? <Waiting key={stage.code} room={sourceTarget.party} token={token}
+            stream={stage.stream} meta={sourceTarget.meta}
+            change={room=>{setStage(undefined);void chooseSources(sourceTarget.meta,room.videoId,undefined,true,room)}}
+            start={()=>{setStage(undefined);void play(stage.stream)}}
+            exit={()=>{++sourceSequence.current;setStage(undefined);setSourceTarget(null);void partyRequest(token,'leave',{code:stage.code}).catch(()=>{})}}/>:<>
           {sourceTarget.party && <PartyLobby key={sourceTarget.party.code} room={sourceTarget.party} token={token} active={!launching}/>}
           <div className="source-target-title">
             <MediaImage src={(!hideSpoilers && sourceEpisode?.thumbnail) || sourceTarget.meta.background || sourceTarget.meta.poster} />
@@ -3723,7 +3666,7 @@ export default function App() {
                     setState((s) => ({ ...s, settings: { ...s.settings, sourceFilters } }))
                   }
                   busy={launching}
-                  onPlay={play}
+                  onPlay={stream=>{if(sourceTarget.party && sourceTarget.party.started!==undefined&& !sourceTarget.party.started)setStage({code:sourceTarget.party.code,stream});else void play(stream)}}
                   onDownload={downloadSource}
                   onCast={
                     !sourceTarget.party && isTauri()
@@ -3764,6 +3707,7 @@ export default function App() {
               )}
             </>
           )}
+          </>}
         </Dialog>
       )}
       {addOpen && (
@@ -3998,9 +3942,10 @@ export default function App() {
       )}
       {pluginCandidate && (
         <Dialog
-          title={t('Installer ') + pluginCandidate.name}
+          className="extension-sheet" title={t('Installer ') + pluginCandidate.name}
           onClose={() => setPluginCandidate(null)}
         >
+          <small>{pluginCandidate.author} · {pluginCandidate.version}</small>
           <Description text={pluginCandidate.description ?? ''} />
           <p>{t('Ce plugin demande l’accès aux fonctions suivantes :')}</p>
           <ul>
@@ -4021,6 +3966,7 @@ export default function App() {
               </li>
             ))}
           </ul>
+          <button className="secondary" disabled={pluginInstalling} onClick={()=>setPluginCandidate(null)}>{t('Annuler')}</button>
           <button
             className="primary"
             disabled={pluginInstalling}

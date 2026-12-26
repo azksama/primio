@@ -161,6 +161,17 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
     {
         let _lock = LOCK.lock().map_err(|e| e.to_string())?;
         let mut items = records(app)?;
+        if meta["automatic"] == true {
+            if let Some(existing) = items.iter().find(|item| {
+                ["accountId", "profileId", "videoId"]
+                    .iter()
+                    .all(|k| item["meta"][*k] == meta[*k])
+                    && item["meta"]["meta"]["type"] == meta["meta"]["type"]
+                    && item["meta"]["meta"]["id"] == meta["meta"]["id"]
+            }) {
+                return Ok(json!({"id":existing["id"]}));
+            }
+        }
         items.push(json!({"id":id,"title":args["title"],"status":"queued","bytes":0,"total":0,"createdAt":desktop::now(),"meta":meta}));
         let mut jobs = JOBS.lock().map_err(|e| e.to_string())?;
         save(app, &items)?;
@@ -325,24 +336,30 @@ pub fn list(app: &tauri::AppHandle) -> Result<Value, String> {
         }
         for profile in policy["profiles"].as_array().into_iter().flatten() {
             let days = profile["days"].as_u64().unwrap_or(0);
-            if days == 0 || item["meta"]["profileId"] != profile["id"] {
+            if item["meta"]["profileId"] != profile["id"] {
                 continue;
             }
-            let watched = profile["watched"]
+            if profile["smart"]["pinned"]
+                .as_array()
+                .is_some_and(|ids| ids.contains(&item["id"]))
+            {
+                continue;
+            }
+            let seen = profile["watched"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .any(|p| {
+                .find(|p| {
                     p["videoId"] == item["meta"]["videoId"]
                         && p["type"] == item["meta"]["meta"]["type"]
+                        && (p["id"].is_null() || p["id"] == item["meta"]["meta"]["id"])
                 });
-            if should_expire(
-                item,
-                days,
-                watched,
-                crate::desktop_player::playing_download(item["id"].as_str().unwrap_or("")),
-                desktop::now(),
-            ) {
+            let playing =
+                crate::desktop_player::playing_download(item["id"].as_str().unwrap_or(""));
+            let now = desktop::now();
+            if should_expire(item, days, seen.is_some(), playing, now)
+                || smart_expiry(item, &profile["smart"], seen, playing, now)
+            {
                 remove(app, item["id"].as_str().unwrap_or(""))?;
                 removed = true;
             }
@@ -352,6 +369,28 @@ pub fn list(app: &tauri::AppHandle) -> Result<Value, String> {
         items = records(app)?;
     }
     Ok(json!({"items":items}))
+}
+fn smart_expiry(
+    item: &Value,
+    policy: &Value,
+    seen: Option<&Value>,
+    playing: bool,
+    now: u64,
+) -> bool {
+    let hours = policy["hours"].as_u64().unwrap_or(0);
+    let at = seen.and_then(|p| p["at"].as_u64()).unwrap_or(0);
+    let completed = item["completedAt"].as_u64().unwrap_or(0);
+    !playing
+        && item["status"] == "complete"
+        && policy["cleanup"] == true
+        && item["meta"]["automatic"] == true
+        && !policy["pinned"]
+            .as_array()
+            .is_some_and(|ids| ids.contains(&item["id"]))
+        && (1..=168).contains(&hours)
+        && at > 0
+        && completed > 0
+        && now.saturating_sub(at.max(completed)) >= hours * 3_600_000
 }
 fn should_expire(item: &Value, days: u64, watched: bool, playing: bool, now: u64) -> bool {
     let completed = item["completedAt"].as_u64().unwrap_or(0);
@@ -364,7 +403,8 @@ fn should_expire(item: &Value, days: u64, watched: bool, playing: bool, now: u64
 }
 pub fn remove_watched(app: &tauri::AppHandle, context: &Value) -> Result<(), String> {
     for item in records(app)? {
-        if item["meta"]["accountId"] == context["accountId"]
+        if item["meta"]["automatic"] != true
+            && item["meta"]["accountId"] == context["accountId"]
             && item["meta"]["profileId"] == context["profileId"]
             && item["meta"]["videoId"] == context["videoId"]
             && item["meta"]["meta"]["type"] == context["meta"]["type"]
@@ -396,6 +436,32 @@ pub fn play(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cleanup_requires_opt_in_and_keeps_manual_pinned_and_playing() {
+        let mut item =
+            json!({"status":"complete","meta":{"automatic":true},"id":"a","completedAt":1});
+        let mut policy = json!({"cleanup":true,"hours":24,"pinned":[]});
+        let watched = json!({"at":100});
+        let expired =
+            |v: &Value, p: &Value, playing| smart_expiry(v, p, Some(&watched), playing, 86_400_100);
+        assert!(expired(&item, &policy, false));
+        assert!(!expired(&item, &policy, true));
+        assert!(!smart_expiry(
+            &item,
+            &policy,
+            Some(&watched),
+            false,
+            86_400_099
+        ));
+        policy["cleanup"] = json!(false);
+        assert!(!expired(&item, &policy, false));
+        policy["cleanup"] = json!(true);
+        policy["pinned"] = json!(["a"]);
+        assert!(!expired(&item, &policy, false));
+        policy["pinned"] = json!([]);
+        item["meta"]["automatic"] = json!(false);
+        assert!(!expired(&item, &policy, false));
+    }
     #[test]
     fn rejects_incomplete_responses_even_if_the_fragment_length_matches() {
         use reqwest::{header::HeaderValue, StatusCode};

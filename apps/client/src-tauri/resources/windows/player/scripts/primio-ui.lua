@@ -761,7 +761,7 @@ local function render_panel(a)
         local tracks=mp.get_property_native('track-list',{})
         local audio,subs={},{{id='no',title=tr('Off','Désactivés'),selected=not mp.get_property_native('sub-visibility') or mp.get_property('sid')=='no'}}
         for _,track in ipairs(tracks) do if track.type=='audio' then audio[#audio+1]=track elseif track.type=='sub' then subs[#subs+1]=track end end
-        local bottom=math.max(top+220,height-240)
+        local bottom=math.max(top+135,height-304)
         local stride=height>=800 and 78 or 66
         local count=math.max(1,math.floor((bottom-top-50)/stride))
         scroll=math.max(0,math.min(scroll,math.max(#audio,#subs)-count))
@@ -791,8 +791,12 @@ local function render_panel(a)
             local lane=bottom-top-60
             rect(a,x+w-14,top+56+lane*scroll/total,3,lane*count/total,1.5,foreground,'70')
         end
-        link(bottom,'style',tr('Subtitle style','Style des sous-titres'),forced and 'Primio' or tr('Embedded style','Style intégré'),function()open('style')end)
-        link(bottom+76,'clock',tr('Subtitle delay','Décalage des sous-titres'),string.format('%+.1f s',mp.get_property_number('sub-delay',0)),function()open('subtitle-delay')end)
+        link(bottom,'audio',tr('Normalize volume','Normaliser le volume'),config.nightAudio and tr('On','Activé') or tr('Off','Désactivé'),function()
+            config.nightAudio=not config.nightAudio
+            mp.set_property('af',config.nightAudio and 'lavfi=[acompressor=threshold=0.1:ratio=4:attack=10:release=250:makeup=2.5,alimiter=limit=0.93]' or '')
+        end)
+        link(bottom+76,'style',tr('Subtitle style','Style des sous-titres'),forced and 'Primio' or tr('Embedded style','Style intégré'),function()open('style')end)
+        link(bottom+152,'clock',tr('Subtitle delay','Décalage des sous-titres'),string.format('%+.1f s',mp.get_property_number('sub-delay',0)),function()open('subtitle-delay')end)
     elseif panel=='subtitle-delay' then
         local delay=mp.get_property_number('sub-delay',0)
         local bw=(w-48)*.27

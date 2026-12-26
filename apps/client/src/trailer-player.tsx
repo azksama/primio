@@ -18,10 +18,7 @@ export function TrailerPlayer({
   return (
     <DialogShell title={t('Bande-annonce')} className="trailer-dialog" onClose={onClose}>
       <header className="trailer-heading">
-        <div>
-          <small>{t('Bande-annonce')}</small>
-          <h2>{name}</h2>
-        </div>
+        <span className="trailer-caption">{name} · {t('Bande-annonce')}</span>
         <button className="icon glass" aria-label={t('Fermer')} onClick={onClose}><X /></button>
       </header>
       {embed ? (

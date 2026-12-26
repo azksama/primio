@@ -1,3 +1,5 @@
+import { SkipForward, ChevronRight, LockKeyhole, SlidersHorizontal } from 'lucide-react'
+import { Dialog } from './app-ui'
 import { useState } from 'react'
 import { type PrimioPlugin } from '@primio/sdk'
 import { useMarketplace } from './marketplace'
@@ -19,22 +21,32 @@ export function InstalledPlugins({ installed, onConfigure, onToggle, onRemove }:
   installed: PrimioPlugin[]; onConfigure: (p: PrimioPlugin | null) => void;
   onToggle: (p: PrimioPlugin) => void; onRemove: (p: PrimioPlugin) => void;
 }) {
-  const configurationButton = (p: PrimioPlugin | null) => <button className="secondary plugin-configure" aria-haspopup="dialog" onClick={() => onConfigure(p)}>
-    <Settings size={17} />{t('Configurer')}
-  </button>
-  return <section className="installed-plugins" aria-label={t('Plugins installés')}>
-    <article className="installed-plugin">
-      <div className="installed-plugin-heading"><span className="plugin-art" aria-hidden="true"><Sparkles /></span><div className="store-copy"><div className="installed-title"><h2>Primio Intro Skipper</h2><small>0.2.1</small></div><p>{t('Passer les intros et les génériques.')}</p></div><span className="plugin-enabled"><Check size={16} />{t('Activé')}</span></div>
-      <div className="store-actions">{configurationButton(null)}</div>
-    </article>
-    {installed.map(p => <article className="installed-plugin" key={p.id}>
-      <div className="installed-plugin-heading"><PluginIcon plugin={p} /><div className="store-copy"><div className="installed-title"><h2>{t(p.name)}</h2><small>{p.version}</small></div><p>{t(p.description)}</p><small>{p.author}</small></div></div>
-      <div className="store-actions">
-        <button className="secondary" aria-pressed={p.enabled !== false} onClick={() => onToggle(p)}>{p.enabled !== false && <Check size={16} />}{t(p.enabled !== false ? 'Activé' : 'Activer')}</button>
-        {configurablePlugin(p) && configurationButton(p)}
-        <button className="icon plugin-uninstall" aria-label={t('Désinstaller ') + t(p.name)} onClick={() => onRemove(p)}><Trash2 size={18} /></button>
-      </div>
-    </article>)}
+  const [removing,confirm]=useState<PrimioPlugin>()
+  const enabled=installed.filter(p=>p.enabled!==false).length
+  return <section className="installed-plugins extension-roster" aria-label={t('Plugins installés')}>
+    <p className="extension-stats"><b>{enabled+1} {t(enabled?'actifs':'actif')}</b>
+      <span>{installed.length-enabled} {t(installed.length-enabled>1?'désactivés':'désactivé')}</span></p>
+    {[null,...installed].map(p=>{
+      const name=p?t(p.name):'Primio Intro Skipper'
+      const configurable=!p||configurablePlugin(p)
+      return <article className="installed-plugin extension-row" key={p?.id??'builtin'}>
+        <div className="installed-plugin-heading extension-name">
+          {p?<PluginIcon plugin={p}/>:<span className="plugin-art"><SkipForward/></span>}
+          <div className="store-copy"><div className="installed-title"><h2>{name}</h2><small className="extension-version">{p?.version??'0.2.2'}</small></div>
+          <p>{t(p?.description??'Passer les intros et les génériques.')}</p></div>
+        </div>
+        {p?<><span className={'ext-state '+(p.enabled===false?'':'enabled')}>{t(p.enabled===false?'Désactivé':'Activé')}</span>
+          <button role="switch" aria-label={t('Activer ')+name} aria-checked={p.enabled!==false} className={'switch '+(p.enabled===false?'':'on')} onClick={()=>onToggle(p)}><span/></button></>
+          :<><span className="ext-state"><LockKeyhole size={15}/>{t('Intégré')}</span><SlidersHorizontal className="builtin-settings" size={17}/></>}
+        {configurable&&<button className="icon plugin-configure" aria-label={t('Configurer')} title={t('Configurer')} aria-haspopup="dialog" onClick={()=>onConfigure(p)}><ChevronRight/></button>}
+        {p&&<button className="icon plugin-uninstall" aria-label={t('Désinstaller ')+name} title={t('Désinstaller')} onClick={()=>confirm(p)}><Trash2 size={17}/></button>}
+      </article>
+    })}
+    {removing&&<Dialog className="extension-sheet" title={t('Désinstaller ')+t(removing.name)} onClose={()=>confirm(undefined)}>
+      <p>{t('Vos collections et votre progression seront conservées.')}</p>
+      <button className="row remove-extension" onClick={()=>{onRemove(removing);confirm(undefined)}}><Trash2/>{t('Confirmer la désinstallation')}</button>
+      <button className="secondary" onClick={()=>confirm(undefined)}>{t('Annuler')}</button>
+    </Dialog>}
   </section>
 }
 

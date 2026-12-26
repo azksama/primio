@@ -100,6 +100,9 @@ export interface Progress extends Pick<Meta, 'id' | 'type' | 'name' | 'poster' |
   updatedAt: number
 }
 export interface Settings {
+  opinions?:import('./taste').Opinion[]
+  autoSource?:boolean
+  followedUniverses?:string[]
   ratings?: import('./profile-media').PersonalRating[]
   homeRows?: import('./home-layout').RowChoice[]
   syncCues?: boolean

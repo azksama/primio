@@ -1,3 +1,4 @@
+import { sourceLanguages } from './sources'
 import { playbackUrl } from './addons'
 import type { NativeProgress } from './progress'
 import type { Stream } from './types'
@@ -11,6 +12,11 @@ function direct(stream: Stream) {
   } catch { return }
 }
 
+const edition=(s:Stream)=>[s.title,s.description,s.name,s.behaviorHints?.filename].join(' ').toLowerCase().match(/extended|director.?s.cut|theatrical|uncut|version longue|remastered|unrated/)?.[0]
+export function compatible(first:Stream,next:Stream){
+  const audio=sourceLanguages(first).audio, tracks=sourceLanguages(next).audio
+  return edition(first)===edition(next)&&(!audio.length||audio.every(lang=>tracks.includes(lang)))
+}
 // One chain per play action. Never persist URLs, headers or failed links in account data.
 export function sourceRecovery(first: Stream, position: number, sources: () => Stream[], completed: Promise<Stream[]>) {
   const tried = new Set<string>()
@@ -20,7 +26,7 @@ export function sourceRecovery(first: Stream, position: number, sources: () => S
   function take(items: Stream[]) {
     for (const stream of items) {
       const url = direct(stream)
-      if (!url || (secure && url.protocol !== 'https:') || tried.has(url.href)) continue
+      if (!url || (secure && url.protocol !== 'https:') || tried.has(url.href)|| !compatible(first,stream)) continue
       tried.add(url.href)
       secure = url.protocol === 'https:'
       return stream

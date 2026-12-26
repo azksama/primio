@@ -67,6 +67,7 @@ pub struct Party {
     view: Option<Value>,
     roster: Value,
     closed: bool,
+    disconnected: bool,
 }
 
 impl Party {
@@ -108,6 +109,7 @@ impl Party {
             view: None,
             roster: Value::Null,
             closed: false,
+            disconnected: false,
         })
     }
 
@@ -203,6 +205,9 @@ impl Party {
 
     fn receive(&mut self, local: State, data: &Value, delay: f64) -> Option<Correction> {
         if data["code"] != self.code {
+            if data["error"] != true {
+                self.disconnected = true;
+            }
             self.view = Some(json!({"error":data["error"]==true,"offline":data["error"]!=true}));
             self.roster = Value::Null;
             return None;
@@ -226,7 +231,9 @@ impl Party {
         let control = data["control"].as_bool().unwrap_or(data["host"] == true);
         let revision = data["revision"].as_u64().unwrap_or(0);
         let waiting = data["waiting"] == true;
-        let follow = !control
+        let recovered = std::mem::take(&mut self.disconnected);
+        let follow = recovered
+            || !control
             || waiting
             || self.waiting
             || control != self.control
@@ -254,7 +261,7 @@ impl Party {
             "canChoose":self.can_switch && control && !waiting,
             "canAdvance":self.can_switch && control && !waiting && self.next_video.is_some(),
             "reduceMotion":self.reduce_motion,
-            "waiting":waiting,"readyCount":data["readyCount"],"count":data["count"]});
+            "reconnected":recovered,"waiting":waiting,"readyCount":data["readyCount"],"count":data["count"]});
         if self.roster != roster || data["messages"].is_array() || !reactions.is_empty() {
             self.roster = roster.clone();
             let mut view = roster;
@@ -307,27 +314,28 @@ impl Party {
             // Let mpv apply the correction before sampling another tick.
             return self.receive(local, &data, at.elapsed().as_secs_f64());
         }
-        let mut body =
-            if Instant::now() >= self.next && (self.last_was_command || self.commands.is_empty()) {
-                self.next = Instant::now() + Duration::from_secs(1);
-                let mut tick = json!({"action":"tick","revision":self.revision});
-                if self.control && !self.waiting {
-                    tick["position"] = json!(local.position);
-                    tick["paused"] = json!(local.paused);
-                    tick["speed"] = json!(local.speed);
-                }
-                tick
-            } else if let Some(action) = self.commands.pop_front() {
-                action
-            } else {
-                return hold;
-            };
+        let mut body = if Instant::now() >= self.next
+            && (self.last_was_command || self.commands.is_empty())
+        {
+            self.next = Instant::now() + Duration::from_secs(1);
+            let mut tick = json!({"action":if self.disconnected{"status"}else{"tick"},"revision":self.revision});
+            if self.control && !self.waiting && !self.disconnected {
+                tick["position"] = json!(local.position);
+                tick["paused"] = json!(local.paused);
+                tick["speed"] = json!(local.speed);
+            }
+            tick
+        } else if let Some(action) = self.commands.pop_front() {
+            action
+        } else {
+            return hold;
+        };
         body["code"] = json!(self.code);
         body["protocol"] = json!(3);
         body["epoch"] = json!(self.epoch);
         body["afterReaction"] = json!(self.last_reaction);
         body["after"] = json!(self.history);
-        let mutation = body["action"] != "tick";
+        let mutation = body["action"] != "tick" && body["action"] != "status";
         self.last_was_command = mutation;
         let app = app.clone();
         let account = self.account.clone();
@@ -344,9 +352,37 @@ impl Party {
                 let Some(token) = party_token(&session, &account).map(str::to_owned) else {
                     return Some(json!({"closed":true}));
                 };
-                match crate::network::api_request("/account/party", "POST", body, Some(token)).await
+                let reconnect = if !mutation {
+                    Some(json!({"action":"join","protocol":3,"code":body["code"]}))
+                } else {
+                    None
+                };
+                match crate::network::api_request(
+                    "/account/party",
+                    "POST",
+                    body,
+                    Some(token.clone()),
+                )
+                .await
                 {
                     Ok(data) => Some(data),
+                    Err(error) if error.status == 403 && reconnect.is_some() => {
+                        // Only restore expired membership. The API still checks kicks, privacy and capacity.
+                        match crate::network::api_request(
+                            "/account/party",
+                            "POST",
+                            reconnect?,
+                            Some(token),
+                        )
+                        .await
+                        {
+                            Ok(data) => Some(data),
+                            Err(e) if matches!(e.status, 401 | 403 | 404 | 409) => {
+                                Some(json!({"closed":true}))
+                            }
+                            _ => None,
+                        }
+                    }
                     Err(error)
                         if matches!(error.status, 401 | 404)
                             || (error.status == 403 && !mutation) =>
@@ -513,6 +549,29 @@ mod tests {
             p.commands.front().unwrap(),
             &json!({"action":"chat","text":"Hello!"})
         );
+    }
+
+    #[test]
+    fn host_resyncs_to_the_room_after_an_interruption_even_at_the_same_revision() {
+        let config = json!({"party":{"host":true,"code":"abcdefghijklmnop","revision":1}});
+        let mut party = Party::new(&config, &json!({"accountId":"fixture"})).unwrap();
+        let local = State {
+            position: 100.,
+            paused: false,
+            speed: 1.,
+        };
+        let room = json!({"code":"abcdefghijklmnop","control":true,"revision":1,"waiting":false,
+          "position":42.0,"paused":true,"speed":1.0});
+        party.receive(local, &room, 0.);
+        assert_eq!(party.receive(local, &room, 0.), None);
+        party.receive(local, &Value::Null, 0.);
+        assert!(party.disconnected);
+        let correction = party.receive(local, &room, 0.).unwrap();
+        assert_eq!(correction.seek, Some(42.0));
+        assert_eq!(correction.pause, Some(true));
+        assert_eq!(party.take_view().unwrap()["reconnected"], true);
+        assert!(!party.disconnected);
+        assert_eq!(party.receive(local, &room, 0.), None);
     }
 
     #[test]

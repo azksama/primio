@@ -52,17 +52,32 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   }
   options.put("skipSegments",merged)
  }
- private var enhancer:android.media.audiofx.LoudnessEnhancer?=null
+ private var enhancer:android.media.audiofx.AudioEffect?=null
  private fun prepareNightAudio(){
-  if(!options.optBoolean("nightAudio"))return
   val session=(getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
   if(session<=0)return
   options.put("audioSession",session)
-  // Scope the dynamics processor to this AudioTrack, never the device output.
+  if(options.optBoolean("nightAudio"))applyNormalization(true)
+ }
+ @android.annotation.TargetApi(28)
+ private fun compressor(session:Int):android.media.audiofx.AudioEffect{
+  val config=android.media.audiofx.DynamicsProcessing.Config.Builder(
+   android.media.audiofx.DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION,2,false,0,true,1,false,0,true)
+   .setLimiterAllChannelsTo(android.media.audiofx.DynamicsProcessing.Limiter(true,true,0,2f,120f,20f,-1f,0f)).build()
+  config.setMbcBandAllChannelsTo(0,android.media.audiofx.DynamicsProcessing.MbcBand(true,20000f,10f,250f,4f,-20f,6f,-80f,1f,0f,6f))
+  return android.media.audiofx.DynamicsProcessing(0,session,config)
+ }
+ private fun applyNormalization(active:Boolean){
+  enhancer?.release();enhancer=null
+  options.put("nightAudio",false)
+  if(!active)return
+  val session=options.optInt("audioSession")
+  if(session<=0)return
   try{
-   enhancer=android.media.audiofx.LoudnessEnhancer(session)
-   enhancer?.setTargetGain(600)
+   enhancer=if(android.os.Build.VERSION.SDK_INT>=28)try{compressor(session)}catch(_:RuntimeException){null} else null
+   if(enhancer==null)enhancer=android.media.audiofx.LoudnessEnhancer(session).apply{setTargetGain(400)}
    enhancer?.enabled=true
+   options.put("nightAudio",enhancer?.enabled==true)
   }catch(_:RuntimeException){enhancer?.release();enhancer=null}
  }
  private fun applyMediaUpdate(update:JSONObject){
@@ -257,8 +272,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private val hide=Runnable{if(sheet==null&&!dragging)overlay.visibility=View.GONE}
  private var speedBeforeHold:Double?=null
  private val holdSpeed=Runnable{
-  if(handle!=0L&&loaded&&!scrubbing&&!dragging&&!last.optBoolean("paused")&&!isInPictureInPictureMode&&sheet==null&&hasWindowFocus()){
-   speedBeforeHold=options.optDouble("playbackSpeed",last.optDouble("speed",1.0))
+  if(handle!=0L&&loaded&&party==null&&!scrubbing&&!dragging&&!last.optBoolean("paused")&&!isInPictureInPictureMode&&sheet==null&&hasWindowFocus()){
+   speedBeforeHold=last.optDouble("speed",options.optDouble("playbackSpeed",1.0))
    command("set","speed","2")
    haptic(true)
    handler.removeCallbacks(clearGesture)
@@ -607,6 +622,10 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    }else if(event.pointerCount>1||abs(event.x-downX)>dp(12)||abs(event.y-downY)>dp(12))stopHold()
    pinch.onTouchEvent(event)
    if(event.pointerCount>1||pinching){
+    if(event.actionMasked==MotionEvent.ACTION_POINTER_DOWN){
+     pinching=true
+     MotionEvent.obtain(event).also{it.action=MotionEvent.ACTION_CANCEL;detector.onTouchEvent(it);it.recycle()}
+    }
     burstTap=false;seekBurstAt=0
     if(scrubbing)endScrub(false)
     if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL)pinching=false
@@ -798,7 +817,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    requestEpisode(last.getString("partyTransition"),true,true)
    return
   }
-  if(!loaded&&last.optBoolean("loaded")){loaded=true;showControls();if(options.optString("language")=="original"){val tracks=last.optJSONArray("tracks")?:JSONArray();val original=(0 until tracks.length()).map{tracks.getJSONObject(it)}.firstOrNull{it.optString("type")=="audio"&&Regex("(?i)\\boriginal\\b|\\bVO\\b").containsMatchIn(it.optString("title"))};original?.let{command("set","aid",it.optInt("id").toString())}};val subs=options.optJSONArray("subtitles")?:JSONArray();if(options.optBoolean("showSubtitles",true)&&options.optJSONObject("trackPreferences")?.optJSONObject("subtitle")==null){val preferred=options.optString("subtitleLanguage");val sub=(0 until subs.length()).map{subs.getJSONObject(it)}.firstOrNull{it.optString("lang")==preferred};if(sub!=null)selectExternalSubtitle(sub)};restoreTrackPreferences()}
+  if(!loaded&&last.optBoolean("loaded")){loaded=true;showControls();if(options.optBoolean("sourceChanged"))feedback(tr("Lecture reprise · Nouvelle source"));if(options.optString("language")=="original"){val tracks=last.optJSONArray("tracks")?:JSONArray();val original=(0 until tracks.length()).map{tracks.getJSONObject(it)}.firstOrNull{it.optString("type")=="audio"&&Regex("(?i)\\boriginal\\b|\\bVO\\b").containsMatchIn(it.optString("title"))};original?.let{command("set","aid",it.optInt("id").toString())}};val subs=options.optJSONArray("subtitles")?:JSONArray();if(options.optBoolean("showSubtitles",true)&&options.optJSONObject("trackPreferences")?.optJSONObject("subtitle")==null){val preferred=options.optString("subtitleLanguage");val sub=(0 until subs.length()).map{subs.getJSONObject(it)}.firstOrNull{it.optString("lang")==preferred};if(sub!=null)selectExternalSubtitle(sub)};restoreTrackPreferences()}
   if(loaded)restoreTrackPreferences()
   preview.playbackState(duration,loaded,last.optBoolean("buffering"),position,last.optDouble("bufferedUntil",position))
   loading.visibility=if(!reportedError&&!loaded)View.VISIBLE else View.GONE;buffering.visibility=if(loaded&&!scrubbing&&!reportedError&&last.optBoolean("buffering"))View.VISIBLE else View.GONE;if(!loaded)overlay.visibility=View.GONE
@@ -1117,6 +1136,13 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    }
   }
   dialog.content.addView(columns)
+  dialog.link("audio",tr("Normaliser le volume"),tr(if(options.optBoolean("nightAudio"))"Activé" else "Désactivé")){
+   val enable=!options.optBoolean("nightAudio")
+   applyNormalization(enable)
+   dialog.dismiss()
+   if(enable&&!options.optBoolean("nightAudio"))feedback(tr("Indisponible"))
+   tracks()
+  }
   dialog.link("style",tr("Style des sous-titres"),if(forceSubtitleStyle)"Primio" else tr("Style intégré")){dialog.dismiss();subtitleStyle()}
   dialog.link("clock",tr("Décalage des sous-titres"),String.format(Locale.forLanguageTag(PrimioI18n.locale(this)),"%+.1f s",options.optDouble("subtitleDelay",0.0))){dialog.dismiss();subtitleDelay()}
   showPlayerSheet(dialog)

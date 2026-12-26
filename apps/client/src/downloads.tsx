@@ -1,3 +1,5 @@
+import { Pin } from 'lucide-react'
+import type { Policy } from './smart-downloads'
 import { MediaImage } from './media-image'
 import { customFontOptions } from './subtitle-fonts'
 import { t } from './i18n'
@@ -11,7 +13,7 @@ export interface OfflineItem {
   status: string
   bytes: number
   total: number
-  meta: { meta: Meta; videoId: string; profileId: string; accountId: string }
+  meta: { automatic?:boolean; meta: Meta; videoId: string; profileId: string; accountId: string }
 }
 export async function playerOptions(s: Settings) {
   return {
@@ -43,11 +45,13 @@ export async function playerOptions(s: Settings) {
   }
 }
 export function Downloads({
+  policy,update,
   accountId,
   profileId,
   onPlay,
   onError,
 }: {
+  policy:Policy;update:(p:Partial<Policy>)=>void
   accountId: string
   profileId: string
   onPlay: (item: OfflineItem) => void
@@ -117,6 +121,8 @@ export function Downloads({
                   {item.total > 0 ? ' / ' + size(item.total) : ''}
                 </small>
               </div>
+              {item.meta.automatic&&<button className="icon" aria-label={t('Épingler')+' · '+item.title} aria-pressed={policy.pinned.includes(item.id)}
+                onClick={()=>update({pinned:policy.pinned.includes(item.id)?policy.pinned.filter(id=>id!==item.id):[...policy.pinned,item.id]})}><Pin size={18}/></button>}
               <button
                 className="icon"
                 aria-label={t('Lire ') + item.title}

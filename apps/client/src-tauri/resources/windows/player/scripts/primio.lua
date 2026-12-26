@@ -64,6 +64,10 @@ local forced = config.forceSubtitleStyle == true
 style(forced)
 mp.register_event('file-loaded', function()
     style(forced)
+    if config.sourceChanged then
+        mp.osd_message(text('Resumed · New source','Lecture reprise · Nouvelle source'), 2)
+        config.sourceChanged = false
+    end
     if config.nightAudio then
         mp.set_property('af','lavfi=[acompressor=threshold=0.1:ratio=4:attack=10:release=250:makeup=2.5,alimiter=limit=0.93]')
     end

@@ -1,4 +1,6 @@
 import { ratedTitles, type PersonalRating } from './profile-media'
+import { rankForProfile,hiddenByProfile } from './taste'
+import { Why } from './taste-controls'
 import { ChatPicks } from './chatgpt'
 import { groupAnimeCards } from './anime-seasons'
 import { t } from './i18n'
@@ -108,8 +110,9 @@ type Props = {
   library: UserState['library']
   progress: Progress[]
   dismissed: string[]
-  onDismiss: (m: Meta) => void
-  renderItem: (m: Meta) => ReactNode
+  opinions?: UserState['settings']['opinions']
+  onDismiss: (m: Meta,key?:string) => void
+  renderItem: (m: Meta, why?:()=>void) => ReactNode
   onExplore: () => void
 }
 export function Recommendations(props: Props) {
@@ -130,7 +133,7 @@ function RecommendationShelf({
   library,
   progress,
   dismissed,
-  onDismiss,
+  opinions,onDismiss,
   renderItem,
   onExplore,
 }: Props) {
@@ -166,8 +169,8 @@ function RecommendationShelf({
         : library.filter((m) => matchesCategory(m, category)).slice(0, 4)
       const selected = [
         ...new Map(
-          [...favorites, ...usual]
-            .filter((m) => !low.has(collectionKey(m)))
+          [...(opinions??[]).filter(o=>o.like&&matchesCategory(o,category)), ...favorites, ...usual]
+            .filter(m=>!low.has(collectionKey(m))&&!opinions?.some(o=>!o.like&&collectionKey(o)===collectionKey(m)))
             .map((m) => [collectionKey(m), m]),
         ).values(),
       ].slice(0, 4)
@@ -212,24 +215,21 @@ function RecommendationShelf({
     return () => {
       active = false
     }
-  }, [category, addonKey, libraryKey, historyKey, ratings])
+  }, [category, addonKey, libraryKey, historyKey, ratings, opinions])
   const ignored = new Set(
     [...library, ...seeds, ...ratedTitles(ratings).map((r) => r.meta)].map(collectionKey),
   )
+  const blocked=new Set(dismissed)
   const available = groupAnimeCards(
     (animePool?.items ?? items).filter(
-      (m) => !ignored.has(collectionKey(m)) && !dismissed.includes(m.type + ':' + m.id),
+      (m) => !ignored.has(collectionKey(m)) && !hiddenByProfile(m,blocked),
     ),
   )
   const sharedCast = available.some((m) =>
     m.cast?.some((actor) => seeds.some((s) => s.cast?.includes(actor))),
   )
   const currentMood = mood === 'cast' && !sharedCast ? 'similar' : mood
-  const ranked = available
-    .map((m) => ({ meta: m, ...affinity(m, seeds, currentMood) }))
-    .filter((m) => currentMood !== 'cast' || m.reasons.includes('Acteurs en commun'))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 12)
+  const ranked = rankForProfile(available,seeds,currentMood,progress,{ratings,opinions}).slice(0,12)
   if (!busy && !ranked.length) return null
   return (
     <section className="shelf">
@@ -250,7 +250,7 @@ function RecommendationShelf({
               scope={chatScope}
               seeds={seeds}
               options={ranked.map((entry) => entry.meta)}
-              renderItem={renderItem}
+              renderItem={m=>renderItem(m)}
               configure={configureChat}
             />
           )}
@@ -274,9 +274,11 @@ function RecommendationShelf({
         <p role="status">{t('Recherche…')}</p>
       ) : ranked.length ? (
         <div className="poster-rail" aria-busy={busy}>
-          {ranked.map(({ meta, reasons }) => (
+          {ranked.map(({ meta, reasons, evidence }) => (
             <div className="recommendation-item" key={meta.type + meta.id}>
-              {renderItem(meta)}
+              <Why meta={meta} evidence={evidence} reasons={reasons} dismiss={key=>onDismiss(meta,key)}>
+                {why=>renderItem(meta,why)}
+              </Why>
               {reasons.includes('Acteurs en commun') && <small>{t('Acteurs en commun')}</small>}
               <div className="recommendation-poster-actions">
                 <button

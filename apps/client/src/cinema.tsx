@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, Bell, Bookmark, CalendarDays, ChevronDown, ChevronRight, Compass,
-  Download, History, House, Puzzle, Search, Settings, Users, X } from 'lucide-react'
+  Blocks, Download, History, House, Puzzle, Search, Settings, Users, X } from 'lucide-react'
 import { t } from './i18n'
 import { avatarUrl, durationLabel } from './preferences'
 import { DialogShell } from './dialog-shell'
@@ -70,7 +70,7 @@ export function Navigation({ page, tab, profile, navigate, profiles, back, circl
         <button className="row" onClick={() => { setOpen(false); profiles() }}><Users />{t('Changer de profil')}<ChevronRight /></button>
         <button className="row" data-destination="circles" onClick={()=>{setOpen(false);circles()}}><Users/>{t('Salons entre amis')}<ChevronRight/></button>
         {([
-          [Puzzle, 'plugins', t('Plugins')], [Puzzle, 'addons', t('Addons')],
+          [Puzzle, 'plugins', t('Plugins')], [Blocks, 'addons', t('Addons')],
           [History, 'history', t('Historique')], [Settings, 'settings', t('Réglages')],
         ] as const).map(([Icon, id, label]) =>
           <button className="row" data-destination={id} key={id} onClick={() => { setOpen(false); navigate(id) }}><Icon />{label}<ChevronRight /></button>)}

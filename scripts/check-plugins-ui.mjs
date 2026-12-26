@@ -113,6 +113,8 @@ try {
     await expect(page.locator('.installed-plugins')).toBeVisible()
     await expect(page.locator('.plugin-store')).toHaveCount(0)
     await page.getByRole('button',{name:'Uninstall Star Wars',exact:true}).click()
+    await expect(page.getByRole('dialog',{name:'Uninstall Star Wars'})).toBeVisible()
+    await page.getByRole('button',{name:'Confirm uninstall'}).click()
     await goTo(page, 'My list')
     expect(await page.evaluate(()=>window.__qaState.collections.length)).toBe(1)
     await page.getByRole('button',{name:'Edit collection',exact:true}).click()

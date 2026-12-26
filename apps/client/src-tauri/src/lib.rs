@@ -67,6 +67,34 @@ async fn update_media(
     mobile_call(&app, "updateMedia", json!({"value":value}))?;
     Ok(())
 }
+#[cfg(target_os = "windows")]
+static DICTATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[tauri::command]
+fn stop_dictation() {
+    #[cfg(target_os = "windows")]
+    DICTATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[tauri::command]
+async fn voice_reply(app: tauri::AppHandle, text: String, language: String) -> Result<(), String> {
+    if text.len() > 16000
+        || language.len() > 20
+        || !language
+            .chars()
+            .all(|c| c.is_ascii_alphabetic() || c == '-')
+    {
+        return Err("voice".into());
+    }
+    #[cfg(target_os = "android")]
+    mobile_call(
+        &app,
+        "voiceReply",
+        json!({"text":json!({"text":text,"language":language}).to_string()}),
+    )?;
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
+    Ok(())
+}
 #[tauri::command]
 async fn voice_search(app: tauri::AppHandle, language: String) -> Result<String, String> {
     if language.len() > 20
@@ -89,7 +117,22 @@ async fn voice_search(app: tauri::AppHandle, language: String) -> Result<String,
         tauri::async_runtime::spawn_blocking(move || {
             use std::os::windows::process::CommandExt;
             let script = r#"$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new(); Add-Type -AssemblyName System.Speech; $info=[System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers() | Where-Object { $_.Culture.Name -like ($env:PRIMIO_SPEECH_LANG+'*') } | Select-Object -First 1; if($info){$engine=[System.Speech.Recognition.SpeechRecognitionEngine]::new($info)}else{$engine=[System.Speech.Recognition.SpeechRecognitionEngine]::new()}; try { $engine.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new()); $engine.SetInputToDefaultAudioDevice(); $engine.InitialSilenceTimeout=[TimeSpan]::FromSeconds(8); $engine.BabbleTimeout=[TimeSpan]::FromSeconds(8); $result=$engine.Recognize([TimeSpan]::FromSeconds(15)); if($result){[Console]::Write($result.Text)} } finally { $engine.Dispose() }"#;
-            let output=std::process::Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",script]).env("PRIMIO_SPEECH_LANG",language).creation_flags(0x08000000).output().map_err(|_|"Voice recognition unavailable".to_string())?;
+            use std::{process::Stdio,time::Instant,sync::atomic::Ordering};
+            let id=DICTATION.fetch_add(1,Ordering::SeqCst)+1;
+            let mut child=std::process::Command::new("powershell.exe")
+                .args(["-NoProfile","-NonInteractive","-Command",script])
+                .env("PRIMIO_SPEECH_LANG",language).creation_flags(0x08000000)
+                .stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_|"Voice recognition unavailable".to_string())?;
+            let start=Instant::now();
+            while child.try_wait().map_err(|_|"voice")?.is_none() {
+                if DICTATION.load(Ordering::SeqCst)!=id || start.elapsed().as_secs()>35 {
+                    let _=child.kill();
+                    let _=child.wait();
+                    return Ok(String::new());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(80));
+            }
+            let output=child.wait_with_output().map_err(|_|"voice")?;
             if !output.status.success(){return Err("Voice recognition unavailable: check the microphone and installed speech language".to_string())}
             Ok(String::from_utf8_lossy(&output.stdout).trim().chars().take(500).collect())
         }).await.map_err(|e|e.to_string())?
@@ -236,6 +279,7 @@ fn writable_storage_key(key: &str) -> bool {
         "onboarding",
         "startupProfile",
         "downloadPolicy",
+        "smartDownloads",
         "metadataCredentials",
         "discordConfig",
         "updateChannel",
@@ -387,6 +431,19 @@ fn set_theme(app: tauri::AppHandle, theme: String) -> Result<(), String> {
     Ok(())
 }
 #[tauri::command]
+async fn wifi_connection() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        return tauri::async_runtime::spawn_blocking(|| {
+            use std::os::windows::process::CommandExt;
+            let check = r#"$ErrorActionPreference='Stop'; $p=[Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType=WindowsRuntime]::GetInternetConnectionProfile(); if($p -and $p.IsWlanConnectionProfile){exit 0}; exit 1"#;
+            std::process::Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",check]).creation_flags(0x08000000).output().is_ok_and(|r| r.status.success())
+        }).await.unwrap_or(false);
+    }
+    #[cfg(not(target_os = "windows"))]
+    false
+}
+#[tauri::command]
 async fn download_start(
     app: tauri::AppHandle,
     url: String,
@@ -508,6 +565,8 @@ pub fn run() {
             subtitle_fonts::remove_subtitle_font,
             fetch_json,
             voice_search,
+            voice_reply,
+            stop_dictation,
             provider_request,
             updates::update_check,
             updates::update_download,
@@ -531,6 +590,7 @@ pub fn run() {
             update_media,
             open_link,
             set_theme,
+            wifi_connection,
             download_start,
             download_list,
             download_remove,

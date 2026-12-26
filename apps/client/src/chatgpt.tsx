@@ -6,11 +6,11 @@ import { t } from './i18n'
 import { openLink } from './platform'
 import type { Meta } from './types'
 
-type Connection = { connected: boolean; email?: string; allowed?: boolean; revoked?: boolean; welcome?: boolean }
-type Model = { id: string; name: string }
-const request = <T,>(scope: string, action: string, data?: object) =>
+export type Connection = { connected: boolean; email?: string; allowed?: boolean; revoked?: boolean; welcome?: boolean }
+export type Model = { id: string; name: string }
+export const request = <T,>(scope: string, action: string, data?: object) =>
   invoke<T>('chatgpt', { scope, action, data: data ?? null })
-function problem(error: unknown) {
+export function problem(error: unknown) {
   switch (error) {
     case 'limit': return t('Limite ChatGPT atteinte')
     case 'login': return t('Reconnectez-vous à ChatGPT.')

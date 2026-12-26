@@ -171,6 +171,7 @@ export function Circles({token,seed,invite,initialId,bound,onBind,onClose,onJoin
   const goBack=()=>{if(confirm||plan) select(id,section);else if(room&&section!=='overview'&&!seed) select(id,'overview');else if(room) select();else onClose()}
   const added=media && room?.items.some(({media:m})=>m.id===media.id&&m.videoId===media.videoId&&m.type===media.type)
   return <DialogShell title={title} className="circles-dialog" onClose={()=>{if(!busy) goBack()}}>
+    {!room && <div className="watch-banner"><div><img src="/brand/mark.svg" alt=""/>primio</div><strong>Watch<span>Party</span></strong></div>}
     <div className="dialog-head">
       {room?<button className="icon" disabled={busy} onClick={goBack} aria-label={t('Retour')}><ArrowLeft/></button>:<Users/>}
       <h2>{room?.name??title}</h2>
@@ -191,6 +192,7 @@ export function Circles({token,seed,invite,initialId,bound,onBind,onClose,onJoin
         </div>
         {form==='create'?<form onSubmit={e=>{e.preventDefault();if(name.trim()) void send('create',{name:name.trim()})}}>
           <label>{t('Nom du salon')}<input maxLength={80} required value={name} onChange={e=>setName(e.target.value)}/></label>
+          <small>{t('Salon privé sur invitation, jusqu’à 8 personnes.')}</small>
           <button className="primary" disabled={!name.trim()}><Plus/>{t('Créer un salon')}</button>
         </form>:<form onSubmit={e=>{e.preventDefault();if(code) void send('join',{invite:code}); else if(liveCode) onJoin(liveCode)}}>
           <JoinField value={input} change={setInput}/>

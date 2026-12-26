@@ -32,6 +32,7 @@ try {
           return JSON.stringify(state)
         }
       }
+      if(command==='play_media'){window.plays=(window.plays??0)+1;return}
       if(command==='update_check') return null
       if(command==='copy_text'){window.copied=args.text;return}
       if(command==='api_request') {
@@ -42,7 +43,10 @@ try {
         if(path==='/account/reviews')return {votes:1,average:7}
         if(path==='/account/party'){
           if(body.action==='create') window.screening={...body,code:'b'.repeat(24),host:true,count:1,capacity:8,
-            me:'one',participants:[{id:'one',name:'Ava',host:true,control:true,state:'choosing'}],messages:[],readyCount:0}
+            me:'one',participants:[{id:'one',name:'Ava',host:true,control:true,state:'choosing'}],messages:[],readyCount:0,
+            epoch:0,revision:1,started:false,private:!!body.circleId}
+          if(body.action==='prepare'||body.action==='unprepare')window.screening.participants[0].prepared=body.action==='prepare'
+          if(body.action==='launch')window.screening.started=true
           if(body.action==='leave') window.left=true
           return structuredClone(window.screening)
         }
@@ -94,6 +98,8 @@ try {
      await capture(name)
      expect(await modal.locator('.circle-scroll').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
   }
+  await expect(modal.locator('.watch-banner')).toBeVisible()
+  await capture('watchparty')
   await modal.locator('form input').fill('Les amis du jeudi')
   await modal.locator('form .primary').click()
   await press('Ajouter au salon')
@@ -146,6 +152,21 @@ try {
     await page.locator('.detail-play').click()
     await expect(page.locator('.party-lobby')).toBeVisible()
     expect(await page.evaluate(()=>window.screening)).toMatchObject({circleId:'circle',action:'create',protocol:3})
+    await page.locator('.source-confirm .primary').click()
+    const waiting = page.locator('.waiting')
+    await expect(waiting).toBeVisible()
+    await waiting.getByRole('button',{name:'Je suis prêt'}).click()
+    await expect(waiting.getByText('Lancer la séance')).toBeEnabled()
+    await capture('waiting-room')
+    const row=waiting.locator('.waiting-title')
+    expect(await row.evaluate(node=>getComputedStyle(node).display)).toBe('flex')
+    expect((await row.boundingBox()).height).toBeLessThan(95)
+    await waiting.getByText('Je ne suis plus prêt').click()
+    await expect(waiting.getByText('Je suis prêt')).toBeVisible()
+    expect(await page.evaluate(()=>window.plays??0)).toEqual(0)
+    expect(await waiting.locator('.waiting-title strong').evaluate(n=>n.getBoundingClientRect().width)).toBeGreaterThan(110)
+    await waiting.getByRole('button',{name:'Ma source'}).click()
+    await expect(page.locator('.party-lobby')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect.poll(()=>page.evaluate(()=>window.left)).toBe(true)
     await page.locator('.circle-session .icon').click()
@@ -156,6 +177,12 @@ try {
     await page.locator('.party-feature > .primary').click()
     await expect(page.locator('.party-person')).toBeVisible()
     await capture('party-members')
+    await page.locator('.party-feature > .primary').click()
+    await page.locator('.source-confirm .primary').click()
+    await waiting.getByRole('button',{name:'Je suis prêt'}).click()
+    await waiting.getByText('Lancer la séance').click()
+    await expect.poll(()=>page.evaluate(()=>window.plays)).toBe(1)
+    await expect(waiting).toHaveCount(0)
     await page.keyboard.press('Escape')
   }
   expect(errors).toEqual([])

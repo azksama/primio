@@ -28,15 +28,30 @@ class DownloadStore(private val context:Context) {
    val profiles=policies.optJSONArray(meta.optString("accountId"))?:continue
    val policy=(0 until profiles.length()).map{profiles.getJSONObject(it)}.firstOrNull{it.optString("id")==meta.optString("profileId")}?:continue
    val watched=policy.optJSONArray("watched")?:JSONArray()
-   val alreadySeen=item.optBoolean("watched")||(0 until watched.length()).any{val v=watched.getJSONObject(it);v.optString("videoId")==meta.optString("videoId")&&v.optString("type")==meta.optJSONObject("meta")?.optString("type")}
-   val days=policy.optInt("days",0).coerceIn(0,365);val completed=item.optLong("completedAt",0)
-   if(shouldExpire(item.optString("status"),completed,days,alreadySeen,id==playingId,now)){manager.remove(item.getLong("downloadId"));val file=ownedFile(id);if(file.exists())check(file.delete());items.remove(id)}
+   val seen=(0 until watched.length()).map{watched.getJSONObject(it)}.firstOrNull{v->v.optString("videoId")==meta.optString("videoId")&&v.optString("type")==meta.optJSONObject("meta")?.optString("type")&&(!v.has("id")||v.optString("id")==meta.optJSONObject("meta")?.optString("id"))}
+   val alreadySeen=item.optBoolean("watched")||seen!=null
+   val smart=policy.optJSONObject("smart")
+   val pins=smart?.optJSONArray("pinned")?:JSONArray()
+   if((0 until pins.length()).any{pins.optString(it)==id})continue
+   val hours=smart?.optInt("hours",24)?:24
+   val completed=item.optLong("completedAt",0)
+   val marked=seen?.optLong("at",0)?:0L
+   val expireSeen=smart?.optBoolean("cleanup")==true&&meta.optBoolean("automatic")&&completed>0&&marked>0&&hours in 1..168&&now-maxOf(marked,completed)>=hours*3600000L&&id!=playingId&&item.optString("status")=="complete"
+   val days=policy.optInt("days",0).coerceIn(0,365)
+   if(expireSeen||shouldExpire(item.optString("status"),completed,days,alreadySeen,id==playingId,now)){manager.remove(item.getLong("downloadId"));val file=ownedFile(id);if(file.exists())check(file.delete());items.remove(id)}
   }
  }
  fun start(url:String,title:String,metadata:String,headers:Map<String,String>,wifiOnly:Boolean):String=synchronized(lock){
   require(Uri.parse(url).scheme in listOf("https","http"))
   val meta=JSONObject(metadata);require(meta.toString().length<16000)
-  val items=records();require(items.length()<100){"Limite de 100 téléchargements atteinte."}
+  val items=records()
+  if(meta.optBoolean("automatic")){
+   for(existing in items.keys()){
+    val old=items.getJSONObject(existing).getJSONObject("meta")
+    if(listOf("profileId","accountId","videoId").all{old.optString(it)==meta.optString(it)}&&listOf("id","type").all{old.getJSONObject("meta").optString(it)==meta.getJSONObject("meta").optString(it)})return@synchronized existing
+   }
+  }
+  require(items.length()<100){"Limite de 100 téléchargements atteinte."}
   val root=context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?:error("Stockage indisponible.")
   require(root.usableSpace>512_000_000L){"Espace insuffisant : libérez au moins 512 Mo."}
   val id=UUID.randomUUID().toString()

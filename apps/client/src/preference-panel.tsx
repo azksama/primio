@@ -117,7 +117,9 @@ export function Preferences({
       {section === 'player' && (
         <>
           <h2>{t('Lecture')}</h2>
-          <Toggle label={t('Mode nuit audio')} checked={!!settings.nightAudio} onChange={v => update('nightAudio', v)} />
+          <Toggle label={t('Bascule automatique')} checked={settings.autoSource!==false} onChange={v=>update('autoSource',v)}/>
+          <p className="muted">{t('En cas de coupure, reprendre au même instant avec une source compatible.')}</p>
+          <Toggle label={t('Normaliser le volume')} checked={!!settings.nightAudio} onChange={v => update('nightAudio', v)} />
           {!isDesktop() && (
             <Choice
               label={t('Lecteur par défaut')}
@@ -265,7 +267,7 @@ export function Preferences({
             onChange={(v) => update('downloadWifiOnly', v)}
           />
           <Toggle
-            label={t('Supprimer les téléchargements après visionnage')}
+            label={t('Supprimer les téléchargements manuels après visionnage')}
             checked={settings.deleteWatchedDownloads}
             onChange={(v) => update('deleteWatchedDownloads', v)}
           />

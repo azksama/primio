@@ -37,6 +37,9 @@ export function PluginConfigurationDialog({ plugin, settings, onSave, onClose, o
       <button className="icon" aria-label={t('Fermer')} disabled={saving} onClick={close}><X /></button>
     </header>
     <div className="plugin-configuration">
+      {draftPlugin&&<div className="extension-about"><small>{draftPlugin.author} · {draftPlugin.version}</small><p>{t(draftPlugin.description)}</p>
+        <button className="row" role="switch" aria-checked={draftPlugin.enabled!==false} onClick={()=>setPlugin({...draftPlugin,enabled:draftPlugin.enabled===false})}>
+          {t('Activer le plugin')}<span className={'switch '+(draftPlugin.enabled===false?'':'on')}><span/></span></button></div>}
       {draftPlugin ? <PluginConfiguration plugin={draftPlugin} settings={draftSettings} onSettings={setSettings} onUpdate={setPlugin}
         orderId={orderId} onOrder={setOrderId} onOpenPage={onOpenPage} onAddon={onAddon}
       /> : <Preferences section="skip" settings={draftSettings} onChange={setSettings} />}

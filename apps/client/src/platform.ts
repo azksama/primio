@@ -1,8 +1,11 @@
 import { t } from './i18n'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 export const API = 'https://primio-api.azks.fr'
-export const isAndroid = () => isTauri() && /Android/i.test(navigator.userAgent)
-export const isDesktop = () => isTauri() && !isAndroid()
+declare const __PRIMIO_ANDROID__: boolean
+export const androidBuild = typeof __PRIMIO_ANDROID__ !== 'undefined' && __PRIMIO_ANDROID__
+// Android WebViews can request a desktop user agent, particularly on tablets.
+export const isAndroid = () => androidBuild || (isTauri() && /Android/i.test(navigator.userAgent))
+export const isDesktop = () => !androidBuild && isTauri() && !isAndroid()
 export function scrollToTop() {
   if (isDesktop()) document.querySelector('.page-slide')?.scrollTo(0, 0)
   else window.scrollTo(0, 0)

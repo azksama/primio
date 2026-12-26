@@ -31,6 +31,17 @@
 @media(max-width:799px) {
   .cinema .search-toolbar {--search-control-size:44px;gap:8px}
   .cinema .search-toolbar .search-box {height:44px;min-height:44px;gap:4px;padding-left:9px}
+  .cinema .page-content:has(.search-filter-toggle[aria-expanded=true]) .browse-tools :is(.explorer-filters,.explorer-sort) {
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;margin:0;gap:10px
+  }
+  .cinema .browse-tools :is(.explorer-filters,.explorer-sort) > .choice {max-width:none;min-width:0}
+  .cinema .browse-tools :is(.explorer-filters,.explorer-sort) .choice>.row {
+    width:100%;max-width:none;justify-content:space-between;padding-inline:14px
+  }
+  .cinema .browse-tools .choice>.row>span.choice-value:first-child {width:100%;min-width:0;justify-content:space-between;max-width:100%}
+  .cinema .browse-tools .explorer-sort button.sort-direction {width:100%;min-width:0;padding:0 6px;font-size:.86rem}
+  .cinema .browse-tools .sort-direction span {min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .cinema .browse-tools .sort-direction svg {flex:none}
   .cinema .library-tools .library-filters {flex-wrap:wrap}
   .cinema .library-tools .choice>.row {width:100%}
 }

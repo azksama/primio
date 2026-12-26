@@ -27,15 +27,16 @@ document.addEventListener('contextmenu', event => {
   event.preventDefault()
   if (event.button === 2 && (event as PointerEvent).pointerType !== 'touch') event.stopPropagation()
 }, true)
-import { isAndroid } from './platform'
+import { androidBuild, isAndroid } from './platform'
+const Shell = androidBuild ? React.Fragment : DesktopShell
 if (isAndroid()) {
   document.documentElement.classList.add('native-android')
   document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover')
 }
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <DesktopShell>
+    <Shell>
       <ErrorBoundary><App /></ErrorBoundary>
-    </DesktopShell>
+    </Shell>
   </React.StrictMode>,
 )

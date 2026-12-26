@@ -23,8 +23,11 @@
  .desktop .window-actions button {width:39px}
 }
 @media(max-width:799px){
- .desktop:has(.nav-main) .window-bar {height:34px}
- .desktop:has(.nav-main) .cinema-nav {padding-top:32px;height:calc(var(--nav) + 32px)}
+ /* Reserve the first grid row only for narrow Windows layouts. */
+ html.desktop:has(.cinema-nav.nav-main) {--bar:36px}
+ html.desktop:has(.cinema-nav.nav-main) .window-bar {height:var(--bar)}
+ .desktop .cinema-nav.nav-main.nav-pill {top:var(--bar);height:var(--nav);padding-top:0}
+ .desktop .app:has(.nav-main.nav-pill) .page-slide {padding-bottom:calc(var(--pill-height) + var(--pill-offset) + 18px)}
 }
 /* GPU and CSS both blur the backdrop, leaving glyphs and hit targets sharp. */
 .scrolled .cinema-nav.nav-main {background:none;border-bottom:0}

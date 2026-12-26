@@ -129,6 +129,42 @@ try {
   await expect(page.locator('.detail-sections nav')).toBeVisible()
   expect(await scroll.evaluate(el=>el.scrollTop)).toBe(before)
   expect(errors).toEqual([])
+  for (const android of [true,false]) {
+    const compact=await browser.newPage({viewport:{width:390,height:860},hasTouch:android,
+      userAgent:android?'Mozilla/5.0 (Linux; Android 16) Mobile':undefined})
+    await prepareDiscoveryFixtures(compact)
+    await compact.goto(process.env.PRIMIO_UI_URL ?? 'http://127.0.0.1:1420')
+    await compact.locator('.bottom-nav button').nth(1).click()
+    await compact.locator('.search-filter-toggle').click()
+    await expect(compact.locator('.search-toolbar .random-draw')).toBeVisible()
+    for (const width of (android?[320,390,768,1024,1440]:[320,390,768])) {
+      await compact.setViewportSize({width,height:860})
+      await expect(compact.locator('.window-actions button')).toHaveCount(android?0:4)
+      if(android) {
+        await expect(compact.locator('.desktop-shell,.window-bar')).toHaveCount(0)
+        await expect(compact.locator('html')).toHaveClass(/native-android/)
+      }
+      if(width<800) {
+        const profile=await compact.locator('.nav-profile').boundingBox()
+        const bar=await compact.locator('.search-toolbar').boundingBox()
+        expect(profile.y+profile.height).toBeLessThanOrEqual(bar.y)
+        if(!android) {
+          const actions=await compact.locator('.window-actions').boundingBox()
+          expect(actions.y+actions.height).toBeLessThanOrEqual(profile.y)
+        }
+        const buttons=await compact.locator('.browse-tools :is(.explorer-filters,.explorer-sort) button.row,.browse-tools .sort-direction').all()
+        expect(buttons).toHaveLength(4)
+        for(const item of buttons) {
+          const box=await item.boundingBox()
+          expect(box.width).toBeCloseTo((bar.width-10)/2,0)
+          expect(box.x+box.width).toBeLessThanOrEqual(width)
+        }
+        if(process.env.PRIMIO_QA_OUT && width===390)
+          await compact.screenshot({path:process.env.PRIMIO_QA_OUT+'/'+(android?'android':'compact-windows')+'-390.png'})
+      }
+    }
+    await compact.close()
+  }
   console.log('PASS banner upgrade, fallback and cycle, fullscreen bridge, right click, stationary detail tabs and related scrolling')
 } finally {
   await browser.close()

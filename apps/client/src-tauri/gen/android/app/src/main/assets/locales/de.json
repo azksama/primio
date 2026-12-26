@@ -1079,5 +1079,19 @@
   "Je déteste": "Gefällt mir nicht",
   "Pourquoi ce titre ?": "Warum dieser Titel?",
   "Mes exclusions": "Ausgeblendete Titel",
-  "Mes univers": "Meine Filmwelten"
+  "Mes univers": "Meine Filmwelten",
+  "Ouvrir la fiche": "Details öffnen",
+  "Écouter": "Anhören",
+  "Réponse interrompue. Vérifiez votre connexion avant de réessayer.": "Antwort unterbrochen. Prüfe deine Verbindung und versuche es erneut.",
+  "Ce compte ne permet pas l’utilisation de ChatGPT dans Primio.": "Mit diesem Konto ist ChatGPT in Primio nicht verfügbar.",
+  "Ce modèle est indisponible. Choisissez un autre modèle.": "Dieses Modell ist nicht verfügbar. Wähle ein anderes Modell.",
+  "Ce choix n’a pas pu être enregistré.": "Auswahl konnte nicht gespeichert werden.",
+  "Chaque message et les titres cochés sont envoyés à OpenAI. Les échanges ne sont pas enregistrés par Primio.": "Deine Nachrichten und ausgewählten Titel werden an OpenAI gesendet. Primio speichert den Chat nicht.",
+  "Mémoriser pour ce profil sur cet appareil": "Für dieses Profil auf diesem Gerät merken",
+  "Les nouvelles entrées des rubriques autorisées seront incluses. Vous pouvez modifier ce choix dans Données partagées.": "Neue Titel in freigegebenen Kategorien werden einbezogen. Änderbar unter „Geteilte Daten“.",
+  "Valider effacera le choix mémorisé.": "Bestätigen löscht die gespeicherte Auswahl.",
+  "Votre choix vaut pour cette discussion.": "Deine Auswahl gilt nur für diesen Chat.",
+  "Enregistrer et autoriser": "Speichern und erlauben",
+  "Votre appareil transcrit la question et coupe le micro. Seul le texte est envoyé à ChatGPT. La lecture vocale utilise la voix de votre appareil.": "Dein Gerät transkribiert die Frage und schaltet das Mikrofon aus. Nur Text geht an ChatGPT. Zum Vorlesen wird die Stimme deines Geräts verwendet.",
+  "Lire les réponses à voix haute": "Antworten vorlesen"
 }

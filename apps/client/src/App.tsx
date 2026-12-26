@@ -1,4 +1,5 @@
 import { useProfilePin, PinSettings } from './profile-pin'
+import { QuickSearch } from './quick-search'
 import { applyTheme, resolveTheme } from './themes'
 import { useSwipeNavigation } from './swipe-navigation'
 import { BannerTitle, Brand, Navigation, Remaining, episodeCode, seasonLabel } from './cinema'
@@ -195,7 +196,6 @@ const Circles = panel(() => import('./circles').then(m => m.Circles))
 const HandoffControls = panel(() => import('./handoff-controls').then(m => m.HandoffControls))
 const Reviews = panel(() => import('./reviews').then(m => m.Reviews))
 const EmailVerification = panel(() => import('./email-verification').then(m => m.EmailVerification))
-const QuickSearch = panel(() => import('./quick-search').then(m => m.QuickSearch))
 const Downloads = panel(() => import('./downloads').then(m => m.Downloads))
 // These controls share SearchPanel's chunk and its single active status.
 // Rendering loading rows while idle would displace the catalog below.
@@ -306,7 +306,8 @@ export default function App() {
   const [selectedLibrary, setSelectedLibrary] = useState<string[]>([])
   const [selectingLibrary, setSelectingLibrary] = useState(false)
   const [quickAdd, setQuickAdd] = useState<{ meta: Meta; open: boolean }>()
-  const [quickSearch, setQuickSearch] = useState(false)
+  const [quickSearch, setQuickSearch] = useState<string | null>(null)
+  const queuedSearch = useRef(false)
   const [dockOpen, setDockOpen] = useState(false)
   const [collectionPicker, setCollectionPicker] = useState(false)
   useEffect(() => {
@@ -434,7 +435,7 @@ export default function App() {
     setSelectingLibrary(false)
     setCollectionPicker(false)
     setQuickAdd(undefined)
-    setQuickSearch(false)
+    setQuickSearch(null)
     setDockOpen(false)
     setCastTarget(null)
     setPluginConfiguration(null)
@@ -1097,23 +1098,30 @@ export default function App() {
           : 'Séance indisponible. Vérifiez le lien et votre connexion.'))
     } finally { startingCircle.current = false }
   }
-  useEffect(() => {
-    if (!unlocked) { setQuickSearch(false); setQuickAdd(undefined); setDockOpen(false); return }
+  useLayoutEffect(() => {
+    if (!unlocked) {
+      setQuickSearch(null); setQuickAdd(undefined); setDockOpen(false)
+      if (ready || restoreError) { queuedSearch.current = false; return }
+    } else if (queuedSearch.current) {
+      queuedSearch.current = false
+      setQuickSearch('')
+    }
     const shortcut = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !['f','k'].includes(e.key.toLowerCase())) return
       e.preventDefault()
       if (e.repeat || e.isComposing || document.querySelector('dialog[open]:not(.quick-search):not(.home-dock)')) return
+      if (!ready) { queuedSearch.current = true; return }
       setDockOpen(false)
       if (e.key.toLowerCase() === 'f') {
-        setQuickSearch(true)
+        setQuickSearch(v => v ?? '')
         document.querySelector<HTMLInputElement>('.quick-search input')?.select()
         return
       }
-      setQuickSearch(v => !v)
+      setQuickSearch(v => v === null ? '' : null)
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [unlocked])
+  }, [unlocked, ready, restoreError])
   useEffect(() => {
     if (!quickAdd || quickAdd.open) return
     const id = setTimeout(() => setQuickAdd(undefined), 9000)
@@ -2027,6 +2035,10 @@ export default function App() {
     () => [...releases.metas, ...collectionMetadata.metas],
     [releases.metas, collectionMetadata.metas],
   )
+  const searchItems = useMemo(() => [
+    ...state.progress.slice().sort((a,b) => b.updatedAt - a.updatedAt).slice(0,20),
+    ...state.library, ...libraryMetas, ...catalogue, ...animePool.items, ...[...home.results.values()].flat(),
+  ], [state.progress, state.library, libraryMetas, catalogue, animePool.items, home.results])
   useEffect(() => {
     if (!collectionMetadata.metas.length) return
     const full = new Map(collectionMetadata.metas.map(m => [collectionKey(m), m]))
@@ -3486,10 +3498,11 @@ export default function App() {
         )}
       </div>
       {ready && !onboarding && !profileGate && !profileLocked && (
-        <Navigation circleName={boundCircle?.name} search={()=>setQuickSearch(true)} quickAccess={()=>setDockOpen(true)} circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
+        <Navigation circleName={boundCircle?.name} search={()=>setQuickSearch('')} quickAccess={()=>setDockOpen(true)} circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
-      {unlocked && isTauri() && !dockOpen && !quickSearch && !sourceTarget && !invitation && !circles && !authOpen &&
-        <ChatButton key={'conversation:'+playbackScope} state={state} scope={playbackScope} enriched={libraryMetas} configure={()=>navigate('integrations')}/>}
+      {unlocked && isTauri() && !dockOpen && quickSearch === null && !sourceTarget && !invitation && !circles && !authOpen &&
+        <ChatButton key={'conversation:'+playbackScope} state={state} scope={playbackScope} enriched={libraryMetas}
+          items={searchItems} open={m=>void details(m)} search={setQuickSearch} configure={()=>navigate('integrations')}/>}
       {unlocked && token && !expired && boundCircle && !circles && !sourceTarget && !invitation && !playback &&
         <CircleSession key={boundCircle.id} room={boundCircle} token={token} detach={bindCircle}
           open={()=>showCircles()} join={code=>setInvitation({code})}/>}
@@ -4037,9 +4050,9 @@ export default function App() {
           <p className="muted">{t('Aperçu navigateur · lecteur HTML5')}</p>
         </Dialog>
       )}
-      {unlocked && quickSearch && <QuickSearch addons={catalogAddons}
-        items={[...state.progress.slice().sort((a,b) => b.updatedAt - a.updatedAt).slice(0,20), ...state.library, ...catalogue]}
-        onClose={() => setQuickSearch(false)} onOpen={m => { setQuickSearch(false); void details(m) }} />}
+      {unlocked && quickSearch !== null && <QuickSearch addons={catalogAddons} initialQuery={quickSearch}
+        connecting={addonsLoading} unavailable={!!providers.unavailable.length} retryProviders={providers.retry}
+        items={searchItems} onClose={() => setQuickSearch(null)} onOpen={m => { setQuickSearch(null); void details(m) }} />}
       {unlocked && quickAdd && saved(quickAdd.meta) && (quickAdd.open
         ? <AddToCollection state={state} setState={setState} items={[collectionKey(quickAdd.meta)]} onClose={() => setQuickAdd(undefined)} />
         : <div className="quick-add" role="status">

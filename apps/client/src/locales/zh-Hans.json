@@ -1079,5 +1079,19 @@
   "Je déteste": "不喜欢",
   "Pourquoi ce titre ?": "为什么推荐这部作品？",
   "Mes exclusions": "排除列表",
-  "Mes univers": "我的系列"
+  "Mes univers": "我的系列",
+  "Ouvrir la fiche": "打开详情",
+  "Écouter": "朗读",
+  "Réponse interrompue. Vérifiez votre connexion avant de réessayer.": "回复中断。请检查连接后重试。",
+  "Ce compte ne permet pas l’utilisation de ChatGPT dans Primio.": "此账号无法在 Primio 中使用 ChatGPT。",
+  "Ce modèle est indisponible. Choisissez un autre modèle.": "此模型不可用。请选择其他模型。",
+  "Ce choix n’a pas pu être enregistré.": "无法保存此选项。",
+  "Chaque message et les titres cochés sont envoyés à OpenAI. Les échanges ne sont pas enregistrés par Primio.": "消息和已选作品会发送给 OpenAI。Primio 不保存对话。",
+  "Mémoriser pour ce profil sur cet appareil": "在此设备上记住当前个人资料的选择",
+  "Les nouvelles entrées des rubriques autorisées seront incluses. Vous pouvez modifier ce choix dans Données partagées.": "将包含已授权类别中的新作品。可在共享数据中更改。",
+  "Valider effacera le choix mémorisé.": "确认后将清除已保存的选择。",
+  "Votre choix vaut pour cette discussion.": "仅对本次对话生效。",
+  "Enregistrer et autoriser": "保存并允许",
+  "Votre appareil transcrit la question et coupe le micro. Seul le texte est envoyé à ChatGPT. La lecture vocale utilise la voix de votre appareil.": "设备会转写问题并关闭麦克风。仅将文字发送给 ChatGPT。朗读使用设备语音。",
+  "Lire les réponses à voix haute": "朗读回复"
 }

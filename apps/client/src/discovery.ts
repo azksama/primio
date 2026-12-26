@@ -186,7 +186,9 @@ export async function discoveryPool(
   const targets = types.flatMap((kind) =>
     catalogTargets(addons, kind, choice, query, kind === 'anime', '').slice(0, 2),
   )
-  let first = true
+  // Home shelves need only the first paint. A title search may have no match
+  // in the first response, so publish subsequent pages in provider order too.
+  const pages: Meta[][] = []
   const results = await Promise.allSettled(
     targets.map(async (target) =>
       (
@@ -195,16 +197,16 @@ export async function discoveryPool(
           target.catalog.type,
           target.catalog.id,
           query ? { search: query } : undefined,
-          type === 'anime' && !!target.anime,
+          (!!query && !!preview) || (type === 'anime' && !!target.anime),
         )
       )
         .slice(0, 100)
         .map((m) => (target.anime ? { ...m, category: 'anime' as const } : m)),
-    ).map(async request => {
+    ).map(async (request, index) => {
       const items = await request
-      if (preview && first && items.length) {
-        first = false
-        preview(items)
+      if (preview && (query || !pages.length) && items.length) {
+        pages[index] = items
+        preview(pages.flat())
       }
       return items
     }

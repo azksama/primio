@@ -39,7 +39,7 @@ export function PosterPreview({meta,open,play,why,render}:{meta:Meta;play:(m:Met
     {meta.description&&<span>{meta.description}</span>}
     <div>
       <button onClick={()=>{hide();play(meta)}}><Play size={16} fill="currentColor"/>{t('Regarder')}</button>
-      <button onClick={()=>{hide();open(meta)}}><Info size={16}/>{t('Fiche')}</button>
+      <button className="peek-details" onClick={()=>{hide();open(meta)}}><Info size={16}/>{t('Fiche')}</button>
       {why&&<button title={t('Pourquoi ce titre ?')} aria-label={t('Pourquoi ce titre ?')} onClick={()=>{hide();why()}}><CircleHelp size={18}/></button>}
     </div>
     </aside>,document.body)}</>

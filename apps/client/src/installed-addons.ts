@@ -26,17 +26,34 @@ export function useInstalledAddons(installed: UserState['addons'], ready: boolea
       const retained = new Map([...previous].filter(([url]) => installed.some(a => a.url === url)))
       return retained.size === previous.size ? previous : retained
     })
-    async function probe(urls: string[], retry: boolean) {
-      const results = await Promise.allSettled(urls.map(inspectAddon))
-      if (cancelled) return
-      const missing = urls.filter((_, index) => results[index].status === 'rejected')
-      if (missing.length < urls.length) setManifests(previous => {
-        const next = new Map(previous)
-        results.forEach((result, index) => {
-          if (result.status === 'fulfilled') next.set(urls[index], result.value)
-        })
-        return next
+    // Let search and details use the first manifest immediately. Coalesce the
+    // rest so a large installation doesn't repeatedly restart every shelf.
+    const pending = new Map<string, Addon>()
+    let flushTimer: number | undefined
+    let first = true
+    function flush() {
+      window.clearTimeout(flushTimer)
+      flushTimer = undefined
+      if (cancelled || !pending.size) return
+      const updates = [...pending]
+      pending.clear()
+      setManifests(previous => {
+        const changed = updates.filter(([url, a]) =>
+          JSON.stringify(previous.get(url)?.manifest) !== JSON.stringify(a.manifest))
+        return changed.length ? new Map([...previous, ...changed]) : previous
       })
+    }
+    async function probe(urls: string[], retry: boolean) {
+      const results = await Promise.allSettled(urls.map(async url => {
+        const addon = await inspectAddon(url)
+        if (cancelled) return
+        pending.set(url, addon)
+        if (first) { first = false; flush() }
+        else flushTimer ??= window.setTimeout(flush, 120)
+      }))
+      if (cancelled) return
+      flush()
+      const missing = urls.filter((_, index) => results[index].status === 'rejected')
       // Healthy sources are usable immediately. Retry only failed reads.
       if (retry && missing.length) {
         timer = window.setTimeout(() => void probe(missing, false), 1200)
@@ -44,7 +61,7 @@ export function useInstalledAddons(installed: UserState['addons'], ready: boolea
       if (!retry || missing.length < urls.length) setLoading(false)
     }
     if (online && enabled.length) void probe(enabled.map(a => a.url), true)
-    return () => { cancelled = true; window.clearTimeout(timer) }
+    return () => { cancelled = true; window.clearTimeout(timer); window.clearTimeout(flushTimer) }
   }, [key, ready, online, attempt])
 
   // Reuse a successful manual/periodic health check without another network request.

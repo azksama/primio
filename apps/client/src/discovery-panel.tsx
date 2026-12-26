@@ -198,7 +198,7 @@ export function SearchSuggestions({
       return
     }
     const timer = setTimeout(() => {
-      void discoveryPool(addons, query, library, category).then((items) => {
+      const publish = (items: Meta[]) => {
         if (active)
           setItems(
             items
@@ -206,7 +206,9 @@ export function SearchSuggestions({
               .sort((a, b) => fuzzyScore(b.name, query) - fuzzyScore(a.name, query))
               .slice(0, 6),
           )
-      }).catch(() => { if (active) setItems([]) })
+      }
+      void discoveryPool(addons, query, library, category, 'all', false, publish)
+        .then(publish).catch(() => { if (active) setItems([]) })
     }, 300)
     return () => {
       active = false
@@ -315,11 +317,21 @@ export function UniversalSearch({
     setError(false)
     setMatches([])
     void (async () => {
-      let pool = await discoveryPool(addons, parsed.query, library, combined.type, choice)
+      const preview = (items: Meta[]) => {
+        if (!active || parsed.similar || !parsed.query) return
+        const titles = [...new Map([...library, ...items].map(m => [m.type+':'+m.id,m])).values()]
+          .filter(m => fuzzyScore(m.name, parsed.query) > 0)
+        if (titles.length) setMatches(titles)
+      }
+      preview([])
+      let pool = await discoveryPool(addons, parsed.query, library, combined.type, choice, false, parsed.query ? preview : undefined)
+      if (!active) return
       const seeds = pool.filter((m) => fuzzyScore(m.name, parsed.query) > 0).slice(0, 3)
       if (parsed.similar || !pool.some((m) => fuzzyScore(m.name, parsed.query) > 0))
         pool = [...pool, ...(await discoveryPool(addons, '', [], combined.type, choice))]
-      pool = await enrichDiscovery(addons, pool, 36)
+      if (!active) return
+      pool = await enrichDiscovery(addons, pool, 36, () => active)
+      if (!active) return
       const unique = [...new Map(pool.map((m) => [m.type + ':' + m.id, m])).values()]
       const fullSeeds = unique.filter((m) => seeds.some((s) => s.id === m.id))
       const filtered = unique.filter(
@@ -368,7 +380,7 @@ export function UniversalSearch({
             .join(' · ')}
         </p>
       )}
-      {busy ? (
+      {busy && !items.length ? (
         <p role="status">{t('Recherche…')}</p>
       ) : error ? (
         <p role="alert">{t('Impossible de charger les catalogues. Réessayez.')}</p>

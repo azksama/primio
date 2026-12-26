@@ -1079,5 +1079,19 @@
   "Je déteste": "嫌い",
   "Pourquoi ce titre ?": "この作品をおすすめする理由",
   "Mes exclusions": "除外リスト",
-  "Mes univers": "マイコレクション"
+  "Mes univers": "マイコレクション",
+  "Ouvrir la fiche": "詳細を開く",
+  "Écouter": "読み上げる",
+  "Réponse interrompue. Vérifiez votre connexion avant de réessayer.": "応答が中断されました。接続を確認してから再試行してください。",
+  "Ce compte ne permet pas l’utilisation de ChatGPT dans Primio.": "このアカウントではPrimioでChatGPTを利用できません。",
+  "Ce modèle est indisponible. Choisissez un autre modèle.": "このモデルは利用できません。別のモデルを選んでください。",
+  "Ce choix n’a pas pu être enregistré.": "設定を保存できませんでした。",
+  "Chaque message et les titres cochés sont envoyés à OpenAI. Les échanges ne sont pas enregistrés par Primio.": "メッセージと選択した作品はOpenAIに送信されます。Primioは会話を保存しません。",
+  "Mémoriser pour ce profil sur cet appareil": "この端末のこのプロフィールで選択を保存",
+  "Les nouvelles entrées des rubriques autorisées seront incluses. Vous pouvez modifier ce choix dans Données partagées.": "許可したカテゴリの新しい作品も含まれます。共有データから変更できます。",
+  "Valider effacera le choix mémorisé.": "確定すると保存した選択を削除します。",
+  "Votre choix vaut pour cette discussion.": "この会話にのみ適用されます。",
+  "Enregistrer et autoriser": "保存して許可",
+  "Votre appareil transcrit la question et coupe le micro. Seul le texte est envoyé à ChatGPT. La lecture vocale utilise la voix de votre appareil.": "端末が質問を文字に変換してマイクをオフにします。ChatGPTに送るのはテキストだけです。端末の音声で読み上げます。",
+  "Lire les réponses à voix haute": "回答を読み上げる"
 }

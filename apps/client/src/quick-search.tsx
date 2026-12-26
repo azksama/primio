@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X, CornerDownLeft } from 'lucide-react'
 import { DialogShell } from './dialog-shell'
 import { MediaImage } from './media-image'
@@ -9,28 +9,43 @@ import type { Addon, Meta } from './types'
 
 const normalize = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
-export function QuickSearch({ addons, items, onOpen, onClose }: {
+export function QuickSearch({ addons, items, initialQuery, connecting, unavailable, retryProviders, onOpen, onClose }: {
   addons: Addon[]; items: Meta[]; onOpen: (item: Meta) => void; onClose: () => void
+  initialQuery: string; connecting: boolean; unavailable: boolean; retryProviders: () => void
 }) {
-  const [query, setQuery] = useState('')
-  const [remote, setRemote] = useState<{ term: string; items: Meta[] }>()
+  const [query, setQuery] = useState(initialQuery)
+  const [remote, setRemote] = useState<{ term: string; items: Meta[]; done: boolean; failed?: boolean }>()
+  const [attempt, retry] = useState(0)
   const [index, setIndex] = useState(0)
   const term = query.trim()
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (term.length < 2) return
+    setRemote(undefined)
+    if (term.length < 2 || !addons.length) return
     let current = true
     const id = setTimeout(() => {
-      void discoveryPool(addons, term).then(items => {
-        if (current) setRemote({ term, items: items.filter(m => fuzzyScore(m.name,term)>0) })
-      }, () => { if (current) setRemote({ term, items: [] }) })
-    }, 250)
+      const publish = (items: Meta[], done: boolean) => {
+        if (current) setRemote({ term, items, done })
+      }
+      void discoveryPool(addons, term, [], undefined, 'all', true, items => publish(items, false))
+        .then(items => publish(items, true), () => {
+          if (current) setRemote({ term, items: [], done: true, failed: true })
+        })
+    }, 160)
     return () => { current = false; clearTimeout(id) }
-  }, [term, addons])
-  const local = term ? items.filter(m => normalize(m.name).includes(normalize(term))) : []
-  const all = [...local, ...(remote?.term === term ? remote.items : [])]
-    .sort((a,b) => term ? fuzzyScore(b.name,term) - fuzzyScore(a.name,term) : 0)
-  const choices = groupAnimeCards([...new Map(all.map(m => [m.type + ':' + m.id, m])).values()]).slice(0, 10)
+  }, [term, addons, attempt])
+  const current = remote?.term === term ? remote : undefined
+  const choices = useMemo(() => {
+    if (!term) return []
+    const needle = normalize(term)
+    const local = items.filter(m => normalize(m.name).includes(needle))
+    const unique = new Map([...local, ...(current?.items ?? [])].map(m => [m.type + ':' + m.id, m]))
+    const sorted = [...unique.values()].map(m => ({ m, score: fuzzyScore(m.name,term) }))
+      .filter(({score}) => score > 0).sort((a,b) => b.score - a.score).map(({m}) => m)
+    return groupAnimeCards(sorted).slice(0, 10)
+  }, [items, current, term])
+  const searching = term.length >= 2 && (connecting || (!!addons.length && !current?.done))
+  const failed = term.length >= 2 && (current?.failed || unavailable)
   const active = Math.max(0, Math.min(index, choices.length - 1))
   useEffect(() => {
     ref.current?.children[active]?.scrollIntoView({ block: 'nearest' })
@@ -52,7 +67,10 @@ export function QuickSearch({ addons, items, onOpen, onClose }: {
         }} />
       <button className="icon" aria-label={t('Fermer')} onClick={onClose}><kbd>{t('Échap')}</kbd><X /></button>
     </div>
-    {term && !choices.length && <p className="muted" role="status">{t(term.length >= 2 && remote?.term !== term ? 'Chargement…' : 'Aucun résultat')}</p>}
+    {term && !choices.length && (!searching && failed ?
+      <div role="alert" className="quick-failure">{t('Impossible de charger les catalogues. Réessayez.')}
+        <button className="secondary" onClick={()=>{if(unavailable)retryProviders();retry(n=>n+1)}}>{t('Réessayer')}</button></div>
+      : <p className="muted" role="status">{t(searching ? 'Recherche…' : 'Aucun résultat')}</p>)}
     <div ref={ref} id="quick-results" role="listbox" aria-label={t('Recherche rapide')}>
       {choices.map((m, i) => <button key={m.type + ':' + m.id} role="option" id={'quick-' + i}
         tabIndex={-1} aria-selected={active === i} onClick={() => onOpen(m)}>

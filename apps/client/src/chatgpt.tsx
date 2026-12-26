@@ -1,18 +1,37 @@
 import { Choice } from './components'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import { Dialog } from './app-ui'
 import { t } from './i18n'
 import { openLink } from './platform'
 import type { Meta } from './types'
 
-export type Connection = { connected: boolean; email?: string; allowed?: boolean; revoked?: boolean; welcome?: boolean }
+export type Sharing = { sections: number[]; hidden: string[] }
+export type Connection = { connected: boolean; email?: string; allowed?: boolean; revoked?: boolean; welcome?: boolean; sharing?: Sharing | null; readAloud?: boolean }
 export type Model = { id: string; name: string }
-export const request = <T,>(scope: string, action: string, data?: object) =>
-  invoke<T>('chatgpt', { scope, action, data: data ?? null })
+export const request = <T,>(scope: string, action: string, data?: object, onText?: (chunk: string) => void) =>
+  invoke<T>('chatgpt', { scope, action, data: data ?? null, channel: new Channel<string>(onText) })
+
+// Never cache credentials, chat text or a failed model request. Always check
+// the native session before using this short-lived catalog.
+let catalog: { scope: string; expires: number; list: Promise<Model[]> } | undefined
+export function availableModels(scope: string) {
+  if (catalog?.scope === scope && catalog.expires > Date.now()) return catalog.list
+  const list = request<Model[]>(scope, 'models').then(models => {
+    if (!models.length) throw Error()
+    return models
+  })
+  catalog = { scope, expires: Date.now()+120000, list }
+  void list.catch(() => { if (catalog?.list === list) catalog = undefined })
+  return list
+}
 export function problem(error: unknown) {
   switch (error) {
     case 'limit': return t('Limite ChatGPT atteinte')
+    case 'network':
+    case 'incomplete': return t('Réponse interrompue. Vérifiez votre connexion avant de réessayer.')
+    case 'ineligible': return t('Ce compte ne permet pas l’utilisation de ChatGPT dans Primio.')
+    case 'model': return t('Ce modèle est indisponible. Choisissez un autre modèle.')
     case 'login': return t('Reconnectez-vous à ChatGPT.')
     case 'permission': return t('Autorisez l’utilisation de votre forfait ChatGPT.')
     case 'denied': return t('Connexion annulée')
@@ -35,6 +54,7 @@ export function ChatSettings({ scope }: { scope: string }) {
     return () => {current = false}
   }, [scope])
   async function change(action: string) {
+    catalog = undefined
     setBusy(true)
     setNotice('')
     try {
@@ -96,7 +116,7 @@ function PickDialog({ scope,liked,covers,options,renderItem,configure,onClose }:
       const account = await request<Connection>(scope, 'status')
       if (!current) return
       if (!account?.connected || !account.allowed) {setConfig(true); return}
-      const list = await request<Model[]>(scope,'models')
+      const list = await availableModels(scope)
       if (!current) return
       if (!list.length) throw Error()
       setModels(list)

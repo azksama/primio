@@ -55,6 +55,13 @@ class MainActivity:TauriActivity(),PrimioThemeOwner {
     val engine=reader
     if(status!=android.speech.tts.TextToSpeech.SUCCESS||engine==null||engine.setLanguage(java.util.Locale.forLanguageTag(language))<0)finish(false)
     else{
+     // Keep the installed regional voice, preferring higher quality offline variants.
+     runCatching {
+      val region=engine.voice?.locale ?: java.util.Locale.forLanguageTag(language)
+      engine.voices?.filter { it.locale==region && !it.isNetworkConnectionRequired &&
+       !it.features.orEmpty().contains(android.speech.tts.TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+       ?.maxByOrNull { it.quality }?.let { engine.voice=it }
+     }
      engine.setOnUtteranceProgressListener(object:android.speech.tts.UtteranceProgressListener(){
       override fun onStart(id:String?){}
       override fun onDone(id:String?){finish(true)}

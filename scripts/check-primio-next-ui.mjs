@@ -19,20 +19,42 @@ try {
     await prepareDiscoveryFixtures(page)
     await page.addInitScript(()=>{
       window.__requests = []
+      const permissions = new Map()
+      window.__modelChecks = 0
+      window.__spoken = []
+      window.__speechEnabled = false
       const original=window.__TAURI_INTERNALS__.invoke
       window.__TAURI_INTERNALS__.invoke=async(command,args={})=>{
         if (command==='chatgpt') {
-          if(args.action==='status')return {connected:true,allowed:true}
-          if(args.action==='models')return [{id:'test',name:'Test'}]
+          if(args.action==='status')return {connected:true,allowed:true,sharing:permissions.get(args.scope),readAloud:window.__speechEnabled}
+          if(args.action==='models') {
+            ++window.__modelChecks
+            return [{id:'test',name:'Test'}]
+          }
+          if(args.action==='sharing'){
+            if (window.__denyWrite) throw 'vault'
+            permissions.set(args.scope,args.data.choice)
+            return {}
+          }
+          if(args.action==='speech'){
+            window.__speechEnabled=args.data.enabled
+            return {}
+          }
           if(args.action==='chat'){
             window.__requests.push(args.data)
             if(args.data.messages.at(-1)==='offline')throw 'network'
+            if(args.data.messages.at(-1)==='picks'){
+              args.channel.onmessage('Voici mes choix…')
+              await new Promise(resolve=>{window.__finishAnswer=resolve})
+              return 'Trois pistes pour ce soir.\n\n1. **QA Movie 0** (1995) — Un film pour son atmosphère et ses personnages.\n2. Tulsa King — Une autre histoire de pouvoir et de loyauté.\n3. **QA Series 1** (1995) — Une série au rythme plus posé.'
+            }
             return 'Sample reply '+window.__requests.length
           }
           throw Error('Unexpected chat action')
         }
         if(command==='voice_search')return 'Voice question'
-        if(command==='voice_reply'||command==='stop_dictation')return null
+        if(command==='voice_reply'){if(args.text)window.__spoken.push(args.text);return null}
+        if(command==='stop_dictation')return null
         return original(command,args)
       }
     })
@@ -51,6 +73,15 @@ try {
       await capture('hover')
       await page.keyboard.press('Escape')
       await expect(page.locator('.movie-peek')).toHaveCount(0)
+      await page.mouse.move(1,1)
+      await poster.hover()
+      await expect(peek).toBeVisible()
+      const title=await peek.locator('strong').innerText()
+      const image=await peek.locator('.media-image').boundingBox()
+      await page.mouse.click(image.x+20,image.y+20)
+      await expect(page.locator('.feature-detail')).toContainText(title)
+      await expect(peek).toHaveCount(0)
+      await page.keyboard.press('Escape')
     }
     await launch.click()
     const panel=page.locator('dialog.conversation')
@@ -102,6 +133,75 @@ try {
     await launch.click()
     await expect(panel.locator('.reply')).toHaveCount(0)
     await expect(button('Shared data 0')).toBeVisible()
+    await expect(button('Voice mode')).toBeEnabled()
+    await input.fill('Remember')
+    await input.press('Enter')
+    await panel.locator('.chat-check input').first().check()
+    await panel.locator('summary').click()
+    await labels.first().locator('input').uncheck()
+    await panel.locator('.chat-remember input').check()
+    await page.evaluate(()=>{window.__denyWrite=true})
+    await button('Save and allow').click()
+    await expect(panel.getByRole('alert')).toBeVisible()
+    expect(await snapshots()).toHaveLength(4)
+    await page.evaluate(()=>{window.__denyWrite=false})
+    await button('Save and allow').click()
+    await expect(panel.locator('.reply')).toHaveCount(1)
+    await panel.locator('header .icon').last().click()
+    await launch.click()
+    await expect(button('Voice mode')).toBeEnabled()
+    await input.fill('picks')
+    await input.press('Enter')
+    await expect(panel.locator('.chat-stream')).toHaveText('Voici mes choix…')
+    await page.evaluate(()=>window.__finishAnswer())
+    await expect(panel.locator('.chat-title')).toHaveCount(3)
+    await expect(panel.locator('.chat-title img')).toHaveCount(2)
+    expect((await snapshots()).at(-1).context).toEqual(voice.context)
+    expect(await page.evaluate(()=>window.__modelChecks)).toBe(1)
+    expect(await page.evaluate(()=>window.__spoken)).toEqual([])
+    expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(3)
+    await capture('picks')
+    await button('Search · Tulsa King').click()
+    await expect(page.locator('.quick-search input')).toHaveValue('Tulsa King')
+    await page.keyboard.press('Escape')
+    await launch.click()
+    await expect(button('Voice mode')).toBeEnabled()
+    await input.fill('picks')
+    await input.press('Enter')
+    await expect(panel.locator('.chat-stream')).toBeVisible()
+    await page.evaluate(()=>window.__finishAnswer())
+    await button('Open details · QA Movie 0').click()
+    await expect(page.locator('.feature-detail')).toContainText('QA Movie 0')
+    await launch.click()
+    await button('Shared data').click()
+    await expect(panel.locator('.chat-remember input')).toBeChecked()
+    await button('Continue without sharing').click()
+    await expect(button('Shared data 0')).toBeVisible()
+    await panel.locator('header .icon').last().click()
+    await launch.click()
+    await expect(button('Voice mode')).toBeEnabled()
+    if(mobile){
+      await button('Voice mode').click()
+      await expect(panel.getByLabel('Read replies aloud')).not.toBeChecked()
+      await panel.getByLabel('Read replies aloud').check()
+      await button('Enable microphone').click()
+      await expect.poll(()=>page.evaluate(()=>window.__spoken.length)).toBe(1)
+      await button('Transcript').click()
+    }
+    await input.fill('private')
+    await input.press('Enter')
+    await expect(panel.locator('.reply')).toHaveCount(mobile?2:1)
+    expect((await snapshots()).at(-1).context).toEqual([])
+    await button('Shared data').click()
+    await panel.locator('.chat-remember input').uncheck()
+    await button('Continue without sharing').click()
+    await expect(button('Shared data 0')).toBeVisible()
+    await panel.locator('header .icon').last().click()
+    await launch.click()
+    await expect(button('Voice mode')).toBeEnabled()
+    await input.fill('permission reset')
+    await input.press('Enter')
+    await expect(button('Allow for this chat')).toBeDisabled()
     expect(errors).toEqual([])
     console.log('Conversation, privacy, voice and network error checked at '+width)
     await page.close()

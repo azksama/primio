@@ -75,7 +75,32 @@ dialog.conversation[open] {display:flex;flex-direction:column;gap:14px;width:min
 .conversation section {flex:1;overflow:auto;min-height:0;overscroll-behavior:contain}
 .conversation h2 {font-size:1.45rem;font-weight:700;letter-spacing:-.03em;margin:28px 0 6px}
 .conversation p {color:var(--muted);overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.55;margin-top:8px}
-.conversation p:is(.reply,.question){color:inherit;margin:14px 0}
+.conversation p.question,.conversation article.reply {color:inherit;margin:14px 0}
+.conversation article.reply {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:2px 3px 4px;line-height:1.5}
+.conversation :is(.reply p, .chat-stream) {color:inherit;margin:0;padding:4px 1px;overflow-wrap:anywhere}
+.conversation .chat-title {
+  display:grid;grid-template-columns:auto minmax(0,1fr) 18px;gap:12px;align-items:center;width:100%;
+  padding:12px;text-align:left;border-radius:18px;border:1px solid #ffffff12;background:#ffffff07;
+  transition:background .16s ease,border-color .16s ease
+}
+.conversation .chat-title:is(:hover,:focus-visible) {background:#ffffff10;border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+.conversation .chat-title .media-image {width:56px;aspect-ratio:2/3;align-self:start;overflow:hidden;border-radius:10px}
+.conversation .chat-title .media-image img {width:100%;height:100%;object-fit:cover}
+.conversation .chat-order {display:grid;place-items:center;align-self:start;width:40px;height:40px;font-size:.98rem;font-weight:700;font-variant-numeric:tabular-nums;border:1px solid color-mix(in srgb,var(--accent) 12%,transparent);border-radius:13px;color:var(--accent-ui);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.conversation .chat-title-text {display:grid;min-width:0;gap:3px;overflow-wrap:anywhere}
+.conversation .chat-title-text>strong {font-size:1.01rem;line-height:1.3;letter-spacing:-.02em;color:var(--text)}
+.conversation .chat-title-text small {font-size:.77rem;line-height:1.4;color:var(--accent-ui)}
+.conversation .chat-title-text>span {font-size:.91rem;line-height:1.45;color:var(--muted)}
+.conversation .chat-title svg {color:var(--muted)}
+.conversation .chat-title:is(:hover,:focus-visible) svg {color:var(--accent-ui)}
+.conversation .chat-remember {border-top:1px solid var(--line);padding:4px 0}
+.conversation .chat-remember .chat-check {border:0;min-height:44px;font-weight:600;line-height:1.3}
+.conversation .chat-remember small {display:block;line-height:1.4;color:var(--muted)}
+.conversation .voice-view .chat-check {margin-top:16px;border:0}
+.conversation .voice-view .secondary {margin-top:16px;display:inline-flex;align-items:center;gap:9px}
+.conversation .voice-view .secondary svg {width:18px}
+.conversation .chat-stream {max-height:12em;overflow:auto;overscroll-behavior:contain}
+.conversation .chat-stream::after {content:"";display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:var(--accent-ui)}
 .conversation p.question {border-radius:18px 18px 5px 18px;background:var(--raised);width:fit-content;max-width:86%;margin-left:auto;padding:11px 16px}
 .conversation .chat-prompt {width:100%;padding:16px;text-align:left;line-height:1.42;overflow-wrap:anywhere;margin-top:12px;border-radius:18px;border:1px solid var(--line);background:#ffffff06}
 .conversation .chat-prompt:hover {background:var(--raised)}
@@ -89,7 +114,10 @@ dialog.conversation[open] {display:flex;flex-direction:column;gap:14px;width:min
 .chat-tools select {max-width:40%;text-overflow:ellipsis}
 .conversation form {background:var(--raised);padding:6px;border-radius:22px;border:1px solid var(--line)}
 .conversation form input {color:var(--text);min-width:0;flex:1;border:0;background:none;font:inherit;padding-left:9px}
-.conversation form:focus-within {border-color:var(--accent)}
+.conversation form:focus-within {border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 12%,transparent)}
+dialog.conversation form input:focus-visible {outline:none;box-shadow:none}
+.conversation .chat-title:focus-visible {outline-offset:-2px}
+.conversation .chat-remember+.primary,.conversation .primary+.secondary {margin-top:0}
 .conversation .voice-view {display:flex;flex-direction:column;align-items:center;text-align:center;padding:35px 8px 0}
 .voice-view .voice-orb {flex:none;display:grid;place-items:center;width:142px;height:142px;background:radial-gradient(circle at 30% 30%,#fdce6954,#ffc44f09);border-radius:50%;box-shadow:0 0 70px #ffbd4421,inset 0 0 2px #ffe2a1}
 .voice-orb .chat-logo {width:86px}
@@ -98,6 +126,13 @@ dialog.conversation[open] {display:flex;flex-direction:column;gap:14px;width:min
 }
 @keyframes speech-glow {to{box-shadow:0 0 80px #ffbd446b,inset 0 0 34px #ffdb7c55;transform:scale(1.05)}}
 @media (max-width:760px){
+  .conversation .chat-title {padding:10px;gap:10px}
+  .conversation .chat-title .media-image {width:48px}
+  .conversation .chat-order {width:32px;height:34px;border-radius:10px;font-size:.9rem}
+  .conversation .chat-tools {gap:4px}
+  .conversation .chat-tools button {text-align:left;gap:5px}
+  .conversation .chat-tools select {max-width:36%}
+  .conversation .voice-actions {flex-wrap:wrap}
   .cinema .conversation-launch {width:48px;height:48px;right:16px;bottom:calc(94px + env(safe-area-inset-bottom))}
   .conversation-launch img {width:46px}
   dialog.conversation[open]{padding:14px 16px calc(18px + env(safe-area-inset-bottom));max-height:calc(100dvh - env(safe-area-inset-top) - 8px);height:94dvh;width:100%;max-width:100%;margin:auto 0 0;border-radius:26px 26px 0 0}
@@ -130,7 +165,10 @@ dialog.circles-dialog[open]:has(.watch-banner) {position:relative;max-width:728p
 .movie-peek button {display:flex;align-items:center;justify-content:center;gap:8px;flex:auto;background:var(--raised);font-size:.92rem;font-weight:650;border-radius:12px;min-height:42px}
 .movie-peek button:first-child {background:var(--accent);color:#110f0b}
 .movie-peek button[aria-label] {flex:0 0 42px}
-.movie-peek button:is(:hover,:focus-visible) {filter:brightness(1.2)}
+.movie-peek .peek-details::after {content:"";position:absolute;inset:0;cursor:pointer;border-radius:20px}
+.movie-peek button:not(.peek-details) {position:relative;z-index:1}
+.movie-peek button:not(.peek-details):is(:hover,:focus-visible) {filter:brightness(1.2)}
+.movie-peek .peek-details:is(:hover,:focus-visible) {background:#ffffff20}
 .universe-hero .universe-actions {display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:14px 0 0}
 .universe-hero .universe-actions>button {margin:0;width:auto;min-height:46px}
 .universe-hero .universe-actions .secondary {color:white;background:#17191eba;backdrop-filter:blur(16px);border:1px solid #fff3}

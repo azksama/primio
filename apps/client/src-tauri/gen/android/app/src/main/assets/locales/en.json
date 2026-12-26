@@ -1273,5 +1273,19 @@
   "Vos collections et votre progression seront conservées.": "Your collections and viewing progress will be kept.",
   "Suivre": "Follow",
   "Suivi": "Following",
-  "Fiche": "Details"
+  "Fiche": "Details",
+  "Ouvrir la fiche": "Open details",
+  "Écouter": "Listen",
+  "Réponse interrompue. Vérifiez votre connexion avant de réessayer.": "The response was interrupted. Check your connection before trying again.",
+  "Ce compte ne permet pas l’utilisation de ChatGPT dans Primio.": "This account can’t use ChatGPT in Primio.",
+  "Ce modèle est indisponible. Choisissez un autre modèle.": "This model is unavailable. Choose a different model.",
+  "Ce choix n’a pas pu être enregistré.": "Couldn’t save this preference.",
+  "Chaque message et les titres cochés sont envoyés à OpenAI. Les échanges ne sont pas enregistrés par Primio.": "Your messages and selected titles are sent to OpenAI. Primio doesn’t save the conversation.",
+  "Mémoriser pour ce profil sur cet appareil": "Remember for this profile on this device",
+  "Les nouvelles entrées des rubriques autorisées seront incluses. Vous pouvez modifier ce choix dans Données partagées.": "New titles in allowed categories will be included. Change this in Shared data.",
+  "Valider effacera le choix mémorisé.": "Confirm to clear the saved preference.",
+  "Votre choix vaut pour cette discussion.": "Your choice applies to this chat only.",
+  "Enregistrer et autoriser": "Save and allow",
+  "Votre appareil transcrit la question et coupe le micro. Seul le texte est envoyé à ChatGPT. La lecture vocale utilise la voix de votre appareil.": "Your device transcribes your question and turns off the microphone. Only text goes to ChatGPT. Read-aloud uses your device’s voice.",
+  "Lire les réponses à voix haute": "Read replies aloud"
 }

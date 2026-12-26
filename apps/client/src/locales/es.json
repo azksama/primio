@@ -1079,5 +1079,19 @@
   "Je déteste": "No me gusta",
   "Pourquoi ce titre ?": "¿Por qué este título?",
   "Mes exclusions": "Mis exclusiones",
-  "Mes univers": "Mis universos"
+  "Mes univers": "Mis universos",
+  "Ouvrir la fiche": "Abrir ficha",
+  "Écouter": "Escuchar",
+  "Réponse interrompue. Vérifiez votre connexion avant de réessayer.": "La respuesta se interrumpió. Comprueba tu conexión antes de volver a intentarlo.",
+  "Ce compte ne permet pas l’utilisation de ChatGPT dans Primio.": "Esta cuenta no permite usar ChatGPT en Primio.",
+  "Ce modèle est indisponible. Choisissez un autre modèle.": "Este modelo no está disponible. Elige otro.",
+  "Ce choix n’a pas pu être enregistré.": "No se ha podido guardar esta opción.",
+  "Chaque message et les titres cochés sont envoyés à OpenAI. Les échanges ne sont pas enregistrés par Primio.": "Los mensajes y títulos seleccionados se envían a OpenAI. Primio no guarda la conversación.",
+  "Mémoriser pour ce profil sur cet appareil": "Recordar para este perfil en este dispositivo",
+  "Les nouvelles entrées des rubriques autorisées seront incluses. Vous pouvez modifier ce choix dans Données partagées.": "Se incluirán los nuevos títulos de las categorías autorizadas. Puedes cambiarlo en Datos compartidos.",
+  "Valider effacera le choix mémorisé.": "Al confirmar se borrará la preferencia guardada.",
+  "Votre choix vaut pour cette discussion.": "Tu elección solo se aplica a este chat.",
+  "Enregistrer et autoriser": "Guardar y permitir",
+  "Votre appareil transcrit la question et coupe le micro. Seul le texte est envoyé à ChatGPT. La lecture vocale utilise la voix de votre appareil.": "Tu dispositivo transcribe la pregunta y apaga el micrófono. Solo se envía texto a ChatGPT. La lectura usa la voz del dispositivo.",
+  "Lire les réponses à voix haute": "Leer las respuestas en voz alta"
 }

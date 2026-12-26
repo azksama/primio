@@ -126,6 +126,7 @@ html:not(.desktop) .app:has(.nav-main.nav-pill):has(.handoff-dock) {padding-bott
 .quick-input kbd {font-weight:500;font-size:.85rem;font-family:inherit;padding:6px 10px;border:1px solid #fff4;border-radius:9px;color:#f4f7fa;background:#e7f3ff12}
 .quick-search :is([role=listbox]:not(:empty),[role=status]) {border:1px solid #e4f3fc38;margin:10px 0 0;padding:8px;max-height:calc(66.66dvh - var(--field-height) / 2 - 28px - var(--bottom));background:linear-gradient(160deg,#263644cf,#18232ee6 55%,#111c26ed);border-radius:22px;box-shadow:0 12px 32px #0004,inset 0 1px 1px #ffffff12;backdrop-filter:blur(21px) saturate(135%)}
 .quick-search [role=status] {color:#eef5f9;text-align:center;padding:18px}
+.quick-search .quick-failure {display:flex;align-items:center;gap:12px;justify-content:space-between;padding:15px;margin-top:10px;background:var(--surface);border:1px solid var(--line);border-radius:20px;flex-wrap:wrap}
 .quick-search [role=option] {border-radius:15px;color:#f5f8fc}
 .quick-search [role=option] small {color:#c1ceda}
 .quick-search [role=option][aria-selected=true],.quick-search [role=option]:hover {color:var(--accent);background:#ffffff16}

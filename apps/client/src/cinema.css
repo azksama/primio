@@ -1070,14 +1070,16 @@ dialog.remote-sheet {
   width:46px;height:46px;min-width:46px;min-height:46px;border-radius:50%;
   display:grid;place-items:center;padding:0;color:var(--accent-ink)
 }
-.cinema .choice>.row>.choice-value>svg.lucide-chevron-down,
-.cinema .random-pick .random-criteria>svg.lucide-chevron-down {
+.cinema .choice>.row>.choice-value>svg.dropdown-chevron,
+.cinema .random-pick .random-criteria>svg.dropdown-chevron,
+.cinema .advanced-discover>summary>svg.dropdown-chevron {
   position:static;display:block;flex:0 0 17px;width:17px;height:17px;
-  align-self:center;margin:0;padding:0;stroke-width:2.25;color:var(--caption);
+  align-self:center;margin:0;padding:0;color:var(--caption);
   transform-origin:center;transform:rotate(0deg)
 }
-.cinema .choice>.row[aria-expanded=true]>.choice-value>svg.lucide-chevron-down,
-.cinema .random-pick .random-criteria[aria-expanded=true]>svg.lucide-chevron-down {
+.cinema .choice>.row[aria-expanded=true]>.choice-value>svg.dropdown-chevron,
+.cinema .random-pick .random-criteria[aria-expanded=true]>svg.dropdown-chevron,
+.cinema .advanced-discover[open]>summary>svg.dropdown-chevron {
   transform:rotate(180deg);color:var(--accent-ui)
 }
 .cinema .search-filter-panel {padding:18px 20px;margin:0 0 16px;border-radius:22px;background:color-mix(in srgb,var(--surface) 85%,transparent)}

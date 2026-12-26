@@ -201,7 +201,7 @@ export function Choice({
               ? options.find(([id]) => id === value)?.[1]
               : languageName(value, options.find(([id]) => id === value)?.[1] ?? value)}
           </span>
-          <ChevronDown />
+          <ChevronDown className="dropdown-chevron" size={17} strokeWidth={2.25} />
         </span>
       </button>
       {open && (

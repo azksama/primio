@@ -102,7 +102,7 @@ export function AdvancedFilters({ value, onChange, open, onToggle }: {
   if (open !== undefined) return open ? <section className="advanced-filter-panel search-filter-panel" id="advanced-search-filters" aria-label={t('Filtres avancés')}><DiscoveryControls value={value} onChange={onChange} /></section> : null
   return <details className="advanced-discover" onToggle={event => onToggle?.(event.currentTarget.open)}>
     <summary><SlidersHorizontal size={18} /><span>{t('Filtres avancés')}</span>
-      {count > 0 && <span className="filter-count">{count}</span>}<ChevronDown size={16} />
+      {count > 0 && <span className="filter-count">{count}</span>}<ChevronDown className="dropdown-chevron" size={17} strokeWidth={2.25} />
     </summary>
     <div className="advanced-filter-panel"><DiscoveryControls value={value} onChange={onChange} /></div>
   </details>
@@ -155,7 +155,7 @@ export function RandomPick({ onOpen, onConfigure, accountId }: { onOpen: (m: Met
       </button>
     </div>
     <button className="random-criteria" aria-expanded={criteria} aria-controls="random-criteria" onClick={() => setCriteria(!criteria)}>
-      <SlidersHorizontal size={17} /><span>{t('Affiner mes envies')}</span><ChevronDown size={15} />
+      <SlidersHorizontal size={17} /><span>{t('Affiner mes envies')}</span><ChevronDown className="dropdown-chevron" size={17} strokeWidth={2.25} />
     </button>
     <fieldset id="random-criteria" hidden={!criteria} disabled={busy}><DiscoveryControls type value={filters} onChange={value => { setFilters(value); setResult(null); setMessage('') }} /></fieldset>
     {message && <p className="discovery-message" role="status">{message}</p>}

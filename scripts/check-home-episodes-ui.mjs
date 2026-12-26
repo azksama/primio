@@ -153,6 +153,24 @@ try {
     await page.locator('.search-filter-toggle').click()
     await expect(page.locator('.random-draw')).toHaveAccessibleName(label)
     await expect(page.locator('.random-draw')).toHaveText('')
+    if (language === 'fr') {
+      const dropdown = page.locator('.choice > .row:visible').first()
+      for (const button of [dropdown, page.locator('.random-criteria')]) {
+        const chevron = button.locator('.dropdown-chevron')
+        await expect(chevron).toBeVisible()
+        await expect(chevron.locator('path').first()).toHaveCSS('stroke-width', '2.25px')
+        const icon = await chevron.boundingBox(), row = await button.boundingBox()
+        expect(icon).toMatchObject({width:17, height:17})
+        expect(Math.abs(icon.y + icon.height / 2 - row.y - row.height / 2)).toBeLessThan(1)
+        await button.click()
+        await expect(button).toHaveAttribute('aria-expanded', 'true')
+        await expect(chevron).toHaveCSS('transform', 'matrix(-1, 0, 0, -1, 0, 0)')
+        if (button === dropdown) await page.keyboard.press('Escape')
+        else await button.click()
+        await expect(button).toHaveAttribute('aria-expanded', 'false')
+        await expect(chevron).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)')
+      }
+    }
     results.push({ language, surpriseTranslated: true, genresLocalized: true })
     await page.close()
   }

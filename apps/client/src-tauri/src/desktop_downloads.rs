@@ -26,12 +26,25 @@ fn path(app: &tauri::AppHandle, id: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.join(format!("{id}.media")))
 }
-fn records(app: &tauri::AppHandle) -> Vec<Value> {
-    desktop::read(app, "offlineDownloads")
-        .ok()
-        .flatten()
-        .and_then(|v| serde_json::from_str(&v).ok())
-        .unwrap_or_default()
+fn decode_records(raw: Option<&str>) -> Result<Vec<Value>, String> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let items: Vec<Value> = serde_json::from_str(raw).map_err(|_| "Invalid downloads catalog")?;
+    let mut ids = std::collections::HashSet::new();
+    for item in &items {
+        let id = item["id"]
+            .as_str()
+            .filter(|id| valid_id(id))
+            .ok_or("Invalid downloads catalog")?;
+        if !ids.insert(id) || !item["status"].is_string() {
+            return Err("Invalid downloads catalog".into());
+        }
+    }
+    Ok(items)
+}
+fn records(app: &tauri::AppHandle) -> Result<Vec<Value>, String> {
+    decode_records(desktop::read(app, "offlineDownloads")?.as_deref())
 }
 fn save(app: &tauri::AppHandle, items: &[Value]) -> Result<(), String> {
     desktop::write(
@@ -40,44 +53,91 @@ fn save(app: &tauri::AppHandle, items: &[Value]) -> Result<(), String> {
         &serde_json::to_string(items).map_err(|e| e.to_string())?,
     )
 }
-fn update(app: &tauri::AppHandle, id: &str, status: &str, bytes: u64, total: u64) {
-    if let Ok(_lock) = LOCK.lock() {
-        let mut items = records(app);
-        if let Some(item) = items.iter_mut().find(|v| v["id"] == id) {
-            item["status"] = json!(status);
-            item["bytes"] = json!(bytes);
-            item["total"] = json!(total);
-            if status == "complete" && item["completedAt"].as_u64().unwrap_or(0) == 0 {
-                item["completedAt"] = json!(desktop::now());
-            }
-            let _ = save(app, &items);
+fn update(
+    app: &tauri::AppHandle,
+    id: &str,
+    status: &str,
+    bytes: u64,
+    total: u64,
+) -> Result<(), String> {
+    let _lock = LOCK.lock().map_err(|e| e.to_string())?;
+    let mut items = records(app)?;
+    let item = items
+        .iter_mut()
+        .find(|v| v["id"] == id)
+        .ok_or("Download not found")?;
+    if item["status"] == status && item["bytes"] == bytes && item["total"] == total {
+        return Ok(());
+    }
+    item["status"] = json!(status);
+    item["bytes"] = json!(bytes);
+    item["total"] = json!(total);
+    if status == "complete" && item["completedAt"].as_u64().unwrap_or(0) == 0 {
+        item["completedAt"] = json!(desktop::now());
+    }
+    save(app, &items)
+}
+
+fn reconcile(
+    items: &mut [Value],
+    exists: impl Fn(&str) -> Result<bool, String>,
+) -> Result<bool, String> {
+    let mut changed = false;
+    for item in items {
+        if ["downloading", "queued", "paused"].contains(&item["status"].as_str().unwrap_or("")) {
+            item["status"] = json!("failed");
+            changed = true;
+        }
+        if item["status"] != "complete" {
+            continue;
+        }
+        if !exists(item["id"].as_str().ok_or("Invalid download")?)? {
+            item["status"] = json!("missing");
+            changed = true;
+        } else if item["completedAt"].as_u64().unwrap_or(0) == 0 {
+            // Migrate old records exactly once, starting retention at recovery.
+            item["completedAt"] = json!(desktop::now());
+            changed = true;
         }
     }
+    Ok(changed)
 }
-pub fn recover(app: &tauri::AppHandle) {
-    if let Ok(_lock) = LOCK.lock() {
-        let mut items = records(app);
-        for item in &mut items {
-            if ["downloading", "queued", "paused"].contains(&item["status"].as_str().unwrap_or(""))
-            {
-                item["status"] = json!("failed");
-            }
-            if item["status"] == "complete"
-                && !path(app, item["id"].as_str().unwrap_or(""))
-                    .map(|p| p.exists())
-                    .unwrap_or(false)
-            {
-                item["status"] = json!("missing");
-            }
-            // Older Windows records did not retain completion time. Start their
-            // retention window once instead of expiring a newly finished file.
-            if item["status"] == "complete" && item["completedAt"].as_u64().unwrap_or(0) == 0 {
-                item["completedAt"] = json!(desktop::now());
+pub fn recover(app: &tauri::AppHandle) -> Result<(), String> {
+    let _lock = LOCK.lock().map_err(|e| e.to_string())?;
+    let mut items = records(app)?;
+    if reconcile(&mut items, |id| {
+        path(app, id)?.try_exists().map_err(|e| e.to_string())
+    })? {
+        save(app, &items)?;
+    }
+    Ok(())
+}
+
+fn content_length(
+    status: reqwest::StatusCode,
+    range: Option<&reqwest::header::HeaderValue>,
+    length: Option<u64>,
+) -> Result<u64, String> {
+    if status == reqwest::StatusCode::OK && range.is_none() {
+        return Ok(length.unwrap_or(0));
+    }
+    // A server can send 206 even without a range request. Only accept the
+    // complete representation, not the byte count of the returned fragment.
+    if status == reqwest::StatusCode::PARTIAL_CONTENT {
+        if let Some((end, size)) = range
+            .and_then(|r| r.to_str().ok())
+            .and_then(|r| r.strip_prefix("bytes 0-"))
+            .and_then(|r| r.split_once('/'))
+            .and_then(|(end, size)| Some((end.parse::<u64>().ok()?, size.parse::<u64>().ok()?)))
+        {
+            if end.checked_add(1) == Some(size) && length.is_none_or(|n| n == size) {
+                return Ok(size);
             }
         }
-        let _ = save(app, &items);
     }
+    Err("Incomplete download".into())
 }
+
 fn wifi() -> bool {
     use windows::Networking::Connectivity::NetworkInformation;
     NetworkInformation::GetInternetConnectionProfile()
@@ -100,27 +160,29 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let _lock = LOCK.lock().map_err(|e| e.to_string())?;
-        let mut items = records(app);
+        let mut items = records(app)?;
         items.push(json!({"id":id,"title":args["title"],"status":"queued","bytes":0,"total":0,"createdAt":desktop::now(),"meta":meta}));
+        let mut jobs = JOBS.lock().map_err(|e| e.to_string())?;
         save(app, &items)?;
+        jobs.insert(id.clone(), cancel.clone());
     }
-    JOBS.lock()
-        .map_err(|e| e.to_string())?
-        .insert(id.clone(), cancel.clone());
     let handle = app.clone();
     let job_id = id.clone();
     tauri::async_runtime::spawn(async move {
         let result = transfer(&handle, &job_id, &url, &args, &destination, &cancel).await;
         if result.is_err() && !cancel.load(Ordering::Relaxed) {
-            let _guard = LOCK.lock();
-            let mut items = records(&handle);
-            if let Some(item) = items.iter_mut().find(|v| v["id"] == job_id) {
-                item["status"] = json!("failed");
-                let _ = save(&handle, &items);
+            let fail = || -> Result<(), String> {
+                let _guard = LOCK.lock().map_err(|e| e.to_string())?;
+                let mut items = records(&handle)?;
+                if let Some(item) = items.iter_mut().find(|v| v["id"] == job_id) {
+                    item["status"] = json!("failed");
+                    save(&handle, &items)?;
+                }
+                Ok(())
+            };
+            if let Err(error) = fail() {
+                desktop::report_error(&handle, error);
             }
-        }
-        if cancel.load(Ordering::Relaxed) {
-            let _ = tokio::fs::remove_file(&destination).await;
         }
         if let Ok(mut jobs) = JOBS.lock() {
             jobs.remove(&job_id);
@@ -136,12 +198,14 @@ async fn transfer(
     destination: &PathBuf,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
-    while args["wifiOnly"] == true && !wifi() {
-        if cancel.load(Ordering::Relaxed) {
-            return Ok(());
+    if args["wifiOnly"] == true && !wifi() {
+        update(app, id, "paused", 0, 0)?;
+        while !wifi() {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
         }
-        update(app, id, "paused", 0, 0);
-        tokio::time::sleep(Duration::from_secs(5)).await;
     }
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(20))
@@ -169,64 +233,80 @@ async fn transfer(
         .unwrap_or("")
         .to_lowercase();
     if mime.contains("mpegurl") || mime.contains("dash+xml") || mime.contains("text/html") {
-        update(app, id, "unsupported", 0, 0);
+        update(app, id, "unsupported", 0, 0)?;
         return Ok(());
     }
-    let total = response.content_length().unwrap_or(0);
+    let total = content_length(
+        response.status(),
+        response.headers().get(reqwest::header::CONTENT_RANGE),
+        response.content_length(),
+    )?;
     let mut bytes = 0;
     let mut last = std::time::Instant::now();
-    let mut file = tokio::fs::File::create(destination)
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let mut file = tokio::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(destination)
         .await
         .map_err(|e| e.to_string())?;
-    update(app, id, "downloading", bytes, total);
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Ok(());
-        }
-        while args["wifiOnly"] == true && !wifi() {
+    let result = async {
+        update(app, id, "downloading", bytes, total)?;
+        loop {
+            if args["wifiOnly"] == true && !wifi() {
+                update(app, id, "paused", bytes, total)?;
+                while !wifi() && !cancel.load(Ordering::Relaxed) {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+            }
             if cancel.load(Ordering::Relaxed) {
                 return Ok(());
             }
-            update(app, id, "paused", bytes, total);
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? else {
+                break;
+            };
+            file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+            bytes += chunk.len() as u64;
+            if last.elapsed() > Duration::from_secs(2) {
+                update(app, id, "downloading", bytes, total)?;
+                last = std::time::Instant::now();
+            }
         }
-        let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? else {
-            break;
-        };
-        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
-        bytes += chunk.len() as u64;
-        if last.elapsed() > Duration::from_secs(2) {
-            update(app, id, "downloading", bytes, total);
-            last = std::time::Instant::now();
+        file.flush().await.map_err(|e| e.to_string())?;
+        if (total > 0 && bytes != total) || bytes == 0 {
+            return Err("Incomplete download".into());
+        }
+        update(app, id, "complete", bytes, bytes)
+    }
+    .await;
+    drop(file);
+    if result.is_err() || cancel.load(Ordering::Relaxed) {
+        if let Err(error) = tokio::fs::remove_file(destination).await {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                desktop::report_error(app, error.to_string())
+            }
         }
     }
-    file.flush().await.map_err(|e| e.to_string())?;
-    if total > 0 && bytes != total {
-        return Err("Incomplete download".into());
-    }
-    if bytes == 0 {
-        return Err("Empty media".into());
-    }
-    update(app, id, "complete", bytes, bytes);
-    Ok(())
+    result
 }
 pub fn remove(app: &tauri::AppHandle, id: &str) -> Result<Value, String> {
     let file = path(app, id)?;
-    if let Some(job) = JOBS.lock().map_err(|e| e.to_string())?.get(id) {
-        job.store(true, Ordering::Relaxed);
-    }
     let _lock = LOCK.lock().map_err(|e| e.to_string())?;
-    let mut items = records(app);
+    let mut items = records(app)?;
     if !items.iter().any(|v| v["id"] == id) {
         return Err("Download not found".into());
     }
-    if file.exists() {
-        match std::fs::remove_file(file) {
-            Ok(()) => {}
-            Err(e) if !JOBS.lock().map_err(|e| e.to_string())?.contains_key(id) => {
-                return Err(e.to_string())
-            }
-            _ => {}
+    let downloading = if let Some(job) = JOBS.lock().map_err(|e| e.to_string())?.get(id) {
+        job.store(true, Ordering::Relaxed);
+        true
+    } else {
+        false
+    };
+    if let Err(e) = std::fs::remove_file(file) {
+        if e.kind() != std::io::ErrorKind::NotFound && !downloading {
+            return Err(e.to_string());
         }
     }
     items.retain(|v| v["id"] != id);
@@ -237,7 +317,9 @@ pub fn list(app: &tauri::AppHandle) -> Result<Value, String> {
     let policy: Value = desktop::read(app, "downloadPolicy")?
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or(Value::Null);
-    for item in records(app) {
+    let mut items = records(app)?;
+    let mut removed = false;
+    for item in &items {
         if item["status"] != "complete" || item["meta"]["accountId"] != policy["accountId"] {
             continue;
         }
@@ -255,17 +337,21 @@ pub fn list(app: &tauri::AppHandle) -> Result<Value, String> {
                         && p["type"] == item["meta"]["meta"]["type"]
                 });
             if should_expire(
-                &item,
+                item,
                 days,
                 watched,
                 crate::desktop_player::playing_download(item["id"].as_str().unwrap_or("")),
                 desktop::now(),
             ) {
-                let _ = remove(app, item["id"].as_str().unwrap_or(""));
+                remove(app, item["id"].as_str().unwrap_or(""))?;
+                removed = true;
             }
         }
     }
-    Ok(json!({"items":records(app)}))
+    if removed {
+        items = records(app)?;
+    }
+    Ok(json!({"items":items}))
 }
 fn should_expire(item: &Value, days: u64, watched: bool, playing: bool, now: u64) -> bool {
     let completed = item["completedAt"].as_u64().unwrap_or(0);
@@ -276,20 +362,21 @@ fn should_expire(item: &Value, days: u64, watched: bool, playing: bool, now: u64
         && !playing
         && now.saturating_sub(completed) >= days * 86_400_000
 }
-pub fn remove_watched(app: &tauri::AppHandle, context: &Value) {
-    for item in records(app) {
+pub fn remove_watched(app: &tauri::AppHandle, context: &Value) -> Result<(), String> {
+    for item in records(app)? {
         if item["meta"]["accountId"] == context["accountId"]
             && item["meta"]["profileId"] == context["profileId"]
             && item["meta"]["videoId"] == context["videoId"]
             && item["meta"]["meta"]["type"] == context["meta"]["type"]
         {
-            let _ = remove(app, item["id"].as_str().unwrap_or(""));
+            remove(app, item["id"].as_str().unwrap_or(""))?;
         }
     }
+    Ok(())
 }
 pub fn play(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
     let id = args["id"].as_str().ok_or("Missing download")?;
-    let item = records(app)
+    let item = records(app)?
         .into_iter()
         .find(|v| v["id"] == id && v["status"] == "complete")
         .ok_or("Download unavailable")?;
@@ -309,6 +396,58 @@ pub fn play(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rejects_incomplete_responses_even_if_the_fragment_length_matches() {
+        use reqwest::{header::HeaderValue, StatusCode};
+        let partial = |r: &str, len| {
+            content_length(
+                StatusCode::PARTIAL_CONTENT,
+                Some(&HeaderValue::from_str(r).unwrap()),
+                len,
+            )
+        };
+        assert!(partial("bytes 0-4095/8192", Some(4096)).is_err());
+        assert!(partial("bytes 4096-8191/8192", Some(4096)).is_err());
+        assert!(partial("bytes 0-4095/*", None).is_err());
+        assert!(partial("bytes 0-4095/4096", Some(4095)).is_err());
+        assert!(partial("bytes 0-18446744073709551615/0", None).is_err());
+        assert_eq!(partial("bytes 0-4095/4096", None).unwrap(), 4096);
+        assert_eq!(partial("bytes 0-4095/4096", Some(4096)).unwrap(), 4096);
+        assert_eq!(content_length(StatusCode::OK, None, None).unwrap(), 0);
+        assert_eq!(
+            content_length(StatusCode::OK, None, Some(4096)).unwrap(),
+            4096
+        );
+        assert!(content_length(StatusCode::NO_CONTENT, None, None).is_err());
+    }
+    #[test]
+    fn only_a_missing_catalog_is_initialized_as_empty() {
+        assert!(decode_records(None).unwrap().is_empty());
+        assert!(decode_records(Some("[]")).unwrap().is_empty());
+        for raw in [
+            "[{",
+            "{}",
+            "[null]",
+            r#"[{"id":"a"}]"#,
+            r#"[{"id":"a","status":"failed"},{"id":"a","status":"queued"}]"#,
+        ] {
+            assert!(decode_records(Some(raw)).is_err());
+        }
+    }
+    #[test]
+    fn recovery_is_idempotent_and_does_not_confuse_io_errors_with_missing_media() {
+        let mut items=decode_records(Some(r#"[{"id":"a","status":"complete"},{"id":"b","status":"complete"},{"id":"c","status":"queued"}]"#)).unwrap();
+        let initial = items.clone();
+        assert!(reconcile(&mut items, |_| Err("blocked".into())).is_err());
+        assert_eq!(items, initial);
+        assert!(reconcile(&mut items, |id| Ok(id == "a")).unwrap());
+        assert!(items[0]["completedAt"].as_u64().unwrap() > 0);
+        assert_eq!(items[1]["status"], "missing");
+        assert_eq!(items[2]["status"], "failed");
+        let stable = items.clone();
+        assert!(!reconcile(&mut items, |_| Ok(true)).unwrap());
+        assert_eq!(items, stable);
+    }
     #[test]
     fn rejects_download_path_traversal() {
         for bad in ["../secret", "C:\\secret", "", "a/b", "a.b", "../", "a:b"] {

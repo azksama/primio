@@ -35,6 +35,15 @@ fn correction(local: State, remote: &Value, delay: f64) -> Option<Correction> {
     })
 }
 
+fn party_token<'a>(session: &'a Value, account: &str) -> Option<&'a str> {
+    if session["email"] != account || session["pendingLogout"] == true {
+        return None;
+    }
+    session["token"].as_str().filter(|token| !token.is_empty())
+}
+
+const MAX_COMMANDS: usize = 4;
+
 pub struct Party {
     code: String,
     account: String,
@@ -149,11 +158,22 @@ impl Party {
                 return;
             }
         };
-        if self.commands.len() < 4 {
+        if self.commands.len() < MAX_COMMANDS {
             self.commands.push_back(command);
         } else {
             self.view = Some(json!({"error":true}));
         }
+    }
+
+    // A remote "next" obeys the same authority as the local controls. A
+    // closed party releases the local player back to standalone playback.
+    #[cfg(target_os = "windows")]
+    pub fn request_remote_next(&mut self) -> bool {
+        if self.closed {
+            return false;
+        }
+        self.command(&json!({"action":"next"}));
+        true
     }
 
     pub fn take_view(&mut self) -> Option<Value> {
@@ -171,8 +191,12 @@ impl Party {
             return false;
         }
         if self.control && !self.waiting && self.automatic && !self.advanced {
-            self.advanced = true;
-            self.command(&json!({"action":"next"}));
+            // Re-evaluate only if the command has never entered the queue.
+            // A sent command with an uncertain response must not be replayed.
+            if self.commands.len() < MAX_COMMANDS {
+                self.command(&json!({"action":"next"}));
+            }
+            self.advanced = self.commands.iter().any(|c| c["action"] == "next");
         }
         true
     }
@@ -311,12 +335,15 @@ impl Party {
         self.pending = Some(rx);
         tauri::async_runtime::spawn(async move {
             let request = async {
-                let raw = crate::secure_read(app, "session".into()).await.ok()??;
-                let session: Value = serde_json::from_str(&raw).ok()?;
-                if session["email"] != account {
+                // An unavailable vault is transient. A successful read with
+                // no session or an explicitly cleared session ends the party.
+                let Some(raw) = crate::secure_read(app, "session".into()).await.ok()? else {
                     return Some(json!({"closed":true}));
-                }
-                let token = session["token"].as_str()?.to_owned();
+                };
+                let session: Value = serde_json::from_str(&raw).ok()?;
+                let Some(token) = party_token(&session, &account).map(str::to_owned) else {
+                    return Some(json!({"closed":true}));
+                };
                 match crate::network::api_request("/account/party", "POST", body, Some(token)).await
                 {
                     Ok(data) => Some(data),
@@ -388,6 +415,61 @@ mod tests {
         assert!(p.take_transition().is_none());
     }
 
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn remote_next_cannot_bypass_authority_or_restart_a_closed_party() {
+        let config = json!({"party":{"host":false,"code":"abcdefghijklmnop","canSwitch":true},"nextVideoId":"s2"});
+        let mut p = Party::new(&config, &json!({"accountId":"local-test"})).unwrap();
+        assert!(p.request_remote_next());
+        assert!(p.commands.is_empty());
+        p.control = true;
+        p.waiting = true;
+        assert!(p.request_remote_next());
+        assert!(p.commands.is_empty());
+        p.waiting = false;
+        p.revision = 13;
+        assert!(p.request_remote_next());
+        assert_eq!(
+            p.commands.pop_front().unwrap(),
+            json!({"action":"next","videoId":"s2","revision":13})
+        );
+        p.closed = true;
+        assert!(!p.request_remote_next());
+        assert!(p.commands.is_empty());
+    }
+    #[test]
+    fn full_chat_queue_only_defers_the_automatic_next_until_a_slot_is_available() {
+        let config = json!({"party":{"host":true,"code":"abcdefghijklmnop","canSwitch":true,"autoNext":true},"nextVideoId":"s2"});
+        let mut p = Party::new(&config, &json!({"accountId":"test"})).unwrap();
+        for _ in 0..4 {
+            p.command(&json!({"action":"chat","text":"a"}));
+        }
+        assert!(p.hold_end());
+        assert_eq!(p.commands.len(), 4);
+        assert!(!p.advanced);
+        p.commands.pop_front();
+        assert!(p.hold_end());
+        assert_eq!(p.commands.len(), 4);
+        assert_eq!(p.commands.back().unwrap()["action"], "next");
+        assert!(p.advanced);
+        p.commands.clear();
+        assert!(p.hold_end());
+        assert!(p.commands.is_empty());
+    }
+    #[test]
+    fn logout_and_account_changes_discard_the_party_credential() {
+        for session in [
+            json!({"token":"","email":"test"}),
+            json!({"token":"test","email":"other"}),
+            json!({"token":"test","email":"test","pendingLogout":true}),
+        ] {
+            assert!(party_token(&session, "test").is_none());
+        }
+        assert_eq!(
+            party_token(&json!({"token":"test","email":"test"}), "test"),
+            Some("test")
+        );
+    }
     #[test]
     fn followers_wait_at_end_without_sending_a_next_command() {
         let config = json!({"party":{"host":false,"code":"abcdefghijklmnop","autoNext":true,"canSwitch":true},"nextVideoId":"ep2"});

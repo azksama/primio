@@ -16,25 +16,27 @@ const page = await browser.newPage({
   userAgent:
     'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36',
 })
+page.setDefaultTimeout(7500)
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))
 try {
   await prepareDiscoveryFixtures(page, { variant: 'client' })
   await page.goto(process.argv[2] ?? 'http://127.0.0.1:1420')
   await expect(
-    page.locator('.continue-card').filter({ hasText: /QA Series 1S1/ }).locator('img'),
+    page.locator('.continue-card').filter({ hasText: /QA Series 1/ }).locator('img'),
   ).toHaveAttribute('src', '/avatars/02.jpg')
   await expect(
     page.locator('.continue-card').filter({ hasText: 'QA Anime 2' }).locator('img'),
   ).toHaveAttribute('src', '/avatars/03.jpg')
-  const nav = page.getByRole('navigation')
+  const nav = page.getByRole('navigation', { name: 'Main navigation' })
   await expect(nav).toBeVisible()
   await expect(page.locator('.continue-card')).toHaveCount(10)
   await expect(page.locator('.continue-card').filter({hasText:'QA Series 4'}).locator('img')).toHaveAttribute(
     'src',
-    '/avatars/07.jpg',
+    '/avatars/05.jpg',
   )
-  await expect(page.locator('.continue-card').first()).toContainText('S1 E1')
+  await expect(page.locator('.continue-card').first()).toContainText('Movie')
+  await expect(page.locator('.continue-card').nth(1)).toContainText('S1 E1')
   await expect(page.locator('.continue-card').nth(1)).not.toContainText('Season 1')
   const hero = await page.locator('.hero').boundingBox()
   expect(hero.height).toBeGreaterThanOrEqual(442)
@@ -130,21 +132,24 @@ try {
   await expect(page.locator('main:visible .poster > strong').first()).toBeHidden()
   await expect(page.getByRole('button', { name: 'QA Movie 0', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'QA Movie 0', exact: true }).click()
-  expect(Array.from(await page.locator('.description .synopsis').innerText()).length).toBe(301)
+  expect(Array.from(await page.locator('.detail-copy .description .synopsis').innerText()).length).toBe(156)
+  await page.locator('.section-about').click()
+  expect(Array.from(await page.locator('.detail-about .synopsis').innerText()).length).toBe(301)
   await page.getByRole('button', { name: 'Show more', exact: true }).click()
   expect(
-    Array.from(await page.locator('.description .synopsis').innerText()).length,
+    Array.from(await page.locator('.detail-about .synopsis').innerText()).length,
   ).toBeGreaterThan(301)
   for (const width of [320, 390, 600]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(nav).toBeHidden()
-    const box = await page.locator('.detail-toolbar, .nav-back').boundingBox()
+    const box = await page.locator('.detail-toolbar:visible, .nav-back:visible').boundingBox()
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(width + 1)
     expect(box.y + box.height).toBeLessThanOrEqual(844)
   }
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(page.locator('.imdb-rating')).toContainText('IMDb · ★ 8.2/10')
+  await expect(page.locator('.imdb-rating')).toHaveAttribute('title', 'IMDb · 8.2/10')
+  await expect(page.locator('.imdb-rating')).toContainText('8.2')
   await expect(page.locator('.content-credits')).toContainText('QA Director')
   await expect(page.locator('.content-credits')).toContainText('QA Actor One')
   await page.screenshot({ path: output + '/browser-content-fixture.png' })
@@ -189,26 +194,26 @@ try {
     'Repeated provider synopsis with a sufficiently long unique paragraph.',
   )
   await detailsMenu(page)
-  await expect(page.getByRole('button', { name: 'Watch trailer', exact: true })).toBeVisible()
+  await expect(page.locator('dialog.detail-options').getByRole('button', { name: 'Watch trailer', exact: true })).toBeVisible()
   await page.route('https://www.youtube-nocookie.com/embed/**', (route) =>
     route.fulfill({
       contentType: 'text/html',
       body: '<body style="background:#111;color:white">Trailer provider fixture</body>',
     }),
   )
-  await page.getByRole('button', { name: 'Watch trailer', exact: true }).click()
+  await page.locator('dialog.detail-options').getByRole('button', { name: 'Watch trailer', exact: true }).click()
   await expect(page.locator('.trailer-dialog iframe')).toHaveAttribute(
     'src',
     /youtube-nocookie.com\/embed\/abcdefghijk/,
   )
   await page.screenshot({ path: output + '/trailer-dialog-phone.png' })
-  await page.locator('.trailer-dialog').getByRole('button', { name: 'Back', exact: true }).click()
+  await page.locator('.trailer-dialog').getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page.locator('.trailer-dialog iframe')).toHaveCount(0)
   await expect(page.locator('.episode-card').nth(1)).toBeEnabled()
   await expect(page.locator('.episode-synopsis')).toBeHidden()
   await page.locator('.episode-options').nth(1).click()
-  await page.getByRole('button', { name: 'Synopsis · Next episode', exact: true }).click()
-  await expect(page.getByRole('dialog')).toContainText('A future episode synopsis')
+  await expect(page.locator('.episode-detail-dialog h2')).toContainText('Next episode')
+  await expect(page.locator('.episode-detail-dialog .episode-modal-description')).toContainText('A future episode synopsis')
   await page.screenshot({ path: output + '/episode-synopsis-portrait.png' })
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.locator('.episode-card').nth(1).click()
@@ -218,7 +223,7 @@ try {
   await expect(page.locator('.episode-synopsis')).toBeVisible()
   await expect(page.locator('.episode-synopsis')).toHaveCSS('-webkit-line-clamp', '2')
   await page.locator('.episode-options').nth(1).click()
-  await expect(page.locator('.episode-info')).toBeVisible()
+  await expect(page.locator('.episode-modal-description')).toContainText('A future episode synopsis')
   await page.keyboard.press('Escape')
   await expect(page.locator('.detail-copy > .description')).toHaveCount(1)
   await expect(page.locator('.detail-copy > .description')).toHaveText(

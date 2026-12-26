@@ -47,7 +47,8 @@ await withLocalClient(async ({ url, newPage }) => {
   const end = await sample('minimum 8', 6)
   if (process.argv.includes('--check')) {
     assert.equal(end.raw - start.raw, 0)
-    assert.equal(end.catalogs - start.catalogs, 6)
+    // Two providers consulted once. Changing the rating is a local filter.
+    assert.equal(end.catalogs - start.catalogs, 2)
   }
   assert.deepEqual(errors, [])
 })

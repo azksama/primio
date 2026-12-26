@@ -36,15 +36,32 @@ async fn load_artwork(url: &str, byte_limit: usize) -> Result<image::DynamicImag
         "Artwork too large",
     )
     .await?;
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(|_| "Invalid artwork")?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(4096);
-    limits.max_image_height = Some(4096);
-    limits.max_alloc = Some(64_000_000);
-    reader.limits(limits);
-    reader.decode().map_err(|_| "Invalid artwork".into())
+    render(move || {
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|_| "Invalid artwork")?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(4096);
+        limits.max_image_height = Some(4096);
+        limits.max_alloc = Some(64_000_000);
+        reader.limits(limits);
+        reader.decode().map_err(|_| "Invalid artwork".into())
+    })
+    .await?
+}
+
+// Slow decoders and pixel loops must not monopolize the player runtime.
+// Even a cancelled task may finish its computation. Keep all file writes
+// outside the closure and bound the work across consecutive playbacks.
+async fn render<T: Send + 'static>(task: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let slot = SLOTS.acquire().await.map_err(|_| "Artwork unavailable")?;
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        task()
+    })
+    .await
+    .map_err(|_| "Artwork unavailable".into())
 }
 
 fn premultiplied_bgra(image: &image::RgbaImage, opacity: f32) -> Vec<u8> {
@@ -68,11 +85,14 @@ pub(super) async fn prepare_episode_image(
     width: u32,
     height: u32,
 ) -> Result<(), String> {
-    let image = load_artwork(url, 4_000_000)
-        .await?
-        .resize_to_fill(width, height, image::imageops::FilterType::Lanczos3)
-        .to_rgba8();
-    let data = premultiplied_bgra(&image, 1.0);
+    let image = load_artwork(url, 4_000_000).await?;
+    let data = render(move || {
+        let image = image
+            .resize_to_fill(width, height, image::imageops::FilterType::Lanczos3)
+            .to_rgba8();
+        premultiplied_bgra(&image, 1.0)
+    })
+    .await?;
     tokio::fs::create_dir_all(directory)
         .await
         .map_err(|_| "Artwork cache unavailable")?;
@@ -90,35 +110,42 @@ pub(super) async fn prepare_episode_image(
 }
 
 pub(super) async fn prepare_logo(url: &str, directory: &std::path::Path) -> Result<(), String> {
-    let image = load_artwork(url, 4_000_000).await?.to_rgba8();
-    let (mut left, mut top, mut right, mut bottom) = (image.width(), image.height(), 0, 0);
-    for (x, y, pixel) in image.enumerate_pixels() {
-        if pixel[3] > 16 {
-            left = left.min(x);
-            top = top.min(y);
-            right = right.max(x);
-            bottom = bottom.max(y);
+    let image = load_artwork(url, 4_000_000).await?;
+    let canvas = render(move || {
+        let image = image.to_rgba8();
+        let (mut left, mut top, mut right, mut bottom) = (image.width(), image.height(), 0, 0);
+        for (x, y, pixel) in image.enumerate_pixels() {
+            if pixel[3] > 16 {
+                left = left.min(x);
+                top = top.min(y);
+                right = right.max(x);
+                bottom = bottom.max(y);
+            }
         }
-    }
-    let image = if left <= right && top <= bottom {
-        image::imageops::crop_imm(&image, left, top, right - left + 1, bottom - top + 1).to_image()
-    } else {
-        image
-    };
-    let image = image::DynamicImage::ImageRgba8(image)
-        .resize(640, 256, image::imageops::FilterType::Lanczos3)
-        .to_rgba8();
-    let mut canvas = image::RgbaImage::new(640, 256);
-    image::imageops::overlay(
-        &mut canvas,
-        &image,
-        ((640 - image.width()) / 2) as i64,
-        ((256 - image.height()) / 2) as i64,
-    );
+        let image = if left <= right && top <= bottom {
+            image::imageops::crop_imm(&image, left, top, right - left + 1, bottom - top + 1)
+                .to_image()
+        } else {
+            image
+        };
+        let image = image::DynamicImage::ImageRgba8(image)
+            .resize(640, 256, image::imageops::FilterType::Lanczos3)
+            .to_rgba8();
+        let mut canvas = image::RgbaImage::new(640, 256);
+        image::imageops::overlay(
+            &mut canvas,
+            &image,
+            ((640 - image.width()) / 2) as i64,
+            ((256 - image.height()) / 2) as i64,
+        );
+        std::sync::Arc::new(canvas)
+    })
+    .await?;
     std::fs::create_dir_all(directory).map_err(|_| "Logo cache unavailable")?;
     for frame in 0..12 {
         let opacity = 0.4 + frame as f32 / 11.0 * 0.6;
-        let data = premultiplied_bgra(&canvas, opacity);
+        let source = canvas.clone();
+        let data = render(move || premultiplied_bgra(&source, opacity)).await?;
         let partial = directory.join(format!("{frame}.partial"));
         std::fs::write(&partial, data).map_err(|_| "Logo cache unavailable")?;
         std::fs::rename(partial, directory.join(format!("{frame}.bgra")))
@@ -130,6 +157,18 @@ pub(super) async fn prepare_logo(url: &str, directory: &std::path::Path) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test(flavor = "current_thread")]
+    async fn artwork_computation_leaves_the_player_worker_available() {
+        let player_thread = std::thread::current().id();
+        let image = image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]));
+        let (render_thread, pixels) =
+            render(move || (std::thread::current().id(), premultiplied_bgra(&image, 1.0)))
+                .await
+                .unwrap();
+        assert_ne!(render_thread, player_thread);
+        assert_eq!(pixels, [0, 0, 255, 255]);
+    }
+
     #[test]
     fn converts_rgba_to_premultiplied_bgra_for_mpv_overlays() {
         let image =

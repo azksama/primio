@@ -48,22 +48,100 @@ class DownloadStore(private val context:Context) {
   id
  }
  fun list():JSONArray=synchronized(lock){
-  val result=JSONArray();val items=records()
-  items.keys().forEach{id->val item=items.getJSONObject(id);manager.query(DownloadManager.Query().setFilterById(item.getLong("downloadId")))?.use{cursor->
-   if(cursor.moveToFirst()){
-    val status=cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-    val total=cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-    val bytes=cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-    val file=ownedFile(id)
-    if(status==DownloadManager.STATUS_SUCCESSFUL&&!item.has("completedAt")){val at=cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP));item.put("completedAt",at.takeIf{it>0}?:System.currentTimeMillis())}
-    item.put("status",when(status){DownloadManager.STATUS_SUCCESSFUL->if(!file.exists())"missing" else if(isPlaylist(file))"unsupported" else "complete";DownloadManager.STATUS_FAILED->"failed";DownloadManager.STATUS_PAUSED->"paused";DownloadManager.STATUS_RUNNING->"downloading";else->"queued"}).put("bytes",bytes.coerceAtLeast(0)).put("total",total.coerceAtLeast(0))
-   }else item.put("status","missing")
-  }?:item.put("status","missing");if(item.optString("status")=="complete"&&!item.has("completedAt"))item.put("completedAt",System.currentTimeMillis())}
-  cleanup(items,System.currentTimeMillis());save(items);items.keys().forEach{result.put(items.getJSONObject(it))};result
+  val result=JSONArray()
+  val items=records()
+  if(items.length()==0)return@synchronized result
+  val before=items.toString()
+  refresh(items)
+  cleanup(items,System.currentTimeMillis())
+  if(items.toString()!=before)save(items)
+  items.keys().forEach{result.put(items.getJSONObject(it))}
+  result
  }
- private fun isPlaylist(file:File):Boolean {val head=file.inputStream().use{input->val bytes=ByteArray(512);val count=input.read(bytes);if(count<=0)"" else String(bytes,0,count,Charsets.UTF_8)}.trimStart();return head.startsWith("#EXTM3U")||head.startsWith("<?xml")||head.startsWith("<MPD")||head.startsWith("<!DOCTYPE",true)||head.startsWith("<html",true)}
- private fun ownedFile(id:String):File {require(id.matches(Regex("[0-9a-f-]{36}")));val root=context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?:error("Stockage indisponible");val file=File(root,"$id.media");check(file.canonicalFile.parentFile==root.canonicalFile);return file}
- fun readyFile(id:String):File=synchronized(lock){val list=list();val item=(0 until list.length()).map{list.getJSONObject(it)}.firstOrNull{it.getString("id")==id}?:error("Téléchargement introuvable");require(item.optString("status")=="complete"){"Le téléchargement n’est pas terminé."};ownedFile(id)}
+
+ private fun refresh(items:JSONObject){
+  // One provider query for the whole library. Preserve the order of the stored
+  // items and handle a missing row independently of the remaining files.
+  val keys=items.keys().asSequence().associateBy{items.getJSONObject(it).getLong("downloadId")}
+  if(keys.isEmpty())return
+  val query=DownloadManager.Query().setFilterById(*keys.keys.toLongArray())
+  val present=mutableSetOf<Long>()
+  val folder=movies()
+  val cursor=manager.query(query)?:error("Index des téléchargements indisponible.")
+  cursor.use{
+   val idColumn=it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+   val statusColumn=it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+   val sizeColumn=it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+   val bytesColumn=it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+   val dateColumn=it.getColumnIndexOrThrow(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP)
+   while(it.moveToNext()){
+    val index=it.getLong(idColumn)
+    val id=keys[index]?:continue
+    present.add(index)
+    val item=items.getJSONObject(id)
+    var total=it.getLong(sizeColumn).coerceAtLeast(0)
+    var bytes=it.getLong(bytesColumn).coerceAtLeast(0)
+    val status=when(it.getInt(statusColumn)){
+     DownloadManager.STATUS_SUCCESSFUL->{
+      if(!item.has("completedAt")){
+       val modified=it.getLong(dateColumn)
+       item.put("completedAt",if(modified>0)modified else System.currentTimeMillis())
+      }
+      val file=ownedFile(id,folder)
+      bytes=file.length()
+      if(total==0L)total=bytes
+      fileStatus(file,bytes,total)
+     }
+     DownloadManager.STATUS_FAILED->"failed"
+     DownloadManager.STATUS_PAUSED->"paused"
+     DownloadManager.STATUS_RUNNING->"downloading"
+     else->"queued"
+    }
+    item.put("status",status).put("bytes",bytes).put("total",total)
+   }
+  }
+  for((index,id) in keys)if(index !in present)items.getJSONObject(id).put("status","missing")
+ }
+
+ private fun fileStatus(file:File,bytes:Long,total:Long):String{
+  if(!file.isFile||bytes<=0||bytes<total)return "missing"
+  return try{
+   val head=file.inputStream().use{stream->
+    val buffer=ByteArray(512)
+    val count=stream.read(buffer)
+    if(count<=0)return "missing"
+    String(buffer,0,count,Charsets.UTF_8)
+   }.trimStart{it.isWhitespace()||it=='\uFEFF'}
+   if(head.startsWith("#EXTM3U")||head.startsWith("<?xml")||head.startsWith("<MPD")||
+      head.startsWith("<!DOCTYPE",true)||head.startsWith("<html",true))"unsupported" else "complete"
+  }catch(_:java.io.IOException){"missing"}
+ }
+
+ private fun movies()=context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?.canonicalFile
+  ?:error("Stockage indisponible")
+ private fun ownedFile(id:String,folder:File=movies()):File{
+  require(id.matches(Regex("[0-9a-f-]{36}")))
+  val file=File(folder,"$id.media")
+  check(file.canonicalFile.parentFile==folder)
+  return file
+ }
+
+ fun readyFile(id:String):File=synchronized(lock){
+  val items=records()
+  val item=items.optJSONObject(id)?:error("Téléchargement introuvable")
+  val before=item.toString()
+  val selected=JSONObject().put(id,item)
+  refresh(selected)
+  cleanup(selected,System.currentTimeMillis())
+  if(!selected.has(id)){
+   items.remove(id)
+   save(items)
+   error("Téléchargement introuvable")
+  }
+  if(item.toString()!=before)save(items)
+  require(item.optString("status")=="complete"){"Le téléchargement n’est pas terminé."}
+  ownedFile(id)
+ }
  fun remove(id:String)=synchronized(lock){val items=records();val item=items.optJSONObject(id)?:return@synchronized;manager.remove(item.getLong("downloadId"));val file=ownedFile(id);if(file.exists())check(file.delete());items.remove(id);save(items)}
  companion object{
   private val lock=Any()

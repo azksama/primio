@@ -93,7 +93,7 @@ export function CopyTitle({
         void copy()
       }}
       onKeyDown={(e) => {
-        if (clipped && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); setExpanded(v=>!v) }
+        if (clipped && e.key === ' ') { e.preventDefault(); setExpanded(v=>!v) }
         else if (e.key === 'Enter') void copy()
       }}
     >

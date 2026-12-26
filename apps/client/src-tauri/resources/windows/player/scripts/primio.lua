@@ -95,11 +95,27 @@ mp.observe_property('time-pos', 'number', function(_, pos)
         for _,ep in ipairs(config.episodes or {})do if ep.id==config.currentVideoId then current=ep;break end end
         local changes={}
         if current and (current.season or 1)>0 then
-            for _,ep in ipairs(config.episodes or {})do
-                if (ep.season or 1)>0 and not ep.watched and not watched_edits[ep.id] and
+            -- The active playhead uses one of the 500 progress slots. Preserve
+            -- explicit choices and infer only the nearest previous episodes.
+            local remaining=499
+            for id in pairs(watched_edits) do
+                if id~=config.currentVideoId then remaining=remaining-1 end
+            end
+            local episodes,seen=config.episodes or {},{}
+            for i=#episodes,1,-1 do
+                if #changes>=remaining then break end
+                local ep=episodes[i]
+                if type(ep.id)=='string' and ep.id~='' and ep.id~=current.id and not seen[ep.id] and
+                   (ep.season or 1)>0 and not ep.watched and not watched_edits[ep.id] and
                    ((ep.season or 1)<(current.season or 1) or ((ep.season or 1)==(current.season or 1) and (ep.episode or 0)<(current.episode or 0))) then
+                    seen[ep.id]=true
                     changes[#changes+1]={videoId=ep.id,watched=true,season=ep.season,episode=ep.episode}
                 end
+            end
+            -- Keep chronological order for edits sharing the same timestamp.
+            for i=1,math.floor(#changes/2) do
+                local other=#changes-i+1
+                changes[i],changes[other]=changes[other],changes[i]
             end
         end
         if #changes>0 then mp.set_property_native('user-data/primio/inferred-watched',changes);mp.commandv('script-message-to','primio_ui','inferred-watched',utils.format_json(changes))end

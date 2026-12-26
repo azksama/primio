@@ -93,11 +93,15 @@ fn protect(bytes: &[u8], decrypt: bool) -> Result<Vec<u8>, String> {
 }
 pub fn read(app: &tauri::AppHandle, key: &str) -> Result<Option<String>, String> {
     let _lock = STORAGE_LOCK.lock().map_err(|e| e.to_string())?;
-    let path = store_path(app, key)?;
-    if !path.exists() {
-        return Ok(None);
-    }
-    let data = fs::read(path).map_err(|e| e.to_string())?;
+    read_record(&store_path(app, key)?)
+}
+
+fn read_record(path: &std::path::Path) -> Result<Option<String>, String> {
+    let data = match fs::read(path) {
+        Ok(data) => data,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
     String::from_utf8(protect(&data, true)?)
         .map(Some)
         .map_err(|e| e.to_string())
@@ -219,6 +223,57 @@ pub fn check_notifications(app: &tauri::AppHandle) {
     check_schedule(app, "nativeNotificationConfig");
 }
 
+fn active_episode_scope(config: &Value, session: Option<&Value>, state: &Value) -> bool {
+    let Some(profile) = state["activeProfileId"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+    else {
+        return false;
+    };
+    if state["settings"]["episodeNotifications"] != true {
+        return false;
+    }
+    let owner = match session {
+        None => "local",
+        Some(s) if s.is_object() && s["pendingLogout"] != true && s["pendingLogin"].is_null() => {
+            match (s["token"].as_str(), s["email"].as_str()) {
+                (Some(token), Some(email)) if !token.is_empty() && !email.is_empty() => email,
+                (Some(""), Some("")) => "local",
+                _ => return false,
+            }
+        }
+        _ => return false,
+    };
+    config["scope"] == format!("{owner}:{profile}")
+}
+
+fn still_active(app: &tauri::AppHandle, config: &Value) -> bool {
+    let Ok(raw) = read(app, "session") else {
+        return false;
+    };
+    let Ok(session) = raw
+        .as_deref()
+        .map(serde_json::from_str::<Value>)
+        .transpose()
+    else {
+        return false;
+    };
+    let Ok(Some(state)) = read(app, "state") else {
+        return false;
+    };
+    serde_json::from_str::<Value>(&state)
+        .is_ok_and(|state| active_episode_scope(config, session.as_ref(), &state))
+}
+
+// Only a missing ledger denotes a first run. On a read or format error,
+// defer notifications rather than replaying and replacing existing receipts.
+fn notification_receipts(raw: Result<Option<String>, String>) -> Option<Vec<String>> {
+    match raw.ok()? {
+        Some(text) => serde_json::from_str(&text).ok(),
+        None => Some(Vec::new()),
+    }
+}
+
 fn check_schedule(app: &tauri::AppHandle, key: &str) {
     let Ok(Some(raw)) = read(app, key) else {
         return;
@@ -246,17 +301,18 @@ fn check_schedule(app: &tauri::AppHandle, key: &str) {
     } else {
         config["scope"].as_str().unwrap_or("")
     };
-    let mut seen: Vec<String> = read(app, "nativeNotificationSeen")
-        .ok()
-        .flatten()
-        .and_then(|v| serde_json::from_str(&v).ok())
-        .unwrap_or_default();
+    let Some(mut seen) = notification_receipts(read(app, "nativeNotificationSeen")) else {
+        return;
+    };
     let time = now();
     let since = if evening {
         0
     } else {
         config["since"].as_u64().unwrap_or(time)
     };
+    // The timer may run before the WebView has refreshed a previous profile's
+    // notification configuration. Read the active state only for a due entry.
+    let mut verified = evening;
     let initial = seen.len();
     for entry in config["entries"].as_array().into_iter().flatten() {
         let at = entry["at"].as_u64().unwrap_or(0);
@@ -266,15 +322,23 @@ fn check_schedule(app: &tauri::AppHandle, key: &str) {
             && (!evening || entry["until"].as_u64().is_some_and(|until| time < until))
             && time - at < 86400000
             && !seen.contains(&id)
-            && app
+        {
+            if !verified {
+                if !still_active(app, &config) {
+                    return;
+                }
+                verified = true;
+            }
+            if app
                 .notification()
                 .builder()
                 .title(entry["title"].as_str().unwrap_or("Primio"))
                 .body(entry["body"].as_str().unwrap_or(""))
                 .show()
                 .is_ok()
-        {
-            seen.push(id);
+            {
+                seen.push(id);
+            }
         }
     }
     if seen.len() == initial {
@@ -296,6 +360,77 @@ pub fn report_error(app: &tauri::AppHandle, error: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn episode_notifications_require_the_active_account_and_profile_after_restart() {
+        let config = json!({"scope":"lab:p1"});
+        let session = json!({"email":"lab","token":"synthetic"});
+        let mut state = json!({"activeProfileId":"p1","settings":{"episodeNotifications":true}});
+        assert!(active_episode_scope(&config, Some(&session), &state));
+        assert!(!active_episode_scope(&config, None, &state));
+        assert!(!active_episode_scope(
+            &config,
+            Some(&json!({"email":"new","token":"synthetic"})),
+            &state
+        ));
+        assert!(!active_episode_scope(
+            &config,
+            Some(&json!({"email":"lab","token":""})),
+            &state
+        ));
+        let local = json!({"scope":"local:p1"});
+        assert!(active_episode_scope(&local, None, &state));
+        assert!(active_episode_scope(
+            &local,
+            Some(&json!({"email":"","token":""})),
+            &state
+        ));
+        assert!(!active_episode_scope(
+            &local,
+            Some(&json!({"email":"","token":"","pendingLogout":true})),
+            &state
+        ));
+        assert!(!active_episode_scope(
+            &local,
+            Some(
+                &json!({"email":"","token":"","pendingLogin":{"email":"lab","token":"synthetic","version":1}})
+            ),
+            &state
+        ));
+        state["activeProfileId"] = json!("p2");
+        assert!(!active_episode_scope(&config, Some(&session), &state));
+        state["activeProfileId"] = json!("p1");
+        state["settings"]["episodeNotifications"] = json!(false);
+        assert!(!active_episode_scope(&config, Some(&session), &state));
+    }
+    #[test]
+    fn receipt_errors_do_not_start_a_new_notification_ledger() {
+        assert_eq!(notification_receipts(Ok(None)), Some(Vec::new()));
+        assert_eq!(
+            notification_receipts(Ok(Some(r#"["a","b"]"#.into()))),
+            Some(vec!["a".to_string(), "b".to_string()])
+        );
+        assert_eq!(notification_receipts(Err("blocked".into())), None);
+        for raw in ["[", "{}", "[null]"] {
+            assert_eq!(notification_receipts(Ok(Some(raw.into()))), None);
+        }
+    }
+
+    #[test]
+    fn distinguishes_a_missing_record_from_an_unreadable_or_corrupt_record() {
+        let dir =
+            std::env::temp_dir().join(format!("primio-record-{}-{}", std::process::id(), now()));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("synthetic.bin");
+        assert_eq!(read_record(&file).unwrap(), None);
+        assert!(read_record(&dir).is_err());
+        fs::write(&file, b"broken").unwrap();
+        assert!(read_record(&file).is_err());
+        fs::write(&file, protect(b"[]", false).unwrap()).unwrap();
+        assert_eq!(read_record(&file).unwrap().as_deref(), Some("[]"));
+        fs::remove_file(file).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
     #[test]
     fn windows_encryption_roundtrip_and_tamper() {
         let encrypted = protect(b"private-test-session", false).unwrap();

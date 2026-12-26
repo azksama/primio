@@ -686,6 +686,21 @@ local function sync_gallery_keys()
         else mp.remove_key_binding('gallery-'..key)end
     end
 end
+-- The snapshots only contain scalar fields. Avoid repeated writes while the
+-- paused player has no visual change.
+local published = {}
+local function publish_state(name, state)
+    local previous = published[name]
+    if previous then
+        local same = true
+        for key,value in pairs(state) do if previous[key] ~= value then same = false; break end end
+        if same then
+            for key in pairs(previous) do if state[key] == nil then same = false; break end end
+        end
+        if same then return end
+    end
+    if mp.set_property_native(name,state) then published[name] = state end
+end
 local function render()
     sync_gallery_keys()
     if party and party.waiting() and panel~='party' then open('party')end
@@ -702,7 +717,7 @@ local function render()
     local buffering=not loaded or (not scrub and mp.get_property_native('paused-for-cache',false))
     if panel~='episodes' or pip then hide_episode_images()end
     if preview_visible and (buffering or panel or pip or (mp.get_time()-last_move>=3 and not mp.get_property_native('pause'))) then mp.commandv('script-message-to','primio_preview','hide');preview_visible=false end
-    mp.set_property_native('user-data/primio/ui',{loading=buffering,panel=panel or '',season=season,selectedVideoId=panel=='episodes' and ((groups[season] or {})[selected] or {}).id or nil,scale=scale,material=neo and 'neumorphic' or 'glass',nextOffered=next_offer,fullscreen=mp.get_property_native('fullscreen'),pip=pip,scrubbing=scrub~=nil,seekTarget=scrub and scrub.target or nil})
+    publish_state('user-data/primio/ui',{loading=buffering,panel=panel or '',season=season,selectedVideoId=panel=='episodes' and ((groups[season] or {})[selected] or {}).id or nil,scale=scale,material=neo and 'neumorphic' or 'glass',nextOffered=next_offer,fullscreen=mp.get_property_native('fullscreen'),pip=pip,scrubbing=scrub~=nil,seekTarget=scrub and scrub.target or nil})
     if pip then
         hide_logo()
         if mp.get_time()-last_move<3 then
@@ -852,10 +867,13 @@ local function render()
     elseif can_show and segment then
         shortcut(a,segment.label or (segment.kind=='outro' and tr('Skip credits','Passer le générique') or segment.kind=='recap' and tr('Skip recap','Passer le récap') or tr('Skip intro','Passer l’intro')),y,(pos-segment.start)/(segment['end']-segment.start),function()skipped_segments[segment.start]=true;mp.commandv('seek',segment['end'],'absolute+exact')end)
     end
-    mp.set_property_native('user-data/primio/countdown',{key=countdown_key,elapsed=countdown_elapsed,visible=warning,segment=segment and segment.kind or '',position=pos})
+    publish_state('user-data/primio/countdown',{key=countdown_key,elapsed=countdown_elapsed,visible=warning,segment=segment and segment.kind or '',position=pos})
     if party and not pip and (not panel or panel=='party') then party.bubbles(a,width,height) end
     local clip=#artwork_holes>0 and '{\\iclip(1,'..table.concat(artwork_holes,' ')..')}' or ''
-    overlay.res_x=width;overlay.res_y=height;overlay.data=a.text:gsub('{PRIMIO_ARTWORK_CLIP}',function()return clip end);overlay:update()
+    local content=a.text:gsub('{PRIMIO_ARTWORK_CLIP}',function()return clip end)
+    if overlay.res_x~=width or overlay.res_y~=height or overlay.data~=content then
+        overlay.res_x=width;overlay.res_y=height;overlay.data=content;overlay:update()
+    end
 end
 mp.add_forced_key_binding('mouse_move','primio-move',function()
  last_move=mp.get_time()

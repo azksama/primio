@@ -29,6 +29,8 @@ function commit(playback = false) {
 }
 async function request({ path, method, body }) {
   events.push({ path, method, at: Date.now() })
+  if (path.startsWith('/captcha/')) return { id: 'fixture-challenge', image: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', audio: 'AAA=' }
+  if (path === '/auth/login') expect(body).toMatchObject({ captchaId: 'fixture-challenge', captchaAnswer: '12345' })
   if (path.startsWith('/auth/')) return { token: 'fixture-token', user: { username: 'Alice' } }
   if (path === '/account/logout') return { fixtureError: 'offline', status: 503 }
   if (path === '/account/sync/changes' && modern) {
@@ -179,6 +181,8 @@ try {
     if (width >= 600) {
       await expect(stale.locator('input[name=email]')).toHaveValue('qa@example.invalid')
       await stale.locator('input[name=password]').fill('Fixture-password-only')
+      await expect(stale.locator('input[name=captchaId]')).toHaveValue('fixture-challenge')
+      await stale.locator('input[name=captchaAnswer]').fill('12345')
       await stale.locator('form .primary').click()
     }
     await expect(notice).toBeHidden()
@@ -192,6 +196,8 @@ try {
     if (width >= 600) {
       await page.locator('input[name=email]').fill('qa@example.invalid')
       await page.locator('input[name=password]').fill('Fixture-password-only')
+      await expect(page.locator('input[name=captchaId]')).toHaveValue('fixture-challenge')
+      await page.locator('input[name=captchaAnswer]').fill('12345')
       await page.locator('form .primary').click()
     }
     await expect(page.locator('.profile-picker')).toBeVisible()

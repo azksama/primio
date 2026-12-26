@@ -180,6 +180,7 @@ export async function discoveryPool(
   choice = 'all',
   requireSuccess = false,
   preview?: (items: Meta[]) => void,
+  onComplete?: () => void,
 ): Promise<Meta[]> {
   const types = type && type !== 'all' ? [type] : ['movie', 'series', 'anime']
   const targets = types.flatMap((kind) =>
@@ -210,6 +211,7 @@ export async function discoveryPool(
     ),
   )
   const map = new Map(seeds.map((m) => [`${m.type}:${m.id}`, m]))
+  if (onComplete && targets.length && results.every(r => r.status === 'fulfilled')) onComplete()
   if (requireSuccess && targets.length && results.every(r => r.status === 'rejected'))
     throw Error('Catalog providers unavailable')
   results.forEach((result) => {

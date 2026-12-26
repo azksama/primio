@@ -17,6 +17,7 @@ try {
     await page.addInitScript(() => {
       const bridge = window.__TAURI_INTERNALS__
       const invoke = bridge.invoke
+      const future = Date.now() + 200000
       window.ranked = []
       window.saved = {}
       bridge.invoke = async (command,args = {}) => {
@@ -32,7 +33,7 @@ try {
             if (meta.id === 'qa11') meta.name = 'Orbite'
             if (meta.id === 'qa14') meta.name = 'Orbite Season 2'
             if (['qa11','qa14'].includes(meta.id)) {
-              meta.videos[1].released = new Date(Date.now()+200000).toISOString()
+              meta.videos[1].released = new Date(future + (meta.id === 'qa14' ? 10000 : 0)).toISOString()
             }
           }
         }
@@ -58,16 +59,26 @@ try {
     await expect(search.getByRole('option')).toHaveCount(1)
     await snap('palette')
     await input.press('Enter')
-    await expect(page.locator('.next-air')).toHaveText(/Next episode in/)
-    await expect(page.locator('.detail-copy .status-choice')).toBeVisible()
-    const status=page.locator('.detail-copy .status-choice .choice > .row')
+    const next = page.locator('.next-air:visible').first()
+    await expect(next).toHaveAccessibleName(/Next episode in/)
+    await expect(next).toHaveText(/^S1 E2 · .*min$/)
+    if (mobile) await detailsMenu(page)
+    await expect(page.locator('.watch-controls .status-choice')).toBeVisible()
+    const status=page.locator('.watch-controls .status-choice .choice > .row')
     await status.click()
     if (mobile) await expect(page.locator('dialog.choice-sheet')).toBeVisible()
     await page.locator('.status-choice .choice-options button').filter({ hasText:'In progress' }).click()
     await expect(status).toHaveText('In progress')
-    await page.locator('.episodes .choice > .row').first().click()
-    await page.getByText('Season 2',{exact:true}).last().click()
-    await expect(page.locator('.episodes .choice > .row').first()).toContainText('Season 2')
+    if (mobile) {
+      await page.keyboard.press('Escape')
+      await page.locator('.episodes .season-select').click()
+      await page.locator('.season-rows').getByText('Season 2',{exact:true}).click()
+      await expect(page.locator('.season-select')).toContainText('Season 2')
+    } else {
+      const second = page.locator('.short-seasons button').nth(1)
+      await second.click()
+      await expect(second).toHaveAttribute('aria-pressed','true')
+    }
     await page.locator('.detail-save').click()
     await expect(page.locator('.quick-add')).toContainText('Orbite')
     await snap('add')
@@ -78,7 +89,7 @@ try {
     await detailsMenu(page)
     const menu=page.locator('dialog.detail-options')
     await expect(menu.locator('select')).toHaveCount(0)
-    await expect(menu.locator('.detail-action')).toHaveCount(5)
+    await expect(menu.locator('.detail-action')).toHaveCount(6)
     await snap('actions')
     await page.keyboard.press('Escape')
     await goTo(page,'Home')

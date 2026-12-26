@@ -1,5 +1,5 @@
 import { Choice } from './components'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { Download, RefreshCw } from './icons'
@@ -59,25 +59,40 @@ export function UpdatePanel({ ready }: { ready: boolean }) {
     [downloaded, setDownloaded] = useState(false),
     [error, setError] = useState(''),
     [progress, setProgress] = useState(0)
-  const check = async (manual = false) => {
-    try {
-      const next = await invoke<Update | null>('update_check')
-      setUpdate(next)
-      setDownloaded(next?.downloaded ?? false)
-      setProgress(next?.downloaded ? 1 : 0)
-      setError('')
-      if (next || manual) setOpen(true)
-    } catch (e) {
-      if (manual) {
-        setUpdate(null)
-        setError(String(e))
-        setOpen(true)
-      }
-    }
-  }
+  const checks = useRef(Promise.resolve())
   useEffect(() => {
     if (!ready || !isTauri()) return
-    void check()
+    // Native checks hold the download lock until the entire manifest read
+    // completes. Only the newest request may display its result or error.
+    let latest = 0
+    const check = (manual = false) => {
+      const request = ++latest
+      checks.current = checks.current.then(async () => {
+        if (request !== latest) return
+        try {
+          const next = await invoke<Update | null>('update_check')
+          if (request !== latest) return
+          setUpdate(next)
+          setDownloaded(next?.downloaded ?? false)
+          setProgress(next?.downloaded ? 1 : 0)
+          setError('')
+          if (next || manual) setOpen(true)
+        } catch (e) {
+          if (manual && request === latest) {
+            setUpdate(null)
+            setError(String(e))
+            setOpen(true)
+          }
+        }
+      })
+    }
+    const handler = () => check(true)
+    window.addEventListener('primio-check-update', handler)
+    check()
+    return () => {
+      latest++
+      window.removeEventListener('primio-check-update', handler)
+    }
   }, [ready])
   useEffect(() => {
     if (!isTauri()) return
@@ -87,11 +102,6 @@ export function UpdatePanel({ ready }: { ready: boolean }) {
     return () => {
       void stop.then((fn) => fn())
     }
-  }, [])
-  useEffect(() => {
-    const handler = () => void check(true)
-    window.addEventListener('primio-check-update', handler)
-    return () => window.removeEventListener('primio-check-update', handler)
   }, [])
   if (!open) return null
   return (

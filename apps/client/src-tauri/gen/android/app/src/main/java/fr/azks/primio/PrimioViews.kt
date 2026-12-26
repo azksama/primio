@@ -122,7 +122,12 @@ class PrimioEpisodeProgress(context:Context):View(context) {
  var fraction=0f;set(value){field=value.coerceIn(0f,1f);contentDescription=PrimioI18n.text(context,"Progression du visionnage")+" · "+(field*100).toInt()+"%";invalidate()}
  private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
  init{importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES}
- override fun onDraw(canvas:Canvas){paint.color=0xb0000000.toInt();canvas.drawRoundRect(RectF(0f,0f,width.toFloat(),height.toFloat()),height/2f,height/2f,paint);paint.color=PrimioStyle.palette(context).accent;canvas.drawRoundRect(RectF(0f,0f,width*fraction,height.toFloat()),height/2f,height/2f,paint)}
+ override fun onDraw(canvas:Canvas){
+  paint.color=0xb0000000.toInt()
+  canvas.drawRoundRect(0f,0f,width.toFloat(),height.toFloat(),height/2f,height/2f,paint)
+  paint.color=PrimioStyle.palette(context).accent
+  canvas.drawRoundRect(0f,0f,width*fraction,height.toFloat(),height/2f,height/2f,paint)
+ }
 }
 
 class PrimioTimeline(context:Context):View(context) {
@@ -130,6 +135,7 @@ class PrimioTimeline(context:Context):View(context) {
  var fraction=0f;set(v){field=v.coerceIn(0f,1f);invalidate()}
  var buffered=0f;set(v){field=v.coerceIn(0f,1f);invalidate()}
  var onSeek:(Float,Boolean)->Unit={_,_->}
+ var onSeekCancelled:()->Unit={}
  private var dragging=false
  private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
  private val density=resources.displayMetrics.density
@@ -165,14 +171,22 @@ class PrimioTimeline(context:Context):View(context) {
   paint.color=palette.text;canvas.drawCircle(x,y,thumb,paint)
   paint.style=Paint.Style.STROKE;paint.strokeWidth=2*density;paint.color=palette.surface;canvas.drawCircle(x,y,thumb,paint);paint.style=Paint.Style.FILL
  }
+ fun cancelDrag(){
+  if(!dragging)return
+  dragging=false
+  parent?.requestDisallowInterceptTouchEvent(false)
+  onSeekCancelled()
+  invalidate()
+ }
  override fun onTouchEvent(e:MotionEvent):Boolean {
   when(e.actionMasked){
    MotionEvent.ACTION_DOWN->{parent.requestDisallowInterceptTouchEvent(true);dragging=true}
-   MotionEvent.ACTION_CANCEL->{dragging=false;onSeek(fraction,true);invalidate();return true}
+   MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN->{cancelDrag();return true}
   }
+  if(!dragging)return true
   fraction=((e.x-14*density)/(width-28*density).coerceAtLeast(1f)).coerceIn(0f,1f)
   val done=e.actionMasked==MotionEvent.ACTION_UP
-  if(done){dragging=false;performClick()}
+  if(done){dragging=false;parent?.requestDisallowInterceptTouchEvent(false);performClick()}
   onSeek(fraction,done);return true
  }
  override fun performClick():Boolean{super.performClick();return true}
@@ -182,6 +196,9 @@ class PrimioTimeline(context:Context):View(context) {
 }
 
 class PrimioIconButton(context:Context,symbol:String,description:String,action:()->Unit):View(context) {
+ private companion object {
+  val playPath=Path().apply{moveTo(-7f,-12f);lineTo(12f,0f);lineTo(-7f,12f);close()}
+ }
  var unread=false;set(value){if(field!=value){field=value;invalidate()}}
  var symbol=symbol;set(value){if(field!=value){field=value;invalidate()}}
  private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=PrimioStyle.palette(context).text;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND;strokeWidth=1.8f}
@@ -198,7 +215,7 @@ class PrimioIconButton(context:Context,symbol:String,description:String,action:(
    canvas.save()
    canvas.translate(width/2f,height/2f)
    canvas.scale(r/32f,r/32f)
-   if(symbol=="play")canvas.drawPath(Path().apply{moveTo(-7f,-12f);lineTo(12f,0f);lineTo(-7f,12f);close()},paint)
+   if(symbol=="play")canvas.drawPath(playPath,paint)
    else {canvas.drawRoundRect(-9f,-10f,-3f,10f,1f,1f,paint);canvas.drawRoundRect(3f,-10f,9f,10f,1f,1f,paint)}
    canvas.restore()
    return
@@ -212,7 +229,8 @@ class PrimioIconButton(context:Context,symbol:String,description:String,action:(
 }
 
 /** Subtle manual action over video, with no change of hue on focus or press. */
-class PrimioShortcut(context:Context,label:String,action:()->Unit):TextView(context) {
+class PrimioShortcut(context:Context,label:String,action:()->Unit):
+ androidx.appcompat.widget.AppCompatTextView(ContextThemeWrapper(context,R.style.Theme_primio)) {
  private fun dp(value:Int)=PrimioStyle.dp(context,value)
  private val line=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=0xbcffffff.toInt()}
  var fraction=0f
@@ -254,13 +272,14 @@ class PrimioShortcut(context:Context,label:String,action:()->Unit):TextView(cont
 }
 
 class PrimioCountdown(context:Context):View(context) {
+ private val circle=RectF()
  var elapsed=0f;set(value){field=value.coerceIn(0f,3f);contentDescription=PrimioI18n.text(context,"Annuler le compte à rebours ({n} secondes)",mapOf("n" to ceil(3f-field).toInt().coerceAtLeast(1)));invalidate()}
  private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
  init{background=PrimioStyle.focusGlass(context,24);isClickable=true;isFocusable=true;importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES}
  override fun onDraw(canvas:Canvas){
   val d=resources.displayMetrics.density;val inset=4*d
   paint.style=Paint.Style.STROKE;paint.strokeWidth=2*d;paint.color=0x44ffffff;paint.strokeCap=Paint.Cap.ROUND
-  val circle=RectF(inset,inset,width-inset,height-inset);canvas.drawOval(circle,paint)
+  circle.set(inset,inset,width-inset,height-inset);canvas.drawOval(circle,paint)
   paint.color=PrimioStyle.palette(context).accent;canvas.drawArc(circle,-90f,360f*(1-elapsed/3f),false,paint)
   paint.style=Paint.Style.FILL;paint.textSize=16*d;paint.textAlign=Paint.Align.CENTER
   canvas.drawText(ceil(3f-elapsed).toInt().coerceAtLeast(1).toString(),width/2f,height/2f-(paint.ascent()+paint.descent())/2,paint)

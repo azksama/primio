@@ -25,7 +25,7 @@ export async function detailCacheSize() {
 export function clearDetailCache() {
   if (clearing) return clearing
   generation++
-  clearMetadataCache()
+  clearMetadataCache({ keepCatalogSubscribers: true })
   clearing = (async () => {
     await Promise.all(pending.values())
     if (isTauri()) await invoke('detail_cache', { clear: true })
@@ -71,7 +71,7 @@ export async function detailSlot(addons: Addon[], seed: Meta, scope: string) {
       await pending.get(file)
       if (epoch !== generation) return
       const page = (await pages(file)).find((p) => p.key === key)
-      if (!page) return
+      if (epoch !== generation || !page) return
       const members = page.members.flatMap((m) => {
         const parsed = parseAddonMeta(m)
         return parsed && usableDetail(parsed) ? [parsed] : []

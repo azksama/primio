@@ -171,7 +171,7 @@ progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
   .page-head h1,.page-head .serif {font-size:1.75rem}
   .page-head:has(.back-button) h1 {font-size:1.4rem}
   .page-content {padding-block:9px 24px}
-  .app .poster-grid,.app.posters-compact .poster-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:20px var(--gap)}
+  .app .poster-grid,.app.posters-compact .poster-grid {grid-template-columns:repeat(var(--content-columns,3),minmax(0,1fr));gap:20px var(--gap)}
   .app.posters-compact {--tiles:3}
   .hero {min-height:calc(clamp(442px,60svh,510px) + var(--inset));display:flex;align-items:flex-end;padding:calc(130px + var(--inset)) var(--gutter) 54px;margin-bottom:8px}
   .hero > .media-image,.hero:after {inset:0 0 44px}
@@ -344,7 +344,7 @@ dialog.quick-search {width:min(calc(100vw - 32px),590px);padding:12px;max-height
 :root[data-theme='primio.oled'] .range-field input { background:rgb(var(--accent-rgb) / .25); }
 :root[data-theme='primio.oled'] .primary {color:var(--text)}
 @media(max-width:799px) {
-  .app[data-library-mode=grid] .page-content .poster-grid:has(.selectable-poster){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 10px}
+  .app[data-library-mode=grid] .page-content .poster-grid:has(.selectable-poster){display:grid;grid-template-columns:repeat(var(--content-columns,3),minmax(0,1fr));gap:18px 10px}
   .app[data-library-mode=grid] .poster-grid .selectable-poster {display:block}
   .app[data-library-mode=grid] .selectable-poster .media-image {width:100%}
   .app[data-library-mode=grid] .selectable-poster .remaining,

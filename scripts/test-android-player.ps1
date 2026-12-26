@@ -23,11 +23,10 @@ try {
  & ./gradlew.bat assembleUniversalDebug assembleUniversalDebugAndroidTest '-PabiList=arm64-v8a,x86_64' '-ParchList=arm64,x86_64' '-PtargetList=aarch64,x86_64' -x rustBuildArm64Debug -x rustBuildX86_64Debug --console=plain
  if($LASTEXITCODE -ne 0){throw 'Android test build failed'}
 } finally {Pop-Location}
-$fixture=Join-Path $output 'trailer.mp4'
-if(!(Test-Path -LiteralPath $fixture -PathType Leaf)){
- Invoke-WebRequest 'https://media.w3.org/2010/05/bunny/trailer.mp4' -OutFile $fixture
-}
-if((Get-FileHash $fixture -Algorithm SHA256).Hash -ne 'B2DED9AE5A20FA36CA8CEC49EF923BFFB5E1A51D9E8C1F8336273D2FA9D35FF0'){throw 'Unexpected video fixture checksum'}
+$fixture=Join-Path $output 'primio-synthetic.mp4'
+# Generate all media offline, including an AAC track for libmpv audio/session tests.
+& ffmpeg -hide_banner -loglevel error -nostdin -y -f lavfi -i 'testsrc2=size=640x360:rate=24:duration=32' -f lavfi -i 'anullsrc=r=48000:cl=stereo' -t 32 -map 0:v -map 1:a -threads 2 -c:v libx264 -preset veryfast -profile:v baseline -pix_fmt yuv420p -g 24 -c:a aac -movflags +faststart $fixture
+if($LASTEXITCODE -ne 0){throw 'Synthetic fixture creation failed'}
 & $adb -s $DeviceSerial install --no-incremental -r "$android/app/build/outputs/apk/universal/debug/app-universal-debug.apk"
 if($LASTEXITCODE -ne 0){throw 'App installation failed'}
 & $adb -s $DeviceSerial install --no-incremental -r "$android/app/build/outputs/apk/androidTest/universal/debug/app-universal-debug-androidTest.apk"
@@ -37,7 +36,7 @@ if($LASTEXITCODE -ne 0){throw 'Test installation failed'}
 if($LASTEXITCODE -ne 0){throw 'Fixture transfer failed'}
 # Baseline H.264 with even dimensions is supported by the emulator's platform thumbnail decoder.
 $previewFixture=Join-Path $output 'preview.mp4'
-& ffmpeg -hide_banner -loglevel error -y -i $fixture -vf scale=640:360 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -g 24 -c:a copy $previewFixture
+& ffmpeg -hide_banner -loglevel error -nostdin -y -i $fixture -vf scale=640:360 -threads 2 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -g 24 -c:a copy $previewFixture
 if($LASTEXITCODE -ne 0){throw 'Preview fixture creation failed'}
 & $adb -s $DeviceSerial push $previewFixture /sdcard/Android/data/fr.azks.primio/files/validation-preview.mp4
 if($LASTEXITCODE -ne 0){throw 'Preview fixture transfer failed'}

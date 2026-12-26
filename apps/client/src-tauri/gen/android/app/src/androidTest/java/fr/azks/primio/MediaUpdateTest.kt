@@ -63,8 +63,9 @@ class MediaUpdateTest {
             assertTrue("Local video did not start", mediaReady)
             var terminal: String? = null
             instrumentation.runOnMainSync {
-                PlayerActivity::class.java.getDeclaredMethod("requestEpisode", String::class.java, Boolean::class.javaPrimitiveType)
-                    .apply { isAccessible = true }.invoke(player, "qa:2", false)
+                PlayerActivity::class.java.getDeclaredMethod("requestEpisode", String::class.java,
+                    Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(player, "qa:2", false, false)
                 terminal = PrimioStore.read(context, "playerProgress")
                 assertTrue(JSONObject(terminal!!).getBoolean("closed"))
                 assertEquals("qa:2", JSONObject(terminal!!).getString("requestedVideoId"))

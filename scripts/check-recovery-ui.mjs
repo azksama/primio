@@ -69,16 +69,15 @@ try {
     })).toBe(true)
     if (process.env.PRIMIO_QA_OUT) await page.screenshot({path: process.env.PRIMIO_QA_OUT + '/menu-' + width + '.png'})
     await page.keyboard.press('Escape')
-    const season = page.locator('.episodes .choice > .row').first()
-    await season.hover()
-    expect(await season.evaluate(el => {
-      const radius = getComputedStyle(el).borderRadius
-      return parseFloat(radius) > 0 && radius === getComputedStyle(el.parentElement).borderRadius
-    })).toBe(true)
+    const season = page.locator('.episodes .season-select')
+    await expect(season).toBeVisible()
+    await expect(season).toBeDisabled()
+    expect((await season.boundingBox()).height).toBeGreaterThanOrEqual(44)
+    await page.locator('.section-similar').click()
     const related = page.locator('.related-titles .poster')
     await expect(related).toHaveCount(1)
     await expect(related).toContainText('QA Anime 17')
-    await page.locator('.detail-toolbar button:visible, .back-button:visible').first().click()
+    await page.locator('.detail-toolbar button:visible, .nav-back:visible').first().click()
     await first('QA Movie 0').click()
     await expect(related.first()).toBeVisible()
     const rail = page.locator('.related-titles')
@@ -88,7 +87,7 @@ try {
       const body = node.closest('.detail-body')
       const style = getComputedStyle(body), rect = node.getBoundingClientRect()
       return { space: body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-        width: rect.width, below: body.querySelector('.film-facts').getBoundingClientRect().top >= rect.bottom }
+        width: rect.width, below: rect.top >= body.querySelector('.film-facts').getBoundingClientRect().bottom }
     })
     expect(Math.abs(layout.space - layout.width)).toBeLessThan(2)
     expect(layout.below).toBe(true)

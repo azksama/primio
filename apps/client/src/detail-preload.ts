@@ -1,4 +1,4 @@
-import { clearMetadataCache, usableDetail } from './addons'
+import { usableDetail } from './addons'
 import type { Meta } from './types'
 
 type LoadFn = (alive: () => boolean) => Promise<Meta | undefined>
@@ -31,7 +31,7 @@ export function createDetailPreloader({
   maxConcurrent = DEFAULT_MAX_CONCURRENT,
   maxCached = DEFAULT_MAX_CACHED,
   maxQueue = DEFAULT_MAX_QUEUE,
-  onClear = clearMetadataCache,
+  onClear,
   onWarm = warmArtwork,
 }: {
   maxConcurrent?: number
@@ -130,7 +130,7 @@ export function createDetailPreloader({
       queue.length = 0
       resolved.clear()
       inFlight.clear()
-      onClear()
+      onClear?.()
     },
 
     size() {

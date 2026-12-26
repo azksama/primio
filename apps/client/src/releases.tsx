@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Bell, RefreshCw } from './icons'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { version } from '../package.json'
@@ -69,10 +69,13 @@ export function newerVersion(candidate: string, current: string) {
   }
   return false
 }
-// One full library across all profiles and addon combinations. Active views
-// keep their own results, so eviction only affects later lookups.
+// One library in the current account, profile, language and provider context.
+// Replacing the map also detaches workers that are still awaiting a provider.
 const releaseCacheLimit = 2000
-const cache = new Map<string, { time: number; meta: Meta }>()
+let cache = new Map<string, { time: number; meta: Meta }>()
+export function clearReleaseCache() {
+  cache = new Map()
+}
 interface InboxRecord {
   since: number
   read: string[]
@@ -88,9 +91,12 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
   const [update, setUpdate] = useState<{ version: string; url: string } | null>(null),
     [failed, setFailed] = useState(false)
   const scope = account + ':' + state.activeProfileId
+  const appliedRefresh = useRef(0)
   const signature = useMemo(
-    () => JSON.stringify([state.library, addons.map((a) => [a.url, a.enabled])]),
-    [state.library, addons],
+    () => JSON.stringify([state.library, state.settings.uiLanguage, addons.map(a => [
+      a.url, a.enabled, a.manifest.id, a.manifest.version, a.manifest.types, a.manifest.resources, a.manifest.idPrefixes,
+    ])]),
+    [state.library, addons, state.settings.uiLanguage],
   )
   const inboxReady = inboxScope === scope
   const catalogKey = scope + signature
@@ -146,6 +152,9 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
     setLoading(true)
     setFailed(false)
     const queue = state.library.filter((m) => m.type !== 'movie')
+    const current = cache
+    const force = refresh !== appliedRefresh.current
+    appliedRefresh.current = refresh
     const found: Meta[] = []
     // Keep the first result immediate. Publish bursts together, including the
     // last partial batch even if the remaining providers are slow or fail.
@@ -155,21 +164,25 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
       if (active) setMetas([...found])
     }
     async function work() {
-      while (active && queue.length) {
+      while (active && current === cache && queue.length) {
         const m = queue.shift()!
-        const key = JSON.stringify([m.type, m.id, addons.map((a) => a.url)])
+        const key = JSON.stringify([m.type, m.id])
         const stored = cache.get(key)
         try {
-          const full =
-            stored && Date.now() - stored.time < 6 * 3600000 && refresh === 0
-              ? stored.meta
-              : await metadata(addons, m)
-          if (!active) return
-          if (full.videos) {
-            cache.delete(key)
-            cache.set(key, { time: Date.now(), meta: full })
-            if (cache.size > releaseCacheLimit) cache.delete(cache.keys().next().value!)
-            found.push(full)
+          const fresh = stored && Date.now() - stored.time < 6 * 3600000
+          const hit = fresh && !force
+          const full = hit ? stored.meta : await metadata(addons, m, { refresh: force })
+          if (!active || current !== cache) return
+          const failed = full.metadataStatus === 'unavailable'
+          if (failed) setFailed(true)
+          const display = failed && fresh ? stored.meta : full
+          if (display.videos) {
+            if (!hit && !failed) {
+              cache.delete(key)
+              cache.set(key, { time: Date.now(), meta: full })
+              if (cache.size > releaseCacheLimit) cache.delete(cache.keys().next().value!)
+            }
+            found.push(display)
             if (found.length === 1) publish()
             else pending ??= setTimeout(publish, 100)
           } else setFailed(true)

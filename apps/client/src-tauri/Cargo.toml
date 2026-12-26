@@ -1,6 +1,6 @@
 [package]
 name = "primio"
-version = "1.6.5"
+version = "1.6.6"
 description = "Primio streaming client"
 edition = "2021"
 license = "MIT"

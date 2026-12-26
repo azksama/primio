@@ -10,7 +10,7 @@ function formatSize(bytes: number) {
     { style: 'unit', unit, maximumFractionDigits: 1 }).format(bytes / scale)
 }
 
-export function DetailStorage() {
+export function DetailStorage({ onClear }: { onClear: () => void }) {
   const [size, setSize] = useState<number>()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -27,6 +27,7 @@ export function DetailStorage() {
       setBusy(true)
       setFailed(false)
       try {
+        onClear()
         await clearDetailCache()
         setSize(await detailCacheSize())
       } catch {

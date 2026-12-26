@@ -5,7 +5,7 @@ import type { Addon } from './types'
 import { t } from './i18n'
 
 type Health = { state: 'checking' | 'online' | 'slow' | 'offline'; ms?: number; checkedAt?: number; successes: number; attempts: number }
-export function useAddonHealth(addons: { url: string; enabled: boolean }[], active: boolean, recovered: (url: string, addon: Addon) => void) {
+export function useAddonHealth(addons: { url: string; enabled: boolean }[], active: boolean, recovered: (addons: Addon[]) => void) {
   const [health, setHealth] = useState<Record<string, Health>>({})
   const [refreshId, setRefreshId] = useState(0)
   const key = JSON.stringify(addons.map(a => [a.url, a.enabled]))
@@ -15,7 +15,8 @@ export function useAddonHealth(addons: { url: string; enabled: boolean }[], acti
     async function check() {
       if (busy || document.hidden) return
       busy = true
-      const queue = addons.filter(a => a.enabled).slice(0, 50)
+      const queue = addons.filter(a => a.enabled)
+      const available: Addon[] = []
       await Promise.all(Array.from({ length: 3 }, async () => {
         for (let addon = queue.shift(); addon && !cancelled; addon = queue.shift()) {
           const url = addon.url, start = performance.now()
@@ -23,13 +24,14 @@ export function useAddonHealth(addons: { url: string; enabled: boolean }[], acti
           let online = false
           try {
             const addon = await inspectAddon(url)
-            if (!cancelled) recovered(url, addon)
+            if (!cancelled) available.push(addon)
             online = true
           } catch { /* Never persist a configured addon URL in diagnostics. */ }
           const ms = Math.round(performance.now() - start)
           if (!cancelled) setHealth(previous => ({ ...previous, [url]: { state: online ? ms > 2500 ? 'slow' : 'online' : 'offline', ms, checkedAt: Date.now(), successes: (previous[url]?.successes ?? 0) + Number(online), attempts: (previous[url]?.attempts ?? 0) + 1 } }))
         }
       }))
+      if (!cancelled && available.length) recovered(available)
       busy = false
     }
     void check()

@@ -15,9 +15,16 @@ impl UploadQueue {
         if let Some(pending) = self.pending.iter_mut().find(|pending| {
             let previous = &pending["context"];
             let next = &event["context"];
-            ["accountId", "profileId", "videoId", "sourceFingerprint"]
-                .iter()
-                .all(|key| previous[key] == next[key])
+            [
+                "accountId",
+                "profileId",
+                "videoId",
+                "sourceFingerprint",
+                "sessionId",
+                "playbackSession",
+            ]
+            .iter()
+            .all(|key| previous[key] == next[key])
                 && previous["meta"]["id"] == next["meta"]["id"]
                 && previous["meta"]["type"] == next["meta"]["type"]
         }) {
@@ -87,14 +94,44 @@ async fn upload(app: tauri::AppHandle, event: Value) -> Result<(), String> {
     if context["accountId"] != session["email"] {
         return Err("Account changed".into());
     }
-    let snapshot = crate::secure_read(app, "state".into())
-        .await?
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
-    let progress = playback_items(&event, snapshot.as_ref());
-    if progress.is_empty() {
+    let snapshot = if needs_history(&event) {
+        crate::secure_read(app, "state".into())
+            .await?
+            .map(|raw| serde_json::from_str::<Value>(&raw).map_err(|_| "Invalid playback history"))
+            .transpose()?
+    } else {
+        None
+    };
+    let Some(body) = progress_payload(&event, snapshot.as_ref()) else {
         return Ok(());
-    }
+    };
+    crate::network::api_request("/account/progress", "POST", body, Some(token.into()))
+        .await
+        .map_err(|e| e.message)?;
+    Ok(())
+}
+
+// Plain playheads are self-contained. Every manual mark, including one for
+// the active episode, must first be reconciled with any later deletion.
+fn needs_history(event: &Value) -> bool {
+    event["watchedChanges"]
+        .as_array()
+        .is_some_and(|changes| !changes.is_empty())
+}
+
+fn progress_payload(event: &Value, snapshot: Option<&Value>) -> Option<Value> {
+    let context = &event["context"];
+    let progress = playback_items(event, snapshot);
+    let first = progress.first()?;
+    // The relay displays the first entry. A status edit for a different
+    // episode before file-loaded must never advertise it as the active one.
+    let relay = event["closed"] == true
+        || (event["duration"].as_f64().is_some_and(|d| d > 0.0)
+            && first["videoId"] == context["videoId"]);
     let mut body = json!({"profiles":[{"id":context["profileId"],"progress":progress}]});
+    if !relay {
+        return Some(body);
+    }
     if let (Some(mode @ ("app" | "title")), Some(session)) = (
         context["discordRelay"].as_str(),
         context["sessionId"].as_str(),
@@ -117,10 +154,7 @@ async fn upload(app: tauri::AppHandle, event: Value) -> Result<(), String> {
         }
         body["playback"] = playback;
     }
-    crate::network::api_request("/account/progress", "POST", body, Some(token.into()))
-        .await
-        .map_err(|e| e.message)?;
-    Ok(())
+    Some(body)
 }
 
 // Ephemeral commands sent by another device for the currently active native player.
@@ -197,29 +231,55 @@ fn playback_items(event: &Value, snapshot: Option<&Value>) -> Vec<Value> {
             }
         }
     }
+    let playing = event["duration"].as_f64().is_some_and(|d| d > 0.0);
     let mut items = Vec::new();
-    if event["duration"].as_f64().is_some_and(|v| v > 0.0) {
+    if playing {
         items.push(item.clone());
     }
-    let previous = snapshot
+    let Some(changes) = event["watchedChanges"].as_array().filter(|v| !v.is_empty()) else {
+        return items;
+    };
+    let profile = snapshot
         .and_then(|s| s["profiles"].as_array())
-        .and_then(|profiles| profiles.iter().find(|p| p["id"] == context["profileId"]))
-        .and_then(|p| p["progress"].as_array());
-    for change in event["watchedChanges"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .take(500)
-    {
-        if change["videoId"].as_str().is_none()
-            || change["watched"].as_bool().is_none()
-            || change["updatedAt"]
-                .as_f64()
-                .is_none_or(|time| time > event["updatedAt"].as_f64().unwrap_or(0.0))
-        {
+        .and_then(|profiles| profiles.iter().find(|p| p["id"] == context["profileId"]));
+    let index = |field: &str| {
+        profile
+            .and_then(|p| p[field].as_array())
+            .into_iter()
+            .flatten()
+            .filter(|entry| entry["type"] == meta["type"])
+            .filter_map(|entry| Some((entry["videoId"].as_str()?, entry)))
+            .collect::<std::collections::HashMap<_, _>>()
+    };
+    let previous = index("progress");
+    let deleted = index("deletedProgress");
+    let mut edits: Vec<_> = changes
+        .iter()
+        .filter_map(|change| {
+            let id = change["videoId"].as_str().filter(|id| !id.is_empty())?;
+            let time = change["updatedAt"].as_f64()?;
+            change["watched"].as_bool()?;
+            if time < 0.0
+                || time > event["updatedAt"].as_f64()?
+                || deleted
+                    .get(id)
+                    .and_then(|entry| entry["updatedAt"].as_f64())
+                    .is_some_and(|t| t >= time)
+            {
+                return None;
+            }
+            Some((time, id, change))
+        })
+        .collect();
+    // Legacy players may send a whole season in insertion order. Keep the
+    // newest edit per episode, preferring the last one on equal timestamps.
+    edits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut seen = std::collections::HashSet::new();
+    for (time, id, change) in edits.into_iter().rev() {
+        if !seen.insert(id) {
             continue;
         }
-        if change["videoId"] == context["videoId"] && !items.is_empty() {
+        if playing && change["videoId"] == context["videoId"] {
             let passed_threshold = change["watched"].as_bool() == Some(false)
                 && change["position"]
                     .as_f64()
@@ -232,20 +292,31 @@ fn playback_items(event: &Value, snapshot: Option<&Value>) -> Vec<Value> {
             items[0]["watched"] = json!(passed_threshold || change["watched"] == true);
             continue;
         }
-        let mut status = previous
-            .and_then(|entries| {
-                entries
-                    .iter()
-                    .find(|p| p["videoId"] == change["videoId"] && p["type"] == meta["type"])
-            })
-            .cloned()
-            .unwrap_or_else(|| {
-                let mut entry = item.clone();
-                entry["position"] = json!(0);
-                entry["duration"] = json!(1);
-                entry.as_object_mut().unwrap().remove("episodeThumbnail");
-                entry
-            });
+        // The API caps the whole array at 500, including the live playhead.
+        if items.len() >= 500 {
+            continue;
+        }
+        let old = previous.get(id).copied();
+        // The WebView may already have persisted this exact same edit.
+        // It is still due for upload unless the local state superseded it.
+        if old.is_some_and(|entry| {
+            entry["updatedAt"]
+                .as_f64()
+                .is_some_and(|t| t > time || (t == time && entry["watched"] != change["watched"]))
+        }) {
+            continue;
+        }
+        let mut status = old.cloned().unwrap_or_else(|| {
+            let mut entry = item.clone();
+            entry["position"] = json!(0);
+            entry["duration"] = json!(1);
+            if change["videoId"] != context["videoId"] {
+                for key in ["episodeThumbnail", "season", "episode"] {
+                    entry.as_object_mut().unwrap().remove(key);
+                }
+            }
+            entry
+        });
         status["videoId"] = change["videoId"].clone();
         status["watched"] = change["watched"].clone();
         status["updatedAt"] = change["updatedAt"].clone();
@@ -264,6 +335,113 @@ mod tests {
     use super::*;
     fn event() -> Value {
         json!({"context":{"profileId":"one","meta":{"id":"series","type":"series","name":"Series"},"videoId":"s3e5"},"position":980,"duration":1000,"updatedAt":20})
+    }
+    #[test]
+    fn opening_the_same_episode_in_a_new_session_does_not_replace_the_close() {
+        let mut queue = UploadQueue::default();
+        for field in ["playbackSession", "sessionId"] {
+            let mut first = event();
+            first["context"][field] = json!("first");
+            first["closed"] = json!(true);
+            let mut second = event();
+            second["context"][field] = json!("second");
+            second["updatedAt"] = json!(21);
+            queue.enqueue(&first);
+            queue.enqueue(&second);
+            assert_eq!(queue.next(), Some(first));
+            assert_eq!(queue.next(), Some(second));
+            assert!(queue.next().is_none());
+        }
+    }
+
+    #[test]
+    fn reserves_a_slot_for_playback_and_retains_the_newest_valid_edits() {
+        let mut event = event();
+        event["updatedAt"] = json!(800);
+        let mut changes: Vec<_> = (0..501)
+            .map(|i| {
+                json!({
+                    "videoId":format!("e{i}"),"watched":true,"updatedAt":if i==0{799}else{i}
+                })
+            })
+            .collect();
+        changes.push(json!({"videoId":"e500","watched":false,"updatedAt":500}));
+        changes.push(json!({"videoId":"future","watched":true,"updatedAt":900}));
+        changes.push(json!({"videoId":"s3e5","watched":false,"updatedAt":1}));
+        event["watchedChanges"] = json!(changes);
+        let list = playback_items(&event, None);
+        assert_eq!(list.len(), 500);
+        assert_eq!(list[0]["videoId"], "s3e5");
+        assert_eq!(list[0]["watched"], false);
+        assert_eq!(list[1]["videoId"], "e0");
+        assert_eq!(list[2]["videoId"], "e500");
+        assert_eq!(list[2]["watched"], false);
+        assert_eq!(list.last().unwrap()["videoId"], "e3");
+        let prior = json!({"profiles":[{"id":"one","progress":[{"type":"series","videoId":"e499","updatedAt":500}],"deletedProgress":[{"type":"series","videoId":"e0","updatedAt":799}]}]});
+        let list = playback_items(&event, Some(&prior));
+        assert_eq!(list.len(), 500);
+        assert_eq!(list[1]["videoId"], "e500");
+        assert_eq!(list.last().unwrap()["videoId"], "e1");
+        assert!(!list
+            .iter()
+            .any(|p| p["videoId"] == "e0" || p["videoId"] == "e499"));
+        event["duration"] = json!(0);
+        let list = playback_items(&event, None);
+        assert_eq!(list.len(), 500);
+        assert_eq!(list.last().unwrap()["videoId"], "e2");
+    }
+
+    #[test]
+    fn a_deleted_mark_does_not_follow_a_fresh_playhead() {
+        let mut event = event();
+        event["updatedAt"] = json!(21);
+        event["position"] = json!(300);
+        let mut state = json!({"profiles":[{"id":"one","deletedProgress":[
+            {"type":"series","videoId":"s3e5","updatedAt":20}
+        ]}]});
+        for other in [false, true] {
+            event["watchedChanges"] = json!([{"videoId":"s3e5","watched":true,"updatedAt":19}]);
+            if other {
+                event["watchedChanges"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"videoId":"s3e4","watched":true,"updatedAt":19}));
+            }
+            for removed_at in [18, 19, 20] {
+                state["profiles"][0]["deletedProgress"][0]["updatedAt"] = json!(removed_at);
+                let items = playback_items(&event, needs_history(&event).then_some(&state));
+                assert_eq!(items[0]["videoId"], "s3e5");
+                assert_eq!(items[0]["position"], 300);
+                assert_eq!(items[0]["updatedAt"], 21);
+                assert_eq!(
+                    items[0].get("watched").and_then(Value::as_bool),
+                    (removed_at < 19).then_some(true),
+                    "removed_at={removed_at}, other={other}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn status_only_events_do_not_advertise_the_wrong_episode() {
+        let mut event = event();
+        event["context"]["platform"] = json!("windows");
+        event["context"]["playbackSession"] = json!("session");
+        assert!(!needs_history(&event));
+        assert!(progress_payload(&event, None).unwrap()["playback"].is_object());
+        event["watchedChanges"] = json!([{"videoId":"s3e5","watched":false,"updatedAt":19}]);
+        assert!(needs_history(&event));
+        event["duration"] = json!(0);
+        assert!(needs_history(&event));
+        event["watchedChanges"][0]["videoId"] = json!("s3e6");
+        let body = progress_payload(&event, None).unwrap();
+        assert_eq!(body["profiles"][0]["progress"][0]["videoId"], "s3e6");
+        assert!(body.get("playback").is_none());
+        event["closed"] = json!(true);
+        assert_eq!(
+            progress_payload(&event, None).unwrap()["playback"]["closed"],
+            true
+        );
     }
     #[test]
     fn queues_final_progress_while_an_upload_is_running() {
@@ -325,6 +503,17 @@ mod tests {
         assert_eq!(progress[1]["watched"], true);
         assert_eq!(progress[1]["season"], 3);
         assert_eq!(progress[1]["episodeThumbnail"], "episode.jpg");
+    }
+    #[test]
+    fn a_locally_persisted_edit_is_not_an_upload_acknowledgement() {
+        let mut event = event();
+        event["watchedChanges"] = json!([{"videoId":"s3e6","watched":true,"updatedAt":19}]);
+        let mut snapshot = json!({"profiles":[{"id":"one","progress":[{"type":"series","videoId":"s3e6","position":450,"duration":1000,"watched":true,"updatedAt":19}]}]});
+        let p = playback_items(&event, Some(&snapshot));
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[1]["position"], 450);
+        snapshot["profiles"][0]["progress"][0]["watched"] = json!(false);
+        assert_eq!(playback_items(&event, Some(&snapshot)).len(), 1);
     }
     #[test]
     fn sends_status_edits_when_media_has_no_duration() {

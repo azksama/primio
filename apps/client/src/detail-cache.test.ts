@@ -99,6 +99,22 @@ it('recovers after malformed storage, a failed write or an oversized response', 
   expect((await slot.read())?.fresh).toBe(true)
 })
 
+it('ignores a slow disk read after the user cleared the cache', async () => {
+  const page = await detailSlot([a], series, 'one')
+  await page.save(series)
+  let resume!: () => void
+  vi.mocked(readSecure).mockImplementationOnce(async key => {
+    const saved = files.get(key) ?? null
+    await new Promise<void>(resolve => { resume = resolve })
+    return saved
+  })
+  const pending = page.read()
+  await Promise.resolve()
+  await clearDetailCache()
+  resume()
+  expect(await pending).toBeUndefined()
+})
+
 it('serializes overlapping saves in a shared file', async () => {
   const seeds = Array.from({ length: 24 }, (_, i) => ({ ...series, id: 'id' + i }))
   const slots = await Promise.all(seeds.map((m) => detailSlot([a], m, 'one')))

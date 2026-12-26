@@ -73,7 +73,7 @@ await withLocalClient(async ({ url, newPage, version }) => {
         throw Error('Missing ' + selector)
       }
       const [,open] = await click(document.querySelector('.selectable-poster'), 'main.detail')
-      const [dispatch,back] = await click(document.querySelector('.detail-toolbar button'), '.selectable-poster')
+      const [dispatch,back] = await click([...document.querySelectorAll('.detail-toolbar button, .nav-back')].find(el => el.getClientRects().length), '.selectable-poster')
       return {open,back,dispatch}
     })
     const tab = await nav.getByRole('button', { name: 'My list', exact: true }).evaluate(async button => {
@@ -94,7 +94,9 @@ await withLocalClient(async ({ url, newPage, version }) => {
     for (let n=0; n<10; n++) runs.push(await cycle())
     await page.waitForTimeout(400)
     const after = await heap()
-    assert.equal(await page.evaluate(() => window.interaction.metadata), metadata)
+    const afterMetadata = await page.evaluate(() => window.interaction.metadata)
+    console.log(JSON.stringify({ width, metadata, afterMetadata }))
+    assert.equal(afterMetadata, metadata)
     const measures = Object.fromEntries(['open','back','dispatch'].map(k => [k, median(runs.map(r=>r[k]))]))
     await nav.getByRole('button',{name:'Home',exact:true}).click()
     await page.locator('.continue-card').filter({ hasText:'QA Movie 0' }).first().evaluate(el => {

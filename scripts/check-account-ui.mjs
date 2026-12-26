@@ -25,7 +25,9 @@ try {
     )
     await page.route('https://primio-api.azks.fr/**', async (route) => {
       const url = route.request().url()
-      if (url.endsWith('/signup'))
+      if (url.includes('/captcha/')) return route.fulfill({ json: { id: 'fixture-challenge', image: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', audio: 'AAA=' } })
+      if (url.endsWith('/signup')) {
+        expect(route.request().postDataJSON()).toMatchObject({ captchaId: 'fixture-challenge', captchaAnswer: '12345' })
         return route.fulfill({
           json: {
             verificationRequired: true,
@@ -34,6 +36,7 @@ try {
             retryAfter: 0,
           },
         })
+      }
       if (url.endsWith('/verify-email')) {
         if (route.request().postDataJSON().code !== '123456')
           return route.fulfill({
@@ -51,7 +54,7 @@ try {
             retryAfter: 60,
           },
         })
-      if (url.endsWith('/sync')) return route.fulfill({ json: { version: 1, state: null } })
+      if (url.endsWith('/sync')) return route.fulfill({ json: { version: 0, state: null } })
       if (url.endsWith('/progress')) return route.fulfill({ json: { profiles: [] } })
       return route.fulfill({
         json: {
@@ -70,6 +73,8 @@ try {
     await page.locator('input[name=password]').fill('Strong-Password-2026')
     await page.locator('input[name=passwordConfirmation]').fill('Strong-Password-2026')
     await page.locator('input[name=terms]').check()
+    await expect(page.locator('input[name=captchaId]')).toHaveValue('fixture-challenge')
+    await page.locator('input[name=captchaAnswer]').fill('12345')
     await page.locator('form .primary').click()
     await expect(page.locator('.verification-code')).toBeVisible()
     await page.locator('.verification-code').fill('000000')

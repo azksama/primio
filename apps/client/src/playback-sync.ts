@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react'
-import { mergeDeletions, withoutDeleted, type ProgressDeletion } from './progress-deletions'
+import { applyDeletions, type ProgressDeletion } from './progress-deletions'
 import { api } from './platform'
 import { snapshotState } from './preferences'
 import { progressKey } from './progress'
 import type { Progress, UserState } from './types'
 import { createSyncQueue } from './sync-queue'
+import { validHistory } from './state-validation'
 
 function mergePlayback(local: Progress[], remote: Progress[]) {
   const items = new Map<string, Progress>()
@@ -20,18 +21,14 @@ export function mergePlaybackState(
   state: UserState,
   remote: { id: string; progress: Progress[]; deletedProgress?: ProgressDeletion[] }[],
 ) {
+  if (!Array.isArray(remote) || !remote.every(validHistory)) throw Error('Invalid playback history')
   const snapshot = snapshotState(state)
   const profiles = snapshot.profiles.map((p) => {
     const other = remote.find((r) => r.id === p.id)
-    const deletedProgress = mergeDeletions(p.deletedProgress, other?.deletedProgress)
-    return {
-      ...p,
-      deletedProgress,
-      progress: withoutDeleted(
-        mergePlayback(p.progress, other?.progress ?? []),
-        deletedProgress,
-      ).slice(0, 500),
-    }
+    const { deletedProgress, progress } = applyDeletions(
+      mergePlayback(p.progress, other?.progress ?? []), p.deletedProgress, other?.deletedProgress,
+    )
+    return { ...p, deletedProgress, progress: progress.slice(0, 500) }
   })
   return {
     ...state,
@@ -97,9 +94,9 @@ export function usePlaybackSync(
           token,
         )
         if (!active) return
+        current.current = mergePlaybackState(current.current, result.profiles)
         acknowledged.current = result.profiles
         lastSent = sent
-        current.current = mergePlaybackState(current.current, result.profiles)
         setState((s) => {
           const snapshot = snapshotState(s)
           const next = mergePlaybackState(s, result.profiles)

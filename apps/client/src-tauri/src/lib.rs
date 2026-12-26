@@ -462,7 +462,9 @@ pub fn run() {
                 }));
             }
             updates::cleanup(app.handle());
-            desktop_downloads::recover(app.handle());
+            if let Err(error) = desktop_downloads::recover(app.handle()) {
+                desktop::report_error(app.handle(), error);
+            }
             #[cfg(target_os = "windows")]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;

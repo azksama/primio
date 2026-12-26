@@ -51,6 +51,7 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
   let generation = 0
   const cache = new Map<string, { at: number; segments: SkipSegment[] }>()
   const pending = new Map<string, Promise<SkipSegment[]>>()
+  const copy = (segments: SkipSegment[]) => segments.map(segment => ({ ...segment }))
   const mappings = new Map<string, { at: number; promise: Promise<string | undefined> }>()
   const normalizeTitle = (title: string) => title.normalize('NFKC').toLocaleLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -59,7 +60,7 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
     if (direct !== undefined && /^\d+$/.test(String(direct))) return String(direct)
     const kitsu = /^kitsu:(\d+)$/.exec(meta.id)?.[1]
     const anilist = /^anilist:(\d+)$/.exec(meta.id)?.[1]
-    if (!kitsu && !anilist && (season > 1 || !meta.name || (meta.category !== 'anime' && meta.type !== 'anime'))) return
+    if (!kitsu && !anilist && (season !== 1 || !meta.name || (meta.category !== 'anime' && meta.type !== 'anime'))) return
     const key = JSON.stringify([meta.id, meta.name, meta.releaseInfo, season])
     const saved = mappings.get(key)
     if (saved && Date.now() - saved.at < 600000) return saved.promise
@@ -109,9 +110,9 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
     const key = JSON.stringify([meta.id, meta.type, meta.category, meta.name, meta.releaseInfo, meta.malId, meta.idMal,
       meta.videos?.find(v => v.id === videoId), videoId, settings.aniSkip, settings.skipIntro, settings.skipRecaps]),
       cached = cache.get(key)
-    if (cached && Date.now() - cached.at < (cached.segments.length ? 600000 : 30000)) return cached.segments
+    if (cached && Date.now() - cached.at < (cached.segments.length ? 600000 : 30000)) return copy(cached.segments)
     const running = pending.get(key)
-    if (running) return running
+    if (running) return copy(await running)
     const requestGeneration = generation
     const request = async () => {
       let primary: SkipSegment[] = []
@@ -119,7 +120,8 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
         parts = videoId.split(':')
       const episode = video?.episode ?? Number(parts.at(-1)),
         season = video?.season ?? (parts.length >= 3 ? Number(parts.at(-2)) : 1)
-      if (settings.aniSkip && Number.isInteger(episode) && episode > 0 && meta.type !== 'movie') {
+      const validEpisode = Number.isSafeInteger(episode) && episode > 0
+      if (settings.aniSkip && validEpisode && meta.type !== 'movie') {
         const malId = await resolveMal(meta, season)
         if (malId && /^\d+$/.test(malId)) {
           try {
@@ -159,7 +161,7 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
       if (
         settings.skipIntro &&
         /^tt\d+$/.test(meta.id) &&
-        (meta.type === 'movie' || (episode > 0 && season >= 0))
+        (meta.type === 'movie' || (validEpisode && Number.isSafeInteger(season) && season >= 0))
       ) {
         const params = new URLSearchParams({
           imdb_id: meta.id,
@@ -170,7 +172,8 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
         // A missing intro or recap must not discard an existing AniSkip ending.
         // Bound the extra wait if some segments are already available.
         type Data = Record<string, { start_sec: number; end_sec: number } | null>
-        const lookup = json<Data>('https://api.introdb.app/segments?' + params).catch(() => null)
+        const lookup = (async () => json<Data>('https://api.introdb.app/segments?' + params))()
+          .catch(() => null)
         let timer: ReturnType<typeof setTimeout> | undefined
         const data = primary.length ? await Promise.race([
           lookup, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 1500) }),
@@ -219,7 +222,7 @@ export function createIntroSkipper(json: JsonFetcher, providers: SkipProvider[] 
       return segments
     })()
     pending.set(key, result)
-    try { return await result } finally {
+    try { return copy(await result) } finally {
       if (pending.get(key) === result) pending.delete(key)
     }
   }

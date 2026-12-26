@@ -1,11 +1,14 @@
 import type { Addon, Meta } from './types'
 import { isAnime } from './preferences'
 import { compareEpisodes } from './episode-order'
-import { metadata } from './addons'
+import { cachedProviderMetadata, metadata } from './addons'
 import { discoveryPool } from './discovery'
 
 // Episode references are rebuilt from the individual seasons when opening a cached page.
 const siblings = new WeakMap<Meta, Meta[]>()
+// Scope an empty successful season search to the exact provider response.
+// A refresh, expiry or context change replaces that object.
+const standalone = new WeakMap<Meta, { base: string; until: number }>()
 const origins = new WeakMap<object, Map<string, Meta>>()
 export const episodeOrigin = <T extends object>(meta: T, id: string) => origins.get(meta)?.get(id) ?? meta
 export function forShuffle(meta:Meta){
@@ -81,10 +84,20 @@ export async function expandSeasons(addons: Addon[], seed: Meta, detail: Meta, k
   const source = refs?.find(m => m.id === seed.id) ?? seed
   const p = parts(source) ?? parts(detail)
   if (!p || (detail.seasonCount ?? 1) > 1 || !active()) return
-  const search = refs ?? await discoveryPool(addons, p.base, known, 'anime')
+  const identity = refs ? undefined : cachedProviderMetadata(addons, detail)
+  const cached = identity && standalone.get(identity)
+  const recent = cached?.base === p.base && cached.until > Date.now()
+  let complete = false
+  const search = refs ?? (recent ? known : await discoveryPool(
+    addons, p.base, known, 'anime', 'all', false, undefined, () => { complete = true },
+  ))
   const entries = series([...search, { ...detail, name: source.name }])
     .find(g => g.some(m => m.id === detail.id && m.type === detail.type))
-  if (!entries || !active()) return
+  if (!active()) return
+  if (!entries) {
+    if (identity && complete) standalone.set(identity, { base: p.base, until: Date.now() + 15000 })
+    return
+  }
   const full: Meta[] = []
   for (let i = 0; i < entries.length && active(); i += 3) {
     const batch = await Promise.all(entries.slice(i,i+3).map(async m => {

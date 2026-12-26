@@ -314,7 +314,7 @@ export function UniversalSearch({
   choice?: string
   renderItem: (m: Meta) => ReactNode
 }) {
-  const [items, setItems] = useState<Meta[]>([]),
+  const [matches, setMatches] = useState<Meta[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(false)
   const parsed = parseDiscoveryQuery(query),
@@ -325,11 +325,15 @@ export function UniversalSearch({
       )),
     }
   const signature = JSON.stringify(combined)
+  const items = useMemo(
+    () => groupAnimeCards(matches.filter(m => matchesDiscovery(m, combined))),
+    [matches, signature],
+  )
   useEffect(() => {
     let active = true
     setBusy(true)
     setError(false)
-    setItems([])
+    setMatches([])
     void (async () => {
       let pool = await discoveryPool(addons, parsed.query, library, combined.type, choice)
       const seeds = pool.filter((m) => fuzzyScore(m.name, parsed.query) > 0).slice(0, 3)
@@ -340,7 +344,6 @@ export function UniversalSearch({
       const fullSeeds = unique.filter((m) => seeds.some((s) => s.id === m.id))
       const filtered = unique.filter(
         (m) =>
-          matchesDiscovery(m, combined) &&
           (!parsed.query || parsed.similar
             ? !parsed.similar ||
               (!seeds.some((s) => s.id === m.id) && affinity(m, fullSeeds).score > 0)
@@ -354,7 +357,7 @@ export function UniversalSearch({
           ? affinity(b, fullSeeds).score - affinity(a, fullSeeds).score
           : fuzzyScore(b.name, parsed.query) - fuzzyScore(a.name, parsed.query),
       )
-      if (active) setItems(groupAnimeCards(filtered))
+      if (active) setMatches(filtered)
     })()
       .catch(() => {
         if (active) setError(true)
@@ -365,7 +368,7 @@ export function UniversalSearch({
     return () => {
       active = false
     }
-  }, [query, addons, library, signature, choice])
+  }, [query, addons, library, combined.type, choice])
   return (
     <>
       <p className="muted">

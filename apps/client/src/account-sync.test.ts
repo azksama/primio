@@ -77,13 +77,15 @@ describe('automatic account synchronization', () => {
       null,
       'token',
       async <T>(_path: string, method = 'GET') => {
-        if (method === 'GET') return { version: ++gets, state: null } as T
+        if (method === 'GET') return { version: ++gets, state: snapshotState(createState()) } as T
         if (++puts === 1) throw Object.assign(Error('conflict'), { status: 409 })
         return { version: 3 } as T
       },
     )
     expect(result.version).toBe(3)
     expect(puts).toBe(2)
+    expect(gets).toBe(2)
+    expect(result.state.library).toEqual(local.library)
   })
   it('keeps edits made while a request is in flight', () => {
     expect(

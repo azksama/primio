@@ -20,6 +20,7 @@ try {
           released:new Date(Date.now()+(i===2399?90000000:-120000)).toISOString()}
       })
       bridge.invoke=async(command,args={})=>{
+        if(command==='copy_text'){ window.copiedTitle=args.text; return }
         const result=await invoke(command,args)
         if(command==='secure_read'&&args.key==='state'){
           const state=JSON.parse(result)
@@ -43,7 +44,14 @@ try {
     await expect(title).toHaveAttribute('aria-expanded','false')
     await title.click()
     await expect(title).toHaveAttribute('aria-expanded','true')
+    const fullTitle=await title.getAttribute('title')
+    expect(fullTitle).toContain('QA Anime 11')
+    await expect(title).toHaveRole('heading')
+    await expect(title).toHaveAccessibleName(fullTitle+' · Copier le titre')
     await title.press('Enter')
+    await expect.poll(()=>page.evaluate(()=>window.copiedTitle)).toBe(fullTitle)
+    await expect(title).toHaveAttribute('aria-expanded','true')
+    await title.press('Space')
     await expect(title).toHaveAttribute('aria-expanded','false')
     await expect(page.locator('.season-select')).toHaveText(/32/)
     const current=page.locator('.episode-entry[data-current=true]')

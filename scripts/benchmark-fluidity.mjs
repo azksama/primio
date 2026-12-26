@@ -88,7 +88,7 @@ await withLocalClient(async ({ url, newPage }) => {
     if (screenshots) await page.screenshot({path:join(screenshots, 'grid-' + width + '.png')})
     await page.getByRole('button', { name: grid.title, exact: true }).evaluate(el => el.click())
     await page.locator('main.detail').waitFor()
-    await page.locator('.detail-toolbar button').first().click()
+    await page.locator('.detail-toolbar button:visible, .nav-back:visible').first().click()
     await page.locator('.selectable-poster').first().waitFor()
     await page.waitForTimeout(300)
     const returned = await page.evaluate(() => (document.querySelector('.desktop .page-slide') || document.scrollingElement).scrollTop)
@@ -100,6 +100,9 @@ await withLocalClient(async ({ url, newPage }) => {
     await nav.getByRole('button', { name: 'Home', exact: true }).click()
     await page.locator('.continue-card').filter({hasText:'QA Movie 0'}).first().click()
     await page.locator('.source-play').first().click()
+    // Source selection now has a separate confirmation step.
+    assert.equal(await page.evaluate(() => window.perfSample.starts), 0)
+    await page.locator('.source-confirm .primary').click()
     await page.waitForFunction(() => window.perfSample.starts > 0)
     await page.waitForTimeout(1500)
     const play = await page.evaluate(() => window.perfSample)

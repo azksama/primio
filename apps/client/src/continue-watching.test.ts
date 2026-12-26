@@ -11,6 +11,14 @@ const series: Meta = { id: 'show', type: 'series', name: 'Show', videos: [
 ] }
 
 describe('Continue Watching episode handoff', () => {
+  it('fills a legacy progress label only from the exact video when available', () => {
+    const item = { id: 'show', name: 'Show', type: 'series', videoId: 'e2', updatedAt: 12,
+      position: 13, duration: 100, watched: false }
+    expect(continueWatching([item], [series])[0]).toMatchObject({ season: 1, episode: 2, position: 13 })
+    expect(continueWatching([{ ...item, videoId: 'other' }], [series])[0].episode).toBeUndefined()
+    expect(continueWatching([{ ...item, episode: 5 }], [series])[0].episode).toBe(5)
+    expect(item).not.toHaveProperty('episode')
+  })
   it('keeps a single current episode per series and carries the complete player queue', () => {
     let progress = recordProgress([], series, 'e1', 10, 100, 1)
     progress = recordProgress(progress, series, 'e2', 20, 100, 2)

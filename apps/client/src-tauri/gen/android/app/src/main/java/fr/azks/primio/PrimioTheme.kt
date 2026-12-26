@@ -6,7 +6,11 @@ import android.graphics.*
 import android.graphics.drawable.Drawable
 import org.json.JSONObject
 
-interface PrimioThemeOwner { val primioTheme: JSONObject? }
+interface PrimioThemeOwner {
+ val primioTheme: JSONObject?
+ // The player receives an immutable theme at launch. MainActivity can change it live.
+ val fixedPalette: PrimioPalette? get()=null
+}
 
 data class PrimioPalette(
  val neumorphic:Boolean=false, val light:Boolean=false,
@@ -15,10 +19,14 @@ data class PrimioPalette(
  val accent:Int=0xffffce58.toInt(), val highlight:Int=0xff383d45.toInt(), val shadow:Int=0xff191c20.toInt()
 ) {
  companion object {
+  private val htmlColor=Regex("#[0-9a-fA-F]{6}")
+  private val defaults=PrimioPalette()
   fun from(context:Context):PrimioPalette {
-   val data=(context as? PrimioThemeOwner)?.primioTheme
-    ?: return if(context is ContextWrapper && context.baseContext !== context)from(context.baseContext) else PrimioPalette()
-   fun color(key:String,fallback:Int)=data.optString(key).takeIf{it.matches(Regex("#[0-9a-fA-F]{6}"))}?.let{Color.parseColor(it)}?:fallback
+   val owner=context as? PrimioThemeOwner
+   owner?.fixedPalette?.let{return it}
+   val data=owner?.primioTheme
+    ?: return if(context is ContextWrapper && context.baseContext !== context)from(context.baseContext) else defaults
+   fun color(key:String,fallback:Int)=data.optString(key).takeIf{it.matches(htmlColor)}?.let{Color.parseColor(it)}?:fallback
    return PrimioPalette(data.optString("material")=="neumorphic",data.optString("colorScheme")=="light",
     color("background",0xff0b0e12.toInt()),color("surface",0xff14191f.toInt()),color("text",0xfff7f9fa.toInt()),
     color("muted",0xffa6afbb.toInt()),color("accent",0xffffce58.toInt()),color("shadowLight",0xff383d45.toInt()),color("shadowDark",0xff191c20.toInt()))

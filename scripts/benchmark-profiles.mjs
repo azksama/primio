@@ -74,11 +74,8 @@ await withLocalClient(async ({ url, newPage }) => {
   await page.goto(url)
   for (let i = 0; i < 4; i++) {
     if (i) {
-      await page
-        .getByRole('navigation')
-        .getByRole('button', { name: 'Settings', exact: true })
-        .click()
-      await page.getByRole('button', { name: 'Change profile' }).click()
+      await page.locator('.nav-profile').click()
+      await page.locator('.profile-menu').getByRole('button', { name: 'Change profile' }).click()
       await page.locator('.profile-card').nth(i).click()
     }
     await page.waitForFunction(
@@ -98,7 +95,7 @@ await withLocalClient(async ({ url, newPage }) => {
     console.log(JSON.stringify({ profile: i + 1, ...totals, heapKiB }))
     assert.equal(totals.requests, (i + 1) * 800)
     if (process.argv.includes('--check'))
-      assert.equal(totals.cached, Math.min(2000, totals.requests))
+      assert.equal(totals.cached, 800)
   }
   assert.deepEqual(errors, [])
 })

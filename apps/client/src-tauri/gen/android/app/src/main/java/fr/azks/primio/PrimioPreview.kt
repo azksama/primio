@@ -31,6 +31,26 @@ class PrimioPreview(private val options: JSONObject, private val view: ImageView
         override fun sizeOf(key: Int, value: Bitmap) = value.byteCount
     }
     private val directory = File(view.context.cacheDir, "previews/${UUID.randomUUID()}")
+    private companion object {
+        private val activeDirectories = mutableSetOf<File>()
+        private val sessionName = Regex("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+        private val frameName = Regex("[0-9]+\\.(jpg|partial)")
+    }
+
+    private fun removeAbandonedFrames() {
+        val root = directory.parentFile ?: return
+        if (!root.isDirectory || root.canonicalFile != File(view.context.cacheDir.canonicalFile, "previews")) return
+        for (other in root.listFiles().orEmpty()) {
+            if (closed) break
+            if (!other.name.matches(sessionName) || synchronized(activeDirectories) { other in activeDirectories }) continue
+            if (other.canonicalFile != File(root.canonicalFile, other.name) || !other.isDirectory) continue
+            for (file in other.listFiles().orEmpty()) {
+                if (closed) break
+                if (file.name.matches(frameName) && file.isFile) file.delete()
+            }
+            other.delete() // Succeeds only for an empty directory.
+        }
+    }
     private val remote = options.optString("url").let {
         it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
     }
@@ -58,6 +78,17 @@ class PrimioPreview(private val options: JSONObject, private val view: ImageView
     private var diskBytes = 0L
     private var generatedFrames = 0
     private var decodeMillis = 0L
+
+    init {
+        synchronized(activeDirectories) { activeDirectories.add(directory) }
+        // Android may kill a background process without calling onDestroy.
+        // Clean old session frames off the UI thread, never a live decoder.
+        worker.execute {
+            try { removeAbandonedFrames() }
+            catch (_: java.io.IOException) { android.util.Log.w("PrimioPreview", "Cannot inspect old frames") }
+            catch (_: SecurityException) { android.util.Log.w("PrimioPreview", "Cannot access old frames") }
+        }
+    }
 
     fun playbackState(duration: Double, loaded: Boolean, buffering: Boolean,
                       position: Double, bufferedUntil: Double) {
@@ -240,7 +271,8 @@ class PrimioPreview(private val options: JSONObject, private val view: ImageView
             retriever = null
             if (BuildConfig.DEBUG) android.util.Log.d("PrimioPreview",
                 "frames=$generatedFrames decodeMs=$decodeMillis jpegBytes=$diskBytes")
-            directory.deleteRecursively()
+            try { directory.deleteRecursively() }
+            finally { synchronized(activeDirectories) { activeDirectories.remove(directory) } }
         }
         worker.shutdown()
     }

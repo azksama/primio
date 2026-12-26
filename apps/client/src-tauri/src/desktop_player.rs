@@ -74,32 +74,6 @@ pub(super) fn decoded(value: &Value) -> Result<Value, String> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn player_options_reject_invalid_shapes_without_panicking() {
-        assert_eq!(decoded(&Value::Null).unwrap(), json!({}));
-        assert_eq!(
-            decoded(&json!("{\"locale\":\"en\"}")).unwrap(),
-            json!({"locale":"en"})
-        );
-        for invalid in [
-            json!([]),
-            json!(true),
-            json!(42),
-            json!("[]"),
-            json!("null"),
-            json!("true"),
-            json!("42"),
-            json!("\"options\""),
-            json!("malformed"),
-        ] {
-            assert!(decoded(&invalid).is_err());
-        }
-    }
-}
-
 // mpv's Lua runtime cannot resolve Windows extended-length path prefixes.
 fn player_path(path: &std::path::Path) -> String {
     let raw = path.to_string_lossy();
@@ -123,7 +97,15 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
         desktop::now(),
         generation
     );
-    let config = desktop::data_dir(app)?.join(format!("player-{generation}.json"));
+    // mpv can be terminated before the Lua shutdown callback runs. Keep every
+    // preview, image and the config under one directory owned by this playback.
+    let directory = desktop::data_dir(app)?;
+    let logo_dir = directory.join(format!(
+        "player-{}-{generation}-{}",
+        std::process::id(),
+        desktop::now()
+    ));
+    let config = logo_dir.join("settings.json");
     let mut settings = extra.clone();
     settings["party"] = json!(extra["party"].is_object());
     let monitors = app.available_monitors().unwrap_or_default();
@@ -146,9 +128,7 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
         });
     settings["title"] = args["title"].clone();
     settings["previewExecutable"] = json!(player_path(&executable));
-    settings["previewPath"] = json!(player_path(
-        &desktop::data_dir(app)?.join(format!("preview-{generation}.bgra"))
-    ));
+    settings["previewPath"] = json!(player_path(&logo_dir.join("preview.bgra")));
     settings["previewHeaders"] = json!(args["headers"]
         .as_object()
         .into_iter()
@@ -156,24 +136,23 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
         .map(|(k, v)| format!("{k}: {}", v.as_str().unwrap_or("")))
         .collect::<Vec<_>>());
     settings["audioLanguage"] = args["language"].clone();
-    let logo_dir = desktop::data_dir(app)?.join(format!("logo-{generation}"));
     settings["logoPath"] = json!(player_path(&logo_dir));
     let episode_image_dir = logo_dir.join("episodes");
     settings["episodeImagePath"] = json!(player_path(&episode_image_dir));
     let logo_url = extra["logo"].as_str().unwrap_or("").to_owned();
-    let logo_task_dir = logo_dir.clone();
-    let logo_task = tauri::async_runtime::spawn(async move {
-        let _ = prepare_logo(&logo_url, &logo_task_dir).await;
-    });
     settings["skipSegments"] = args["skipSegments"].clone();
     settings["autoSkipIntro"] = args["autoSkipIntro"].clone();
-    let cache = desktop::data_dir(app)?.join("cache");
+    let cache = directory.join("cache");
     std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let cache_gb = args["cacheSizeGb"].as_f64().unwrap_or(0.0).clamp(0.0, 10.0);
     let cache_bytes = ((cache_gb * 1_000_000_000.0) as u64)
         .min(desktop::free_space(&cache).saturating_sub(256_000_000));
     settings["cacheLimitBytes"] = json!(cache_bytes);
-    std::fs::write(&config, settings.to_string()).map_err(|e| e.to_string())?;
+    std::fs::create_dir(&logo_dir).map_err(|e| e.to_string())?;
+    if let Err(error) = std::fs::write(&config, settings.to_string()) {
+        let _ = std::fs::remove_dir_all(&logo_dir);
+        return Err(error.to_string());
+    }
     let mut command = Command::new(executable);
     if let Some(index) = display.and_then(|name| {
         monitors
@@ -278,12 +257,14 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
     let child = match command.spawn() {
         Ok(child) => Arc::new(Mutex::new(child)),
         Err(e) => {
-            logo_task.abort();
             let _ = std::fs::remove_dir_all(&logo_dir);
-            let _ = std::fs::remove_file(&config);
             return Err(format!("Could not open the player: {e}"));
         }
     };
+    let logo_task_dir = logo_dir.clone();
+    let logo_task = tauri::async_runtime::spawn(async move {
+        let _ = prepare_logo(&logo_url, &logo_task_dir).await;
+    });
     let (updates, receiver) = tokio::sync::mpsc::channel(2);
     *PLAYER.lock().map_err(|e| e.to_string())? = Some(ActivePlayer {
         updates,
@@ -343,14 +324,53 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
                 && duration > 0.0
                 && position >= duration * 0.95
             {
-                crate::desktop_downloads::remove_watched(&app, &context);
+                if let Err(error) = crate::desktop_downloads::remove_watched(&app, &context) {
+                    desktop::report_error(&app, error);
+                }
             }
         }
         logo_task.abort();
-        let _ = std::fs::remove_dir_all(logo_dir);
-        let _ = std::fs::remove_file(config);
+        let _ = logo_task.await;
+        // Deleting a long playback's previews must not stall Tokio's worker.
+        let _ = tokio::fs::remove_dir_all(logo_dir).await;
     });
     Ok(json!({}))
+}
+
+// Keep the same policy for older Windows scripts that send every previous
+// episode. The active playhead occupies one slot, including any manual edit.
+fn infer_previous(context: &mut Value, edits: &Value) {
+    let Some(rows) = edits.as_array() else {
+        return;
+    };
+    let mut changes = match context["watchedChanges"].take() {
+        Value::Array(values) => values,
+        _ => Vec::new(),
+    };
+    let current = context["videoId"].as_str();
+    let mut known: HashSet<_> = changes
+        .iter()
+        .filter_map(|row| row["videoId"].as_str())
+        .collect();
+    let budget = 499usize.saturating_sub(known.iter().filter(|id| Some(**id) != current).count());
+    let inferred: Vec<_> = rows
+        .iter()
+        .rev()
+        .filter(|row| {
+            row["watched"] == true
+                && row["videoId"]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty() && Some(id) != current && known.insert(id))
+        })
+        .take(budget)
+        .collect();
+    let now = desktop::now();
+    for edit in inferred.into_iter().rev() {
+        let mut change = edit.clone();
+        change["updatedAt"] = json!(now);
+        changes.push(change);
+    }
+    context["watchedChanges"] = Value::Array(changes);
 }
 
 pub fn publish(
@@ -364,8 +384,15 @@ pub fn publish(
     let mut event = json!({"context":context,"position":position,"duration":duration,"updatedAt":desktop::now(),"closed":closed});
     event["sourceFailed"] = json!(context["sourceFailed"].as_bool().unwrap_or(false));
     event["paused"] = json!(context["paused"].as_bool().unwrap_or(false));
-    if context["watchedChanges"].is_array() {
-        event["watchedChanges"] = context["watchedChanges"].clone();
+    if event["context"]["watchedChanges"].is_array() {
+        // Consumers read the top-level list. Move the copy already owned by
+        // this snapshot so the durable journal and IPC serialize it only once.
+        if let Some(changes) = event["context"]
+            .as_object_mut()
+            .and_then(|ctx| ctx.remove("watchedChanges"))
+        {
+            event["watchedChanges"] = changes;
+        }
     }
     if let Some(request) = request {
         event["requestedVideoId"] = request["id"].clone();
@@ -507,6 +534,15 @@ async fn run(
         Duration::from_millis(1200),
     );
     remote_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut command_polls = tokio::task::JoinSet::new();
+    let poll_context = json!({
+        "accountId":context["accountId"],"profileId":context["profileId"],
+        "playbackSession":context["playbackSession"]
+    });
+    let remote_enabled = poll_context["playbackSession"].is_string()
+        && poll_context["accountId"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty() && id != "local");
     context["paused"] = json!(false);
     let mut paused = false;
     let mut speed = 1.0;
@@ -541,7 +577,7 @@ async fn run(
                 let Some(line)=result.map_err(|e|e.to_string())? else {break};
                 let Ok(event)=serde_json::from_str::<Value>(&line) else {continue};
                 if !rows.is_empty() && *duration>0. && (chapter_duration-*duration).abs()>0.5 {
-                    chapter_duration=*duration;
+                    chapter_duration = *duration;
                     let segments=crate::media_tools::chapters(&rows,*duration,&options);
                     send(&mut writer,json!(["script-message","primio-chapters",json!(segments).to_string()])).await?;
                 }
@@ -611,12 +647,8 @@ async fn run(
                             }
                         },
                         "user-data/primio/inferred-watched"=>{
-                            let mut changes=context["watchedChanges"].as_array().cloned().unwrap_or_default();
-                            for edit in event["data"].as_array().into_iter().flatten().take(499) {
-                                if !edit["videoId"].is_string() || edit["watched"]!=true || changes.iter().any(|c|c["videoId"]==edit["videoId"]) {continue}
-                                let mut change=edit.clone();change["updatedAt"]=json!(desktop::now());changes.push(change);
-                            }
-                            context["watchedChanges"]=json!(changes);publish(app,context,*position,*duration,false,None);
+                            infer_previous(context,&event["data"]);
+                            publish(app,context,*position,*duration,false,None);
                         },
                         _=>{}
                     },
@@ -656,12 +688,22 @@ async fn run(
                     send(&mut writer,json!(["script-message","primio-party",view.to_string()])).await?;
                 }
             },
-            _=remote_timer.tick(), if context["playbackReady"] == true && context["playbackSession"].is_string() && context["accountId"].as_str().is_some_and(|id| !id.is_empty() && id != "local") =>{
+            _=remote_timer.tick(), if remote_enabled && context["playbackReady"] == true && command_polls.is_empty() =>{
                 if generation != GENERATION.load(Ordering::SeqCst) { break; }
-                let commands = tokio::time::timeout(
-                    Duration::from_millis(900),
-                    crate::playback_sync::poll_remote_commands(app, context),
-                ).await.unwrap_or_default();
+                let app=app.clone();
+                let poll_context=poll_context.clone();
+                // Only one poll may consume commands. Keep reading the player
+                // pipe (especially close/episode) during a slow response.
+                command_polls.spawn(async move {
+                    tokio::time::timeout(
+                        Duration::from_millis(900),
+                        crate::playback_sync::poll_remote_commands(&app, &poll_context),
+                    ).await.unwrap_or_default()
+                });
+            },
+            result=command_polls.join_next(), if !command_polls.is_empty() =>{
+                if generation != GENERATION.load(Ordering::SeqCst) { break; }
+                let Some(Ok(commands))=result else {continue};
                 let mut stop = false;
                 for command in commands {
                     match command["type"].as_str().unwrap_or("") {
@@ -675,6 +717,9 @@ async fn run(
                         },
                         "mute" => send(&mut writer, json!(["cycle", "mute"])).await?,
                         "next" => if let Some(next_id) = extra["nextVideoId"].as_str().filter(|id| !id.is_empty()) {
+                            if party.as_mut().is_some_and(crate::party::Party::request_remote_next) {
+                                continue;
+                            }
                             context["episodeRequest"] = json!({"id": next_id, "auto": true});
                             stop = true;
                         },
@@ -705,4 +750,61 @@ async fn run(
     image_jobs.abort_all();
     while image_jobs.join_next().await.is_some() {}
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn large_inference_reserves_manual_choices_and_nearest_previous_episodes() {
+        let mut context = json!({"videoId":"e504","watchedChanges":[
+            {"videoId":"e0","watched":false},
+            {"videoId":"e501","watched":false},
+            {"videoId":"e504","watched":false}
+        ]});
+        let mut previous: Vec<_> = (0..=504)
+            .map(|i| json!({"videoId":format!("e{i}"),"watched":true}))
+            .collect();
+        previous.push(json!({"videoId":"e503","watched":true}));
+        previous.push(json!({"videoId":"","watched":true}));
+        let rows = Value::Array(previous);
+        infer_previous(&mut context, &rows);
+        let changes = context["watchedChanges"].as_array().unwrap();
+        assert_eq!(changes.len(), 500);
+        assert!(changes[..3].iter().all(|edit| edit["watched"] == false));
+        assert_eq!(changes[3]["videoId"], "e6");
+        assert_eq!(changes[499]["videoId"], "e503");
+        assert_eq!(
+            changes
+                .iter()
+                .map(|edit| edit["videoId"].as_str().unwrap())
+                .collect::<HashSet<_>>()
+                .len(),
+            500
+        );
+        let preserved = context.clone();
+        infer_previous(&mut context, &rows);
+        assert_eq!(context, preserved);
+    }
+    #[test]
+    fn player_options_reject_invalid_shapes_without_panicking() {
+        assert_eq!(decoded(&Value::Null).unwrap(), json!({}));
+        assert_eq!(
+            decoded(&json!("{\"locale\":\"en\"}")).unwrap(),
+            json!({"locale":"en"})
+        );
+        for invalid in [
+            json!([]),
+            json!(true),
+            json!(42),
+            json!("[]"),
+            json!("null"),
+            json!("true"),
+            json!("42"),
+            json!("\"options\""),
+            json!("malformed"),
+        ] {
+            assert!(decoded(&invalid).is_err());
+        }
+    }
 }

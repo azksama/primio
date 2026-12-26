@@ -54,7 +54,11 @@ try {
     expect(playback.extra.currentVideoId).toBe('feedback:1:12')
     expect(playback.extra.episodes[11]).toMatchObject({ current: true, thumbnail: '/avatars/07.jpg' })
     expect(playback.extra.episodes[11].description).toContain('inside a fixed row')
-    expect(playback.context.meta.videos).toHaveLength(24)
+    // The full queue belongs in playerExtra. Only the playing episode is
+    // repeated in the compact progress event sent back to React.
+    expect(playback.context.meta.videos).toEqual([
+      { id: 'feedback:1:12', title: '', season: 1, episode: 12, thumbnail: '/avatars/07.jpg' },
+    ])
     expect(playback.position).toBe(60)
     await goTo(page, 'My list')
     await page.locator('.poster').filter({ hasText: 'QA Episode Feedback' }).click()

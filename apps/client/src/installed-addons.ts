@@ -48,8 +48,15 @@ export function useInstalledAddons(installed: UserState['addons'], ready: boolea
   }, [key, ready, online, attempt])
 
   // Reuse a successful manual/periodic health check without another network request.
-  const recovered = useCallback((url: string, addon: Addon) => {
-    setManifests(previous => previous.has(url) ? previous : new Map(previous).set(url, addon))
+  const recovered = useCallback((available: Addon[]) => {
+    setManifests(previous => {
+      const updated = available.filter(({ url, manifest }) =>
+        JSON.stringify(previous.get(url)?.manifest) !== JSON.stringify(manifest))
+      if (!updated.length) return previous
+      const next = new Map(previous)
+      for (const addon of updated) next.set(addon.url, addon)
+      return next
+    })
   }, [])
   const unavailable = online ? failed.filter(url =>
     !manifests.has(url) && installed.some(a => a.enabled && a.url === url),

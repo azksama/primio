@@ -15,12 +15,19 @@ $primioVersion=[version]$primioConfig.version
 $env:WRY_ANDROID_PACKAGE='fr.azks.primio'
 $env:WRY_ANDROID_LIBRARY='primio_lib'
 $env:WRY_ANDROID_KOTLIN_FILES_OUT_DIR=Join-Path $android 'app/src/main/java/fr/azks/primio/generated'
+# Wry canonicalizes this ignored directory before writing the generated Kotlin files.
+New-Item -ItemType Directory -Force -Path $env:WRY_ANDROID_KOTLIN_FILES_OUT_DIR | Out-Null
 $env:TAURI_ANDROID_PROJECT_PATH=$android
 $env:TAURI_ANDROID_PACKAGE_UNESCAPED='fr.azks.primio'
 Push-Location (Join-Path $root 'apps/client')
 try { npm run build; if($LASTEXITCODE -ne 0){throw 'Frontend build failed'} } finally {Pop-Location}
 Push-Location $rust
 try {
+ # Respect Cargo's effective target directory, including environment and workspace overrides.
+ $metadata=& cargo metadata --locked --format-version 1 --no-deps
+ if($LASTEXITCODE -ne 0){throw 'Cannot determine Cargo target directory'}
+ $targetDirectory=($metadata | ConvertFrom-Json).target_directory
+ if(!$targetDirectory){throw 'Missing Cargo target directory'}
  foreach($target in @(@{triple='aarch64-linux-android';abi='arm64-v8a';clang='aarch64-linux-android26-clang.cmd'},@{triple='x86_64-linux-android';abi='x86_64';clang='x86_64-linux-android26-clang.cmd'})) {
   $key=$target.triple.Replace('-','_')
   [Environment]::SetEnvironmentVariable("CARGO_TARGET_$($key.ToUpper())_LINKER",(Join-Path $ndkBin $target.clang),'Process')
@@ -30,7 +37,7 @@ try {
   if($Profile -eq 'release'){$cargoArgs+='--release'}
   & cargo @cargoArgs
   if($LASTEXITCODE -ne 0){throw "Rust build failed: $($target.triple)"}
-  Copy-Item -LiteralPath (Join-Path $rust "target/$($target.triple)/$Profile/libprimio_lib.so") -Destination (Join-Path $android "app/src/main/jniLibs/$($target.abi)/libprimio_lib.so") -Force
+  Copy-Item -LiteralPath (Join-Path $targetDirectory "$($target.triple)/$Profile/libprimio_lib.so") -Destination (Join-Path $android "app/src/main/jniLibs/$($target.abi)/libprimio_lib.so") -Force
  }
 } finally {Pop-Location}
 Push-Location $android

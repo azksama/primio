@@ -442,6 +442,9 @@ dialog.choice-sheet .dialog-head h2 {
 .preferences-page .management-action {
   flex-wrap: wrap;
 }
+.preferences-page .management-action > :is(.primary, .secondary) {
+  margin-block: 0;
+}
 .panel-plugins .management-action .file-picker {
   flex: 1 1 170px;
   width: auto;

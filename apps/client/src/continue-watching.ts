@@ -21,7 +21,14 @@ export function continueWatching(progress: Progress[], metas: Meta[], now = Date
   return [...groups.values()].flatMap(items => {
     const latest = items[0]
     const meta = metas.find(m => m.id === latest.id && m.type === latest.type)
-    if (!isWatched(latest)) return [{ ...latest, meta }]
+    if (!isWatched(latest)) {
+      const current = meta && latest.episode === undefined
+        ? meta.videos?.find(video => video.id === latest.videoId)
+        : undefined
+      return [{ ...latest, meta, ...(current ? {
+        episode: current.episode, season: latest.season ?? current.season,
+      } : {}) }]
+    }
     if (latest.type === 'movie' || !meta || !meta.videos?.length) return []
     const videos = meta.videos
     const position = (item: Progress): { season?: number; episode?: number } | undefined => {

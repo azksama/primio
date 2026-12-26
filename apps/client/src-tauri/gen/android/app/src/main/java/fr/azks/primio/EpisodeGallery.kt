@@ -58,6 +58,7 @@ internal class EpisodeGallery(
         override fun onCreateViewHolder(parent: ViewGroup, type:Int) = Card()
         override fun getItemCount() = entries.size
         override fun onBindViewHolder(holder:Card, position:Int) = holder.bind(entries[position])
+        override fun onViewRecycled(holder:Card) = holder.recycle()
     }
 
     private fun itemTitle(ep:JSONObject) = ep.optString("title").ifBlank { tr("Épisode") }
@@ -102,6 +103,12 @@ internal class EpisodeGallery(
             }
             cell.setOnLongClickListener { entry?.let { select(it);showInfo() };true }
             cell.setOnFocusChangeListener { _,hasFocus -> if(hasFocus)entry?.let { select(it) } }
+        }
+        fun recycle() {
+            entry = null
+            picture.tag = null
+            picture.setImageDrawable(null)
+            loadImage(picture, "", "")
         }
         fun bind(ep:JSONObject) {
             entry=ep

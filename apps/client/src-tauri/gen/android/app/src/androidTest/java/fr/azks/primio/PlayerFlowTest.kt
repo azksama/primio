@@ -517,12 +517,20 @@ class PlayerFlowTest {
         assertTrue("Grant notification permission before this test",PrimioNotifications.allowed(context))
         val previous=PrimioStore.read(context,"notificationConfig")
         val manager=context.getSystemService(android.app.NotificationManager::class.java)
-        val now=System.currentTimeMillis();val scope="qa-$now"
+        val now=System.currentTimeMillis()
+        val profile="qa-$now"
+        val scope="local:$profile"
+        val originalState=PrimioStore.read(context,"state")
+        val originalSession=PrimioStore.read(context,"session")
+        check(JSONObject(originalSession?:"{}").optString("token").isEmpty()){"Use a signed-out emulator"}
         val entries=JSONArray()
             .put(JSONObject().put("id","released").put("title",scope).put("body","New episode").put("at",now-1000))
             .put(JSONObject().put("id","future").put("title",scope+"-future").put("body","Later episode").put("at",now+86400000))
         val config=JSONObject().put("scope",scope).put("episodes",true).put("updates",false).put("since",now-2000).put("entries",entries)
         try {
+            PrimioStore.write(context,"state",JSONObject().put("activeProfileId",profile)
+                .put("settings",JSONObject().put("episodeNotifications",true)).toString())
+            PrimioStore.write(context,"session",JSONObject().put("token","").put("email","").toString())
             PrimioNotifications.configure(context,config.toString())
             waitUntil("Local notification was not delivered",20000){manager.activeNotifications.any{it.notification.extras.getString("android.title")==scope}}
             val first=manager.activeNotifications.single{it.notification.extras.getString("android.title")==scope}
@@ -533,6 +541,10 @@ class PlayerFlowTest {
             assertEquals("Do not repost the same episode",first.postTime,manager.activeNotifications.single{it.id==first.id}.postTime)
             manager.cancel(first.id)
         }finally{
+            for((key,value) in mapOf("state" to originalState,"session" to originalSession)){
+                if(value!=null)PrimioStore.write(context,key,value)
+                else context.getSharedPreferences("primio-vault",0).edit().remove(key).commit()
+            }
             PrimioNotifications.configure(context,previous?:JSONObject().put("episodes",false).put("updates",false).toString())
             val seen=context.getSharedPreferences("primio-notification-seen",0)
             val id=java.security.MessageDigest.getInstance("SHA-256").digest("$scope:released".toByteArray()).joinToString(""){"%02x".format(it)}

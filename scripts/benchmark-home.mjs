@@ -43,7 +43,7 @@ await withLocalClient(async ({ url, newPage, version }) => {
         buffered: true,
       })
       const tick = (t) => {
-        if (!sample.hero && document.querySelectorAll('.hero [aria-pressed]').length === 3)
+        if (!sample.hero && document.querySelectorAll('.hero .hero-dot[aria-pressed]').length === 6)
           sample.hero = t
         sample.frames.push(t)
         requestAnimationFrame(tick)
@@ -126,10 +126,10 @@ await withLocalClient(async ({ url, newPage, version }) => {
       clockUpdates: after.ticks - before.ticks,
     }
     await page.getByRole('navigation').getByRole('button', { name: 'My list', exact: true }).click()
-    await page.locator('.library-header-actions button').last().click()
-    await page.locator('.calendar-grid').waitFor()
+    await page.getByRole('navigation').getByRole('button', { name: 'Releases', exact: true }).click()
+    await page.locator('.calendar-grid.month-grid').waitFor()
     const days = await page.evaluate(async () => {
-      const buttons = document.querySelectorAll('.calendar-grid button')
+      const buttons = document.querySelectorAll('.calendar-grid.month-grid button')
       const delays = []
       for (let i = 0; i < 21; i++) {
         const target = buttons[(i + 2) % 21]

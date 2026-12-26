@@ -200,7 +200,7 @@ pub async fn api_request(
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
                 && !id.contains("..")
         });
-    if ![
+    let fixed_route = [
         "/discord",
         "/auth/signup",
         "/auth/login",
@@ -222,18 +222,16 @@ pub async fn api_request(
         "/account/circles",
         "/account/reviews",
     ]
-    .contains(&path)
-        && !(method == "GET"
-            && matches!(route, "/captcha/login" | "/captcha/signup")
-            && path.split_once("?lang=").is_some_and(|(_, lang)| {
-                matches!(
-                    lang,
-                    "fr" | "en" | "es" | "de" | "pt" | "ja" | "zh-Hans" | "zh-Hant"
-                )
-            }))
-        && !marketplace_query
-        && !marketplace_item
-    {
+    .contains(&path);
+    let captcha_query = method == "GET"
+        && matches!(route, "/captcha/login" | "/captcha/signup")
+        && path.split_once("?lang=").is_some_and(|(_, lang)| {
+            matches!(
+                lang,
+                "fr" | "en" | "es" | "de" | "pt" | "ja" | "zh-Hans" | "zh-Hant"
+            )
+        });
+    if !(fixed_route || captcha_query || marketplace_query || marketplace_item) {
         return Err(err("Route invalide", 400));
     }
     let method =
@@ -280,6 +278,90 @@ pub async fn api_request(
     }
     Ok(data)
 }
+
+pub async fn provider_request(operation: &str, body: Value) -> Result<Value, String> {
+    let endpoint = match operation {
+        "anilist" => "https://graphql.anilist.co",
+        "tmdb" => "https://api.themoviedb.org/3/",
+        "stremioLogin" => "https://api.strem.io/api/login",
+        "stremioAddons" => "https://api.strem.io/api/addonCollectionGet",
+        "stremioLibrary" => "https://api.strem.io/api/datastoreGet",
+        _ => return Err("Unknown import provider".into()),
+    };
+    if body.to_string().len() > 16384 {
+        return Err("Import request too large".into());
+    }
+    if operation == "anilist"
+        && !body["query"]
+            .as_str()
+            .unwrap_or("")
+            .trim_start()
+            .starts_with("query ")
+    {
+        return Err("Read-only queries required".into());
+    }
+    let mut url = Url::parse(endpoint).map_err(|_| "Invalid provider")?;
+    if operation == "tmdb" {
+        let path = body["path"].as_str().unwrap_or("");
+        if !tmdb_path(path) {
+            return Err("Invalid TMDB path".into());
+        }
+        url = url.join(path).map_err(|_| "Invalid TMDB path")?;
+        let params = body["params"]
+            .as_object()
+            .ok_or("Invalid TMDB parameters")?;
+        for (key, value) in params {
+            url.query_pairs_mut()
+                .append_pair(key, value.as_str().ok_or("Invalid TMDB value")?);
+        }
+    }
+    let client = client_for(&url).await?;
+    let request = if operation == "tmdb" {
+        let token = body["token"].as_str().unwrap_or("");
+        if token.is_empty() || token.len() > 2048 || token.chars().any(char::is_whitespace) {
+            return Err("TMDB HTTP 401".into());
+        }
+        client.get(url).bearer_auth(token)
+    } else {
+        client.post(url).json(&body)
+    };
+    let response = request
+        .send()
+        .await
+        .map_err(|_| "Import provider unavailable")?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Import provider HTTP {}",
+            response.status().as_u16()
+        ));
+    }
+    let bytes = read_body(
+        response,
+        5_000_000,
+        "Import interrupted",
+        "Import response too large",
+    )
+    .await?;
+    serde_json::from_slice(&bytes).map_err(|_| "Invalid import response".into())
+}
+
+fn tmdb_path(path: &str) -> bool {
+    matches!(
+        path,
+        "authentication" | "discover/movie" | "discover/tv" | "search/person" | "search/tv"
+    ) || path
+        .strip_prefix("find/tt")
+        .is_some_and(|id| (5..=12).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_digit()))
+        || path
+            .split_once('/')
+            .map(|(kind, id)| {
+                matches!(kind, "movie" | "tv" | "person")
+                    && !id.is_empty()
+                    && id.bytes().all(|c| c.is_ascii_digit())
+            })
+            .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -497,87 +579,4 @@ mod tests {
             assert!(!tmdb_path(path));
         }
     }
-}
-
-pub async fn provider_request(operation: &str, body: Value) -> Result<Value, String> {
-    let endpoint = match operation {
-        "anilist" => "https://graphql.anilist.co",
-        "tmdb" => "https://api.themoviedb.org/3/",
-        "stremioLogin" => "https://api.strem.io/api/login",
-        "stremioAddons" => "https://api.strem.io/api/addonCollectionGet",
-        "stremioLibrary" => "https://api.strem.io/api/datastoreGet",
-        _ => return Err("Unknown import provider".into()),
-    };
-    if body.to_string().len() > 16384 {
-        return Err("Import request too large".into());
-    }
-    if operation == "anilist"
-        && !body["query"]
-            .as_str()
-            .unwrap_or("")
-            .trim_start()
-            .starts_with("query ")
-    {
-        return Err("Read-only queries required".into());
-    }
-    let mut url = Url::parse(endpoint).map_err(|_| "Invalid provider")?;
-    if operation == "tmdb" {
-        let path = body["path"].as_str().unwrap_or("");
-        if !tmdb_path(path) {
-            return Err("Invalid TMDB path".into());
-        }
-        url = url.join(path).map_err(|_| "Invalid TMDB path")?;
-        let params = body["params"]
-            .as_object()
-            .ok_or("Invalid TMDB parameters")?;
-        for (key, value) in params {
-            url.query_pairs_mut()
-                .append_pair(key, value.as_str().ok_or("Invalid TMDB value")?);
-        }
-    }
-    let client = client_for(&url).await?;
-    let request = if operation == "tmdb" {
-        let token = body["token"].as_str().unwrap_or("");
-        if token.is_empty() || token.len() > 2048 || token.chars().any(char::is_whitespace) {
-            return Err("TMDB HTTP 401".into());
-        }
-        client.get(url).bearer_auth(token)
-    } else {
-        client.post(url).json(&body)
-    };
-    let response = request
-        .send()
-        .await
-        .map_err(|_| "Import provider unavailable")?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "Import provider HTTP {}",
-            response.status().as_u16()
-        ));
-    }
-    let bytes = read_body(
-        response,
-        5_000_000,
-        "Import interrupted",
-        "Import response too large",
-    )
-    .await?;
-    serde_json::from_slice(&bytes).map_err(|_| "Invalid import response".into())
-}
-
-fn tmdb_path(path: &str) -> bool {
-    matches!(
-        path,
-        "authentication" | "discover/movie" | "discover/tv" | "search/person" | "search/tv"
-    ) || path
-        .strip_prefix("find/tt")
-        .is_some_and(|id| (5..=12).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_digit()))
-        || path
-            .split_once('/')
-            .map(|(kind, id)| {
-                matches!(kind, "movie" | "tv" | "person")
-                    && !id.is_empty()
-                    && id.bytes().all(|c| c.is_ascii_digit())
-            })
-            .unwrap_or(false)
 }

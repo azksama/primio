@@ -87,12 +87,32 @@ export function resourceUrl(
   )
 }
 export type CatalogPage = Meta[] & { receivedCount?: number }
+// The same shelf may be requested by both the hero and the list. Only
+// concurrent reads share work. A retry or a new context always reads afresh.
+const catalogs = new Map<string, Promise<CatalogPage>>()
+let generation = 0
+let catalogContext = 0
 export async function catalog(a: Addon, type: string, id: string, extra?: Record<string, string>, animePreview = false): Promise<CatalogPage> {
-  const result = await json<{ metas?: unknown }>(resourceUrl(a, 'catalog', type, id, extra))
+  const url = resourceUrl(a, 'catalog', type, id, extra)
+  const key = JSON.stringify([url, animePreview, a.enabled, a.manifest.version, a.manifest.types, a.manifest.idPrefixes, a.manifest.resources])
+  const existing = catalogs.get(key)
+  if (existing) return existing
+  const request = loadCatalog(a, url, animePreview, generation, catalogContext)
+  catalogs.set(key, request)
+  try {
+    return await request
+  } finally {
+    if (catalogs.get(key) === request) catalogs.delete(key)
+  }
+}
+
+async function loadCatalog(a: Addon, url: string, animePreview: boolean, epoch: number, context: number): Promise<CatalogPage> {
+  const result = await json<{ metas?: unknown }>(url)
+  if (context !== catalogContext) return []
   if (!result || !Array.isArray(result.metas)) throw Error('Invalid catalog response')
   const metas = result.metas.flatMap(value => {
     const meta = parseAddonMeta(value)
-    return meta ? [classify(meta)] : []
+    return meta ? [epoch === generation ? classify(meta) : meta] : []
   })
   // Dedicated anime shelves verify origin progressively after receiving previews.
   const candidates = animePreview ? [] : metas
@@ -109,20 +129,21 @@ export async function catalog(a: Addon, type: string, id: string, extra?: Record
   let index = 0
   await Promise.all(
     Array.from({ length: Math.min(4, candidates.length) }, async () => {
-      while (index < candidates.length) {
+      while (index < candidates.length && epoch === generation) {
         const meta = candidates[index++]
         try {
           const result = await json<{ meta: Meta }>(resourceUrl(a, 'meta', meta.type, meta.id))
           const enriched = parseAddonMeta(result.meta, meta)
-          if (enriched) classify({ ...meta, ...enriched })
+          if (enriched && epoch === generation) classify({ ...meta, ...enriched })
         } catch {
           /* Keep the provider's category when origin is unavailable. */
         }
       }
     }),
   )
+  if (context !== catalogContext) return []
   // Keep raw provider offsets when malformed entries were discarded.
-  return Object.defineProperty(metas.map(classify), 'receivedCount', { value: result.metas.length })
+  return Object.defineProperty(epoch === generation ? metas.map(classify) : metas, 'receivedCount', { value: result.metas.length })
 }
 async function datedMetadata(meta: Meta): Promise<Meta> {
   meta = classify(meta)
@@ -185,7 +206,14 @@ export function usableDetail(meta: Meta) {
 }
 const sufficientMetadata = (m: Meta) =>
   !!m.description?.trim() && !!m.genres?.length && (m.type === 'movie' || !!m.videos?.length)
-export function clearMetadataCache() {
+export function clearMetadataCache({ keepCatalogSubscribers = false } = {}) {
+  // A manual detail purge must not turn a live shelf into an empty result.
+  // Never reuse its requests or write to the new cache. An account, language
+  // or provider change also invalidates delivery to previous subscribers.
+  if (!keepCatalogSubscribers) catalogContext++
+  generation++
+  catalogs.clear()
+  animeIds.clear()
   metadataCache.clear()
 }
 export function metadataKey(addons: Addon[], meta: Meta) {
@@ -198,10 +226,14 @@ export function metadataKey(addons: Addon[], meta: Meta) {
   ])
 }
 
-export function cachedMetadata(addons: Addon[], meta: Meta) {
+export function cachedProviderMetadata(addons: Addon[], meta: Meta) {
   const entry = metadataCache.get(metadataKey(addons, meta))
   return entry?.value && Date.now() - entry.at < (entry.value.metadataStatus === 'loaded' ? 300000 : 15000)
-    ? mergeMetadata(entry.value, meta) : undefined
+    ? entry.value : undefined
+}
+export function cachedMetadata(addons: Addon[], meta: Meta) {
+  const value = cachedProviderMetadata(addons, meta)
+  return value && mergeMetadata(value, meta)
 }
 
 export async function metadata(
@@ -225,6 +257,8 @@ export async function metadata(
   }
   if (options.onUpdate) entry.listeners.add(options.onUpdate)
   const current = entry
+  const active = () => metadataCache.get(key) === current
+  const cancelled = () => ({ ...meta, metadataStatus: 'unavailable' as const })
   if (!entry.promise)
     entry.promise = (async () => {
       let base: Meta = options.verifyOrigin ? { id: meta.id, name: meta.name, type: meta.type } : meta
@@ -236,10 +270,12 @@ export async function metadata(
             `https://kitsu.io/api/edge/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=${meta.id.slice(4)}`,
           )
           const id = mapped.data?.[0]?.relationships.item.data.id
+          if (!active()) return cancelled()
           if (id)
             return metadata(addons, { ...meta, id: 'kitsu:' + id, category: 'anime' }, options)
         } catch {}
       }
+      if (!active()) return cancelled()
       const eligible = addons.filter((a) => supports(a, 'meta', meta.type, meta.id))
       const urls = [...new Set(eligible.map((a) => resourceUrl(a, 'meta', meta.type, meta.id)))]
       if (/^kitsu:\d+$/.test(meta.id)) {
@@ -273,6 +309,7 @@ export async function metadata(
         await Promise.allSettled(
           urls.slice(offset, offset + 4).map(async (url, i) => {
             const r = await json<{ meta: Meta }>(url)
+            if (!active()) return
             const clean = parseAddonMeta(r?.meta, meta)
             if (!clean) return
             results[offset + i] = clean
@@ -283,23 +320,29 @@ export async function metadata(
             }
           }),
         )
+        if (!active()) return cancelled()
         latest = combine()
         if (sufficientMetadata(latest) && latest.cast?.length && latest.director?.length)
           break
       }
       const result = await datedMetadata(latest ?? combine())
+      if (!active()) return cancelled()
       if (received) {
         current.value = result
         current.at = Date.now()
-      } else metadataCache.delete(key)
-      while (metadataCache.size > 150) {
-        const victim = [...metadataCache].find(([, v]) => !v.promise)
-        if (!victim) break
-        metadataCache.delete(victim[0])
       }
       return result
     })().finally(() => {
       current.promise = undefined
+      if (!active()) return
+      // An unsuccessful refresh must neither evict a valid entry nor extend its TTL.
+      if (!current.value) metadataCache.delete(key)
+      if (metadataCache.size > 150) {
+        for (const [id, item] of metadataCache) {
+          if (!item.promise) metadataCache.delete(id)
+          if (metadataCache.size <= 150) break
+        }
+      }
     })
   try {
     return await entry.promise

@@ -4,34 +4,29 @@ import { useSwipeNavigation } from './swipe-navigation'
 import { Brand, Navigation, Remaining, episodeCode, seasonLabel } from './cinema'
 import { resolveNumbering } from './screen-credits'
 import { CatalogShelf, HomeEditor, useHomeRows } from './home-layout'
-import { Reviews } from './reviews'
 import { RateButton, useTitleVotes } from './profile-actions'
 import { ratingKey, rate } from './profile-media'
 import { forShuffle, expandSeasons, groupAnimeCards, isGrouped } from './anime-seasons'
 import { ChatSettings } from './chatgpt'
 import { Captcha } from './Captcha'
 import { useDiscord, DiscordSettings } from './discord'
-import { QuickSearch } from './quick-search'
 import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room, type PartySeed } from './watch-party'
-import { Circles, type Media as CircleMedia } from './circles'
+import type { Media as CircleMedia } from './circles'
 import { useEvenings, EveningInvitations } from './evenings'
 import { UsersRound, Layers3, FolderPlus, MessageCircle, BookmarkPlus, BookmarkCheck, Star as RatingStar, Clapperboard as TrailerIcon, Play as TrailerPlay, Share2 } from 'lucide-react'
 import { Captions, ChevronLeft as Previous, ChevronRight as Next, Info as DetailsIcon, Ellipsis } from 'lucide-react'
 import { allowMotion, motionOut, useBannerImage } from './motion'
 import { useFeatured, useFeaturedSwipe, imdbScore } from './featured'
 import { genreLabel, distinctGenres } from './genres'
-import {
-  EmailVerification,
-  type VerificationChallenge,
-  type Authenticated,
-} from './email-verification'
+import type { VerificationChallenge, Authenticated } from './email-verification'
 import { usePlaybackSync, mergePlaybackState } from './playback-sync'
 import { ContinueCard } from './continue-card'
 import { useContinueWatching } from './continue-watching'
 import { defaultSort } from './catalog-sort'
 import { useAccountSync } from './account-sync'
 import { installPlugin, enableInstalledPlugin } from './plugin-actions'
-import { restoreLocalState } from './restore-state'
+import { finishLogin, stageLogin, finishLogout, markLogout, restoreLocalState } from './restore-state'
+import { readRevision } from './state-validation'
 import { defaultWatchOrder, importWatchCollection, watchCollectionId } from './watch-collections'
 import { viewingStatus, progressSignature, statusLabel, StatusChoice } from './library-status'
 import { removeProgress } from './progress-deletions'
@@ -59,14 +54,7 @@ import { AddonHealthStatus, useAddonHealth } from './addon-health'
 import { SeasonalAnime, seasonOptions, currentSeason } from './seasonal'
 import { Sources } from './sources'
 import { t } from './i18n'
-import { ReleaseCalendar, NotificationCenter, useReleases, titleWatched } from './releases'
-import {
-  AdvancedFilters,
-  RandomPick,
-  SearchSuggestions,
-  UniversalSearch,
-  VoiceSearch,
-} from './discovery-panel'
+import { ReleaseCalendar, NotificationCenter, useReleases, titleWatched, clearReleaseCache } from './releases'
 import { matchesDiscovery, type DiscoveryFilters } from './discovery'
 import { loadLocale, localeReady, setLocale } from './i18n'
 import { Recommendations, RelatedTitles, useAnimePool } from './recommendations'
@@ -120,19 +108,17 @@ import {
 } from './icons'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { retiredThemeIds } from '@primio/sdk/catalog'
-import { activatePlugin, pluginSchema, rankSources, type PrimioPlugin, type WatchOrder } from '@primio/sdk'
+import type { PrimioPlugin, WatchOrder } from '@primio/sdk'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { detailShareUrl, parseDeepLink } from './deeplinks'
 import { nearEnd, prepareExtras } from './playback-preparation'
 import { skipSegments } from './skip'
-import { Downloads, playerOptions, type OfflineItem } from './downloads'
+import type { OfflineItem } from './downloads'
 import { Choice, Toggle, Description } from './components'
 import { AddonIcon, Episodes, NextAir, Profiles } from './components'
 import {
   audioPreference,
   createState,
-  normalizeState,
   avatarUrl,
   switchProfile,
   snapshotState,
@@ -162,7 +148,7 @@ import {
   useRemotePlayback,
   type RemotePlayback,
 } from './handoff'
-import { HandoffControls, type OtherDeviceAction } from './handoff-controls'
+import type { OtherDeviceAction } from './handoff-controls'
 import { catalog, inspectAddon, cachedMetadata, clearMetadataCache, metadataKey, usableDetail, metadata, subtitles, playbackUrl, type StreamResults } from './addons'
 import { api, openLink, readSecure, writeSecure, isAndroid, isDesktop, scrollToTop } from './platform'
 import type { Addon, Collection, Meta, Stream, UserState, Subtitle } from './types'
@@ -189,14 +175,40 @@ function PosterTile({ meta, watched, onOpen }: { meta: Meta; watched: boolean; o
 }
 
 // A slow panel must never hide the navigation, the active page or a playing video.
-function panel<P extends object>(load: () => Promise<ComponentType<P>>) {
+function panel<P extends object>(load: () => Promise<ComponentType<P>>, showLoading = true) {
   const Component = lazy(async () => ({ default: await load() }))
   return function Panel(props: P) {
-    return <Suspense fallback={<div className="muted" role="status">{t('Chargement…')}</div>}>
+    return <Suspense fallback={showLoading ? <div className="muted" role="status">{t('Chargement…')}</div> : null}>
       <Component {...props} />
     </Suspense>
   }
 }
+const Circles = panel(() => import('./circles').then(m => m.Circles))
+const HandoffControls = panel(() => import('./handoff-controls').then(m => m.HandoffControls))
+const Reviews = panel(() => import('./reviews').then(m => m.Reviews))
+const EmailVerification = panel(() => import('./email-verification').then(m => m.EmailVerification))
+const QuickSearch = panel(() => import('./quick-search').then(m => m.QuickSearch))
+const Downloads = panel(() => import('./downloads').then(m => m.Downloads))
+// These controls share SearchPanel's chunk and its single active status.
+// Rendering loading rows while idle would displace the catalog below.
+const AdvancedFilters = panel(() => import('./discovery-panel').then(m => m.AdvancedFilters), false)
+const SearchSuggestions = panel(() => import('./discovery-panel').then(m => m.SearchSuggestions), false)
+// Mount the lazy boundary when entering Explore. Waiting for the first
+// debounced query to mount it would add a second delay before fetching.
+const SearchPanel = lazy(async () => {
+  const { UniversalSearch, RandomPick } = await import('./discovery-panel')
+  type Props = Parameters<typeof UniversalSearch>[0] & {
+    active: boolean
+    random: Parameters<typeof RandomPick>[0] | null
+  }
+  // Both panels are already in this chunk. Mount RandomPick (and read its
+  // account configuration) only when the advanced controls actually open.
+  return { default: ({ active, random, ...props }: Props) => <>
+    {random && <RandomPick key={random.accountId} {...random} />}
+    {active && <UniversalSearch {...props} />}
+  </> }
+})
+const VoiceSearch = panel(() => import('./discovery-panel').then(m => m.VoiceSearch), false)
 const UpdatePanel = panel(() => import('./update-panel').then(m => m.UpdatePanel))
 const ImportPanel = panel(() => import('./import-panel').then(m => m.ImportPanel))
 const PluginConfigurationDialog = panel(() => import('./plugin-configuration-dialog').then(m => m.PluginConfigurationDialog))
@@ -252,6 +264,8 @@ export default function App() {
   const [profileGate, setProfileGate] = useState(false)
   const [mustChooseProfile, setMustChooseProfile] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const changingSession = useRef(false)
+  const deletedAccountLanguage = useRef<string | null>(null)
   const [startupProfile, setStartupProfile] = useState('ask')
   const startupChecked = useRef('')
   const sourceResume = useRef<{ videoId: string; position: number } | null>(null)
@@ -271,8 +285,6 @@ export default function App() {
   const [genre, setGenre] = useState('')
   const sort = state.settings.explorerSort ?? defaultSort
   const [pluginCatalogs, setPluginCatalogs] = useState<Addon[]>([])
-  const catalogAddons = useMemo(() => [...addons, ...pluginCatalogs], [addons, pluginCatalogs])
-  useAnimeClassification(state, setState, catalogAddons, ready)
   const [catalogChoice, setCatalogChoice] = useState('all'),
     [manifestCopy, setManifestCopy] = useState('')
   const [libraryFilter, setLibraryFilter] = useState('all'),
@@ -387,6 +399,11 @@ export default function App() {
     sourceSequence = useRef(0),
     detailSequence = useRef(0)
   const playbackScope = JSON.stringify([token ? email : 'local', state.activeProfileId])
+  const language = state.settings.uiLanguage
+  // Reopen catalog subscriptions after a change of identity or language,
+  // even when both profiles use exactly the same providers.
+  const catalogAddons = useMemo(() => [...addons, ...pluginCatalogs], [addons, pluginCatalogs, playbackScope, language])
+  useAnimeClassification(state, setState, catalogAddons, ready)
   const warmed = useRef<{ key: string; at: number; extras: ReturnType<typeof prepareExtras> } | null>(null)
   const warmNext = useRef<((event: NativeProgress) => void) | null>(null)
   const preloader = useMemo(() => sourcePreloader(catalogAddons), [catalogAddons, playbackScope])
@@ -396,7 +413,6 @@ export default function App() {
     previousPlaybackScope.current = playbackScope
     setInvitation(invite => invite?.code ? {code:invite.code} : null)
     setCircles(previous => previous?.invite ? { invite: previous.invite } : null)
-    clearMetadataCache()
     warmNext.current = null
     warmed.current = null
     ++sourceSequence.current
@@ -418,12 +434,12 @@ export default function App() {
     setQuickSearch(false)
     setCastTarget(null)
     setPluginConfiguration(null)
+    setPluginCandidate(null)
   }, [playbackScope])
   const [discoveryFilters, setDiscoveryFilters] = useState<DiscoveryFilters>({})
   const searchQuery = useDebounced(query)
   const [pendingLink, setPendingLink] = useState('')
   const [pendingCollection, setPendingCollection] = useState<SharedCollection | null>(null)
-  const language = state.settings.uiLanguage
   const [, refreshLocale] = useState(0)
   if (localeReady(language)) setLocale(language)
   useEffect(() => {
@@ -490,7 +506,14 @@ export default function App() {
   useEffect(() => {
     let active = true
     setRestoreError(false)
-    void restoreLocalState().then(async saved => {
+    async function resume() {
+      if (deletedAccountLanguage.current !== null) {
+        await markLogout(deletedAccountLanguage.current)
+        deletedAccountLanguage.current = null
+      }
+      return restoreLocalState()
+    }
+    void resume().then(async saved => {
       if (saved.state) await loadLocale(saved.state.settings.uiLanguage).catch(() => {})
       if (active) {
         setOnboarding(saved.onboarding)
@@ -512,14 +535,14 @@ export default function App() {
     savedPinSignature.current = pinSignature
     const timer = setTimeout(
       () => {
-        writeSecure('state', JSON.stringify(snapshotState(state))).catch(fail)
+        if (!changingSession.current) writeSecure('state', JSON.stringify(snapshotState(state))).catch(fail)
       },
       pinChanged ? 0 : 400,
     )
     return () => clearTimeout(timer)
   }, [state, ready, loggingOut])
   useEffect(() => {
-    if (ready && !loggingOut)
+    if (ready && !loggingOut && !changingSession.current)
       writeSecure('session', JSON.stringify({ token, email, version: syncVersion })).catch(fail)
   }, [token, email, syncVersion, ready, loggingOut])
   useEffect(() => {
@@ -574,7 +597,7 @@ export default function App() {
     return () => {
       active = false
     }
-  }, [addons, online])
+  }, [addons, catalogAddons, online])
   useEffect(() => {
     if (!ready || !isTauri()) return
     let active = true
@@ -681,8 +704,10 @@ export default function App() {
         setPendingCollection(link.collection)
       } else if (link.kind === 'plugin') {
         const profileId = state.activeProfileId
-        void api<{ manifest: unknown }>('/marketplace/' + link.id).then(row => {
-          if (latestState.current.activeProfileId === profileId) setPluginCandidate(availablePlugin(row.manifest))
+        void api<{ manifest: unknown }>('/marketplace/' + link.id).then(async row => {
+          const { availablePlugin } = await import('./plugin-runtime')
+          if (previousPlaybackScope.current === playbackScope && latestState.current.activeProfileId === profileId)
+            setPluginCandidate(availablePlugin(row.manifest))
         }).catch(fail)
       } else {
         setDetailActions(false)
@@ -823,8 +848,13 @@ export default function App() {
   knownMetasRef.current = [...catalogue, ...state.library]
   const canPreloadDetails =
     ready && !onboarding && !profileGate && !profileLocked && !playback && online && !addonsLoading && !selected
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Drop both caches before the next context starts fetching. Opening a
+    // detail only empties the short-lived, speculative preloader.
+    setCatalogue(previous => previous.length ? [] : previous)
     detailPreloader.clear()
+    clearReleaseCache()
+    clearMetadataCache()
   }, [detailPreloader, playbackScope, language, catalogAddons])
   const preloadDetail = useCallback(
     (meta: Meta) => {
@@ -1147,6 +1177,8 @@ export default function App() {
         if (!id) throw Error(t('Aucun épisode disponible pour ce contenu.'))
         setSourceTarget({ meta, id, party })
       }
+      const rankSources = plugins.length ? (await import('./plugin-runtime')).rankSources : (items: Stream[]) => items
+      if (seq !== sourceSequence.current) return
       const videoId = id
       const saved = state.settings.sourcePreferences?.find(p =>
         p.contentId === meta.type + ':' + meta.id && p.videoId === videoId)
@@ -1223,15 +1255,10 @@ export default function App() {
     }
     notify(t('Collection prête dans Ma liste'))
   }
-  function availablePlugin(input: unknown) {
-    const plugin = pluginSchema.parse(input)
-    if (retiredThemeIds.includes(plugin.id)) throw Error(t('Ce plugin n’est plus disponible.'))
-    return plugin
-  }
   async function savePluginConfiguration(plugin: PrimioPlugin | null, changes: Partial<UserState['settings']>, order?: WatchOrder) {
     const profileId = pluginConfiguration?.profileId
     if (!profileId || latestState.current.activeProfileId !== profileId) throw Error(t('Le profil a changé. Réessayez depuis ce profil.'))
-    const validated = plugin ? pluginSchema.parse(plugin) : null
+    const validated = plugin ? (await import('./plugin-runtime')).availablePlugin(plugin) : null
     if (validated && !installedPlugins.some(p => p.id === validated.id)) throw Error(t('Ce plugin n’est plus installé.'))
     const id = validated && order ? await watchCollectionId(validated) : undefined
     if (latestState.current.activeProfileId !== profileId) throw Error(t('Le profil a changé. Réessayez depuis ce profil.'))
@@ -1369,9 +1396,10 @@ export default function App() {
       const extras = external ? prepareExtras(Promise.resolve([]), Promise.resolve([])) :
         cached && cached.key === extrasKey(target.id) && Date.now() - cached.at < 90_000
           ? cached.extras : prepare(target.id)
-      const [remembered, options] = await Promise.all([
+      const [remembered, options, ranking] = await Promise.all([
         rememberSource(state.settings, target.meta, target.id, stream),
-        native ? playerOptions(state.settings) : undefined,
+        native ? import('./downloads').then(m => m.playerOptions(state.settings)) : undefined,
+        plugins.length ? import('./plugin-runtime') : undefined,
         native ? undefined : extras.settled,
       ])
       if (sequence !== sourceSequence.current) return
@@ -1394,7 +1422,7 @@ export default function App() {
             : 0)
       const mediaSession = crypto.randomUUID?.() ?? Date.now() + '-' + sequence
       const pool = sourcePool.current
-      const rank = (items: Stream[]) => equivalentSources(rankSources(items, plugins), remembered, target.meta).items
+      const rank = (items: Stream[]) => equivalentSources(ranking ? ranking.rankSources(items, plugins) : items, remembered, target.meta).items
       const recovery = native && !external && pool
         ? retry ?? sourceRecovery(stream, position, () => rank(pool.items), pool.completed.then(rank))
         : undefined
@@ -1536,7 +1564,7 @@ export default function App() {
   async function playOffline(item: OfflineItem) {
     const sequence = sourceSequence.current
     try {
-      const options = await playerOptions(state.settings)
+      const options = await (await import('./downloads')).playerOptions(state.settings)
       if (sequence !== sourceSequence.current) return
       const p: Playback = {
         meta: item.meta.meta,
@@ -1615,6 +1643,10 @@ export default function App() {
     }
   }
   function installAddon(a: Addon) {
+    if (state.addons.length >= 100 && !state.addons.some(item => item.url === a.url)) {
+      setError(t('Limite de 100 addons atteinte.'))
+      return
+    }
     if (a.manifest.behaviorHints?.configurationRequired) {
       setError(t('Configurez cet addon sur son site, puis collez le manifeste configuré.'))
       return
@@ -1646,15 +1678,27 @@ export default function App() {
     }
     // Restore the account before enabling either sync hook: a fresh installation
     // must not upload its placeholder "main" profile into an existing account.
-    const remote = await api<{ version: number; state: UserState | null }>(
+    const remote = readRevision(await api<{ version: number; state: UserState | null }>(
       '/account/sync', 'GET', undefined, result.token,
-    )
+    ))
     if (remote.state) {
-      const restored = normalizeState(remote.state)
+      const restored = remote.state
       const next = switchProfile(restored, restored.activeProfileId)
-      await writeSecure('state', JSON.stringify(snapshotState(next)))
-      await writeSecure('accountSync', JSON.stringify({ account: address.trim().toLowerCase(), state: snapshotState(next) }))
-      await writeSecure('onboarding', 'done')
+      if (changingSession.current || playbackScope !== previousPlaybackScope.current) return
+      changingSession.current = true
+      const session = { token: result.token, email: address, version: remote.version }
+      try {
+        await stageLogin(session, next)
+        try {
+          await finishLogin(session, next)
+        } catch {
+          setAuthOpen(false)
+          setVerification(null)
+          setReady(false)
+          setRestoreError(true)
+          return
+        }
+      } finally { changingSession.current = false }
       setState(next)
       setOnboarding(false)
       setMustChooseProfile(true)
@@ -1758,12 +1802,12 @@ export default function App() {
     }
   }
   async function prepareIntegrationProfile() {
-    const remote = await api<{ version: number; state: UserState | null }>(
+    const remote = readRevision(await api<{ version: number; state: UserState | null }>(
       '/account/sync',
       'GET',
       undefined,
       token,
-    )
+    ))
     if (remote.state?.profiles?.some((p) => p.id === state.activeProfileId)) return
     if (remote.version !== syncVersion)
       throw Error(t('Synchronisez votre profil avant de connecter un service.'))
@@ -1775,32 +1819,55 @@ export default function App() {
     )
     setSyncVersion(result.version)
   }
-  async function logout() {
-    if (loggingOut) return
+  async function logout(deleting = false) {
+    if (loggingOut || changingSession.current) return
+    changingSession.current = true
     setLoggingOut(true)
     const previousToken = token
     try {
+      if (deleting) {
+        await api('/account', 'DELETE', undefined, previousToken)
+        deletedAccountLanguage.current = state.settings.uiLanguage
+        setDeleteOpen(false)
+      }
       // Local sign-out also works offline or with an expired/revoked token.
       // Persist the empty credential first, including for the native player.
-      await writeSecure('session', JSON.stringify({ token: '', email: '', version: 0 }))
-      const next = createState()
-      next.settings.uiLanguage = state.settings.uiLanguage
-      await writeSecure('accountSync', '')
-      await writeSecure('state', JSON.stringify(snapshotState(next)))
-      await writeSecure('onboarding', '')
+      try {
+        await markLogout(state.settings.uiLanguage)
+        deletedAccountLanguage.current = null
+      } catch (e) {
+        if (!deleting) throw e
+        // The server already deleted this account. Only the local marker
+        // can be retried, without reactivating the previous credentials.
+        setReady(false)
+        setState(createState())
+        setRestoreError(true)
+      }
       setToken('')
       setEmail('')
       setSyncVersion(0)
-      setState(next)
       setProfileGate(false)
       setMustChooseProfile(false)
       setOnboarding(true)
       navigate('home')
-      notify(t('Déconnecté'))
-      if (previousToken) void api('/account/logout', 'POST', undefined, previousToken).catch(() => {})
+      if (deletedAccountLanguage.current !== null) return
+      if (previousToken && !deleting) void api('/account/logout', 'POST', undefined, previousToken).catch(() => {})
+      try {
+        setState(await finishLogout(state.settings.uiLanguage))
+      } catch {
+        // Never re-enable the old account or its persistence after clearing credentials.
+        setReady(false)
+        setState(createState())
+        setRestoreError(true)
+        return
+      }
+      notify(t(deleting ? 'Compte supprimé' : 'Déconnecté'))
     } catch (e) {
       fail(e)
-    } finally { setLoggingOut(false) }
+    } finally {
+      changingSession.current = false
+      setLoggingOut(false)
+    }
   }
   const animePool=useAnimePool(catalogAddons,ready&&online,playbackScope,state.library,state.settings.dismissedRecommendations)
   const home=useHomeRows(catalogAddons,state.settings.homeRows,ready&&online,state.settings.uiLanguage)
@@ -2271,6 +2338,9 @@ export default function App() {
       <div className="home-customize-wrap">{editor}</div>
     </main>
   )
+  const seasonal = catalogChoice === 'seasonal' && animeFilter
+  const searching = !seasonal && (!!searchQuery ||
+    Object.values(discoveryFilters).some(value => value !== undefined && value !== ''))
   const explorePage = (
     <main
       key={state.activeProfileId + ':explore'}
@@ -2434,19 +2504,12 @@ export default function App() {
           </button>
         </div>
         </div>
-        {advancedSearchOpen && <RandomPick key={token ? email : 'local'} accountId={token ? email : 'local'} onOpen={details} onConfigure={() => { navigate('integrations') }} />}
-        {catalogChoice === 'seasonal' && animeFilter ? (
-          <SeasonalAnime
-            key={genre + searchQuery}
-            season={genre || currentSeason()}
-            filterItem={(m) => matchesDiscovery(m, discoveryFilters)}
-            query={searchQuery}
-            renderItem={poster}
-            sort={sort}
-          />
-        ) : searchQuery ||
-          Object.values(discoveryFilters).some((v) => v !== undefined && v !== '') ? (
-          <UniversalSearch
+        <Suspense fallback={searching || advancedSearchOpen ? <div className="muted" role="status">{t('Chargement…')}</div> : null}>
+          <SearchPanel
+            active={searching}
+            random={advancedSearchOpen ? {
+              accountId: token ? email : 'local', onOpen: details, onConfigure: () => navigate('integrations'),
+            } : null}
             choice={catalogChoice}
             query={searchQuery}
             addons={catalogAddons}
@@ -2458,7 +2521,17 @@ export default function App() {
             }}
             renderItem={poster}
           />
-        ) : (
+        </Suspense>
+        {seasonal ? (
+          <SeasonalAnime
+            key={genre + searchQuery}
+            season={genre || currentSeason()}
+            filterItem={(m) => matchesDiscovery(m, discoveryFilters)}
+            query={searchQuery}
+            renderItem={poster}
+            sort={sort}
+          />
+        ) : !searching && (
           <CatalogFeed
             key={JSON.stringify([animeFilter, kind, catalogChoice, genre, searchQuery, catalogAddons])}
             targets={catalogTargets(
@@ -3174,10 +3247,10 @@ export default function App() {
                         <Trash2 size={18} />
                       </button>
                     </div>
-                    <Description
-                      limit={140}
-                      text={a?.manifest.description ?? t('Le manifeste n’a pas pu être chargé.')}
-                    />
+                    {a?.manifest.description
+                      ? <Description limit={140} text={a.manifest.description} />
+                      : !a && item.enabled && !addonsLoading &&
+                        <p className="muted">{t('Le manifeste n’a pas pu être chargé.')}</p>}
                     <div className="addon-tools">
                       {a?.manifest.behaviorHints?.configurable && (
                         <button
@@ -3232,7 +3305,9 @@ export default function App() {
                         const file = e.target.files?.[0]
                         if (!file) return
                         if (file.size > 250000) throw Error(t('Plugin trop volumineux.'))
-                        setPluginCandidate(availablePlugin(JSON.parse(await file.text())))
+                        const { availablePlugin } = await import('./plugin-runtime')
+                        const candidate = availablePlugin(JSON.parse(await file.text()))
+                        if (previousPlaybackScope.current === playbackScope) setPluginCandidate(candidate)
                       } catch (e) {
                         fail(e)
                       } finally {
@@ -3295,7 +3370,7 @@ export default function App() {
                     {t('Revoir le guide de bienvenue')}
                     <ChevronRight />
                   </button>
-                  <DetailStorage />
+                  <DetailStorage onClear={() => { detailPreloader.clear(); clearReleaseCache() }} />
                   {isTauri() && <UpdateChannel onChange={releases.refresh} />}
                   <div className="about">
                     <Brand />
@@ -3386,11 +3461,11 @@ export default function App() {
                   <h2>{t('Compte')}</h2>
                   {token ? (
                     <>
-                      <button className="row" onClick={logout} disabled={loggingOut}>
+                      <button className="row" onClick={() => void logout()} disabled={loggingOut}>
                         {t('Se déconnecter')}
                         <ChevronRight />
                       </button>
-                      <button className="row danger" onClick={() => setDeleteOpen(true)}>
+                      <button className="row danger" disabled={loggingOut} onClick={() => setDeleteOpen(true)}>
                         {t('Supprimer mon compte')}
                         <Trash2 />
                       </button>
@@ -3463,7 +3538,7 @@ export default function App() {
         <div className="profile-picker">
           <header className="onboarding-top">
             <span aria-hidden="true" />
-            {token && <button className="secondary" onClick={logout} disabled={loggingOut}>{t('Se déconnecter')}</button>}
+            {token && <button className="secondary" onClick={() => void logout()} disabled={loggingOut}>{t('Se déconnecter')}</button>}
             <button
               className="icon"
               aria-label={t('Fermer')}
@@ -3925,6 +4000,8 @@ export default function App() {
             onClick={async () => {
               setPluginInstalling(true)
               try {
+                const { activatePlugin } = await import('./plugin-runtime')
+                if (previousPlaybackScope.current !== playbackScope) return
                 const p = activatePlugin(pluginCandidate, pluginCandidate.permissions)
                 if (defaultWatchOrder(p)) await createWatchCollection(p, undefined, false)
                 setPlugins((list) => installPlugin(list, p))
@@ -3940,7 +4017,7 @@ export default function App() {
         </Dialog>
       )}
       {deleteOpen && (
-        <Dialog title={t('Supprimer mon compte')} onClose={() => setDeleteOpen(false)}>
+        <Dialog title={t('Supprimer mon compte')} onClose={() => { if (!loggingOut) setDeleteOpen(false) }}>
           <p>
             {t(
               'Votre compte et toutes ses données synchronisées seront supprimés. Cette action est définitive.',
@@ -3948,19 +4025,8 @@ export default function App() {
           </p>
           <button
             className="primary danger"
-            onClick={async () => {
-              try {
-                await api('/account', 'DELETE', undefined, token)
-                setToken('')
-                setEmail('')
-                setSyncVersion(0)
-                setDeleteOpen(false)
-                setState(createState())
-                notify(t('Compte supprimé'))
-              } catch (e) {
-                fail(e)
-              }
-            }}
+            disabled={loggingOut}
+            onClick={() => void logout(true)}
           >
             {t('Supprimer définitivement')}
           </button>

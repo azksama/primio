@@ -65,6 +65,7 @@ class PartyOverlay(
     val quickTray = HorizontalScrollView(activity)
     var onTray: (Boolean) -> Unit = {}
     var onPanel: (Boolean) -> Unit = {}
+    var onClosed: () -> Unit = {}
     private var expanded: String? = null
     val canAdvance get() = state.optBoolean("canAdvance")
     val canChoose get() = state.optBoolean("canChoose")
@@ -479,15 +480,28 @@ class PartyOverlay(
         }
     }
 
+    private var displayedChat: Pair<String, String>? = null
+    private var displayedPeople: String? = null
+
     private fun redraw() {
         syncActions()
         if (!showing) return
         subtitle.visibility=if(waiting || chatting)View.VISIBLE else View.GONE
         progress.visibility=if(waiting)View.VISIBLE else View.GONE
-        if(chatting)fillStack(people)
         title.text=if(waiting) "Watch Party  ·  "+state.optInt("readyCount")+" / "+state.optInt("count")+" "+tr("prêts") else if(chatting)"WATCH PARTY" else tr("Participants").uppercase()+"  "+state.optInt("count")
-        list.removeAllViews()
         val participants = state.optJSONArray("participants") ?: JSONArray()
+        if (chatting) {
+            val roster = participants.toString()
+            if (roster != displayedPeople) {
+                fillStack(people)
+                displayedPeople = roster
+            }
+            // A presence tick must not take the reader back to the last message.
+            val messages = state.optString("me") to history.toString()
+            if (displayedChat == messages) return
+            displayedChat = messages
+        } else displayedChat = null
+        list.removeAllViews()
         if (chatting) {
             if (history.length() == 0) list.addView(text(tr("Aucun message pour le moment")).apply {
                 gravity = Gravity.CENTER
@@ -512,10 +526,15 @@ class PartyOverlay(
     }
 
     fun update(next: JSONObject) {
+        if (state.optBoolean("closed")) return
         if (next.optBoolean("closed")) {
             waiting = false
             state = next
             history = JSONArray()
+            list.removeAllViews()
+            people.removeAllViews()
+            displayedChat = null
+            displayedPeople = null
             input.text.clear()
             hide()
             clearReactions()
@@ -525,6 +544,7 @@ class PartyOverlay(
             toggle.visibility = View.GONE
             bubbles.removeAllViews()
             bubble("Watch Party", tr("Séance terminée"))
+            onClosed()
             return
         }
         if (next.optBoolean("error")) {

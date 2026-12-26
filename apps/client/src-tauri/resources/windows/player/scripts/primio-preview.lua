@@ -137,7 +137,15 @@ local function pump()
   while cursor<total and images[cursor] do cursor=cursor+1 end
   if cursor>=horizon and horizon<total then return end
   if cursor>=total then status(); return end
-  local first,last=cursor,math.min(horizon-1,cursor+batch_size-1)
+  -- Reopening a short HTTP clip for every batch may transfer the same bytes
+  -- several times. Use a single bounded pass once the main buffer is full.
+  local batch=batch_size
+  if remote and not limited and total<=90 and total>batch and cursor==0 then
+    local size=mp.get_property_number('file-size',0)
+    local pixels=mp.get_property_number('width',0)*mp.get_property_number('height',0)
+    if size>0 and size<=8*1024*1024 and pixels>0 and pixels<=1920*1080 then batch=total end
+  end
+  local first,last=cursor,math.min(horizon-1,cursor+batch-1)
   if horizon<total and last-first<9 then return end
   local args=base_args()
   table.insert(args,'--start='..first); table.insert(args,'--length='..(last-first+1))

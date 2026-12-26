@@ -31,8 +31,20 @@ try {
         delayed = value
       }
       window.__qaFonts = []
+      // Episode credits can independently read the same storage key. Count
+      // the listener registered exclusively by the RandomPick effect.
+      window.__qaSuggestions = 0
+      const add = window.addEventListener
+      window.addEventListener = function(type, ...rest) {
+        if (type === 'primio-metadata-changed') window.__qaSuggestions++
+        return add.call(this, type, ...rest)
+      }
       bridge.invoke = async (command, args = {}) => {
         if (command === 'secure_read' && args.key === 'state' && sessionStorage.getItem('qa-state')) return sessionStorage.getItem('qa-state')
+        if (command === 'play_media') {
+          window.__qaPlayback = JSON.parse(args.playerExtra)
+          return {}
+        }
         if (command === 'prepare_subtitle_font') {
           window.__qaFonts.push({ id: args.id, size: args.data.length })
           return { path: '/qa/fonts/test.ttf', directory: '/qa/fonts' }
@@ -114,12 +126,23 @@ try {
     await goTo(page, 'Explore')
     await expect(page.locator('main:visible .poster-grid .poster').first()).toBeVisible()
     const poster = page.locator('main:visible .poster-grid .poster').first()
-    if (!await page.locator('.explorer-sort').isVisible()) await page.locator('.search-filter-toggle').click()
+    expect(await page.evaluate(() => window.__qaSuggestions)).toBe(0)
+    await expect(page.locator('.random-pick')).toHaveCount(0)
+    if (!await page.locator('.explorer-sort').isVisible()) {
+      await page.locator('.search-filter-toggle').click()
+      await expect(page.locator('#advanced-search-filters')).toBeVisible()
+      // The suggestions must appear with the filters, without a second
+      // suspended render moving the visible results under the sort menu.
+      expect(await page.locator('.random-pick').count()).toBe(1)
+      await expect.poll(() => page.evaluate(() => window.__qaSuggestions)).toBe(1)
+    }
     await page.getByRole('button', { name: 'Sort by', exact: true }).scrollIntoViewIfNeeded()
     const before = await poster.boundingBox()
     await page.getByRole('button', { name: 'Sort by', exact: true }).click()
     const after = await poster.boundingBox()
     expect(after.y).toBe(before.y)
+    await page.waitForTimeout(400)
+    expect((await poster.boundingBox()).y).toBe(before.y)
     expect(
       await page
         .locator(width<1100?'.explorer-sort dialog.choice-sheet[open]':'.explorer-sort .choice-options')
@@ -260,15 +283,16 @@ try {
         page.locator('.subtitle-preview > span').evaluate((n) => getComputedStyle(n).fontFamily),
       )
       .toContain('JetBrains Mono')
-    const native = await page.evaluate(async () => {
-      const { customFontOptions } = await import('/src/subtitle-fonts.ts')
-      return await customFontOptions('jetbrains')
-    })
-    expect(native).toMatchObject({
+    await capture('subtitle-font')
+    await goTo(page, 'Home')
+    await page.locator('.continue-card').first().click()
+    await page.locator('.source-play').first().click()
+    await page.locator('.source-confirm .primary').click()
+    await expect.poll(() => page.evaluate(() => window.__qaPlayback)).toMatchObject({
       subtitleFont: 'custom',
       customFont: { family: 'JetBrains Mono', path: '/qa/fonts/test.ttf' },
     })
-    await capture('subtitle-font')
+    const native = await page.evaluate(() => window.__qaPlayback)
     expect(errors).toEqual([])
     results.push({
       width,

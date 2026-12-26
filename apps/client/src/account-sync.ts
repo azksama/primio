@@ -13,6 +13,7 @@ import { mergePlaybackState } from './playback-sync'
 import type { UserState } from './types'
 import { createSyncQueue } from './sync-queue'
 import { persistAccountSync } from './sync-storage'
+import { readRevision, readSnapshot, validHistory } from './state-validation'
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 // The API validator can reorder object keys. A different field order must not
@@ -155,7 +156,30 @@ export function mergeAccount(
         })),
       }
     : l
-  const merged = mergeValue(base ? syncSnapshot(base) : undefined, initial, r) as UserState
+  // Playback is a timestamped history, not a set of independently editable
+  // fields. An absent row can have fallen out of the 500-entry window.
+  const withoutHistory = (s: UserState) => ({
+    ...s,
+    progress: [],
+    deletedProgress: [],
+    profiles: s.profiles.map(p => ({ ...p, progress: [], deletedProgress: [] })),
+  })
+  const merged = mergeValue(
+    base ? withoutHistory(syncSnapshot(base)) : undefined,
+    withoutHistory(initial),
+    withoutHistory(r),
+  ) as UserState
+  merged.profiles = merged.profiles.map(p => {
+    const saved = l.profiles.find(item => item.id === p.id)
+    const other = r.profiles.find(item => item.id === p.id)
+    const latest = Math.max(saved?.lastPlaybackAt ?? 0, other?.lastPlaybackAt ?? 0)
+    return {
+      ...p,
+      progress: saved?.progress ?? [],
+      deletedProgress: saved?.deletedProgress,
+      ...(latest ? { lastPlaybackAt: latest } : {}),
+    }
+  })
   if (
     merged.profiles.length > 6 ||
     merged.addons.length > 100 ||
@@ -185,7 +209,8 @@ type Revision = { version: number; state: UserState | null; changes?: number }
 type PlaybackFields = Pick<UserState['profiles'][number], 'id' | 'progress' | 'deletedProgress' | 'lastPlaybackAt'>
 
 export function playbackRevision(base: UserState, version: number, patch: { version: number; profiles?: PlaybackFields[] }): Revision | undefined {
-  if (patch.version !== version + 1 || !patch.profiles || patch.profiles.length !== base.profiles.length) return
+  if (patch.version !== version + 1 || !Array.isArray(patch.profiles) ||
+      patch.profiles.length !== base.profiles.length || !patch.profiles.every(validHistory)) return
   const byId = new Map(patch.profiles.map(p => [p.id, p]))
   if (!base.profiles.every(p => byId.has(p.id))) return
   const profiles = base.profiles.map(profile => {
@@ -215,7 +240,7 @@ export async function synchronizeAccount(
       ).catch(() => undefined)
       if (patch) delta = playbackRevision(baseline, version, patch)
     }
-    const remote = delta ?? await request<Revision>('/account/sync', 'GET', undefined, token)
+    const remote = delta ?? readRevision(await request<Revision>('/account/sync', 'GET', undefined, token))
     options?.capability(remote.changes === 1)
     const state = mergeAccount(baseline, local, remote.state)
     if (remote.state && sameSnapshot(syncSnapshot(remote.state), state))
@@ -227,6 +252,8 @@ export async function synchronizeAccount(
         { version: remote.version, state },
         token,
       )
+      if (!Number.isSafeInteger(saved?.version) || saved.version < 0)
+        throw Error('Invalid synchronization revision')
       return { state, version: saved.version }
     } catch (error) {
       if ((error as { status?: number }).status !== 409 || attempt === 2) throw error
@@ -273,20 +300,22 @@ export function useAccountSync(
       setStatus(s => ({ ...s, syncing: false, error: '' }))
       return true
     }
-    const loaded = readSecure('accountSync').then((raw) => {
-      let saved: { account: string; state: UserState } | null = null
-      try {
-        saved = raw ? JSON.parse(raw) : null
-      } catch {}
-      if (saved?.account === owner) baseline = saved.state
-    })
+    let loaded = false
     const queue = createSyncQueue(async () => {
       if (!active || refused || !navigator.onLine) return
-      await loaded
-      if (!active) return
       setStatus((s) => ({ ...s, syncing: true, error: '' }))
-      const sent = current.current
       try {
+        if (!loaded) {
+          const raw = await readSecure('accountSync')
+          if (!active || refused) return
+          if (raw) {
+            const saved = JSON.parse(raw)
+            if (!saved || typeof saved.account !== 'string') throw Error('Invalid sync baseline')
+            if (saved.account === owner) baseline = readSnapshot(saved.state)
+          }
+          loaded = true
+        }
+        const sent = current.current
         const hint = playbackFrom
         playbackFrom = undefined
         const result = await synchronizeAccount(sent, baseline, token, api, {

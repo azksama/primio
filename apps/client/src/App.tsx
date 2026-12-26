@@ -2587,10 +2587,11 @@ export default function App() {
         (pluginLayout.density ?? state.settings.posterSize) +
         ((pluginLayout.labels ?? state.settings.showPosterLabels) ? '' : ' hide-poster-labels')
       }
-      data-library-mode={pluginLayout.columns || state.settings.contentColumns !== 3 || !state.settings.showPosterLabels || state.settings.posterSize === 'compact' ? 'grid' : 'rows'}
+      data-library-mode={isAndroid() || pluginLayout.columns || state.settings.contentColumns !== 3 || !state.settings.showPosterLabels || state.settings.posterSize === 'compact' ? 'grid' : 'rows'}
       style={
         {
-          '--content-columns': pluginLayout.columns ?? state.settings.contentColumns,
+          // Keep the synced profile and plugin preferences intact for other devices.
+          '--content-columns': isAndroid() ? 3 : pluginLayout.columns ?? state.settings.contentColumns,
         } as React.CSSProperties
       }
     >

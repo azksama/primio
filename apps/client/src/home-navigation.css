@@ -26,12 +26,16 @@
  .desktop:has(.nav-main) .window-bar {height:34px}
  .desktop:has(.nav-main) .cinema-nav {padding-top:32px;height:calc(var(--nav) + 32px)}
 }
+/* GPU and CSS both blur the backdrop, leaving glyphs and hit targets sharp. */
 .scrolled .cinema-nav.nav-main {background:none;border-bottom:0}
 .scrolled .cinema-nav.nav-main:before {
- content:'';position:absolute;inset:0 0 -38px;pointer-events:none;z-index:-1;
+ content:'';position:absolute;inset:0 0 -64px;pointer-events:none;z-index:-1;
  background:color-mix(in srgb,var(--background) 48%,transparent);
- backdrop-filter:blur(20px) saturate(125%);mask-image:linear-gradient(black 42%,#000b 66%,transparent)
+ backdrop-filter:blur(20px) saturate(125%);
+ mask-image:linear-gradient(#000 30%,#000000f0 38%,#000000c7 46%,#00000091 54%,#0000005e 62%,#00000036 70%,#0000001b 78%,#0000000c 86%,transparent)
 }
+/* Portrait, landscape, compact themes and tablets share the same grid. */
+html.native-android .app.cinema {--tiles:var(--content-columns)}
 @media(max-width:799px){
  .cinema .cinema-nav .nav-back svg,.cinema .detail-toolbar .back-button svg {width:22px;height:22px}
  .cinema .feature-detail .detail-toolbar .back-button.icon,.desktop .cinema-nav.nav-main .nav-back {

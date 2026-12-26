@@ -2,7 +2,7 @@ import { SubtitleFontImport, useSubtitleFonts, selectFont } from './subtitle-fon
 import { InterfaceFonts } from './font-settings'
 import { bundledFonts, bundledFontFamily, bundledFontId } from './bundled-fonts'
 import { LanguageFlag } from './language-flag'
-import { isDesktop } from './platform'
+import { isAndroid, isDesktop } from './platform'
 import { t, locale, appLanguages, languageName } from './i18n'
 import { Choice, Toggle } from './components'
 import type { Settings } from './types'
@@ -308,7 +308,7 @@ export function Preferences({
             options={appLanguages}
             onChange={(v) => update('uiLanguage', v)}
           />
-          {!isDesktop() && (
+          {!isDesktop() && !isAndroid() && (
             <Choice
               label={t('Colonnes de contenus')}
               value={String(settings.contentColumns)}

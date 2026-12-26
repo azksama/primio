@@ -20,6 +20,10 @@ async function setup(page, language = 'en') {
         state.settings.uiLanguage = language
         state.settings.interfaceFont = 'manrope'
         state.settings.swipeNavigation = true
+        if (/Android/.test(navigator.userAgent)) {
+          state.settings.contentColumns = 4
+          state.settings.posterSize = 'compact'
+        }
         state.profiles.forEach(profile => { profile.settings = state.settings })
         return JSON.stringify(state)
       }
@@ -111,6 +115,10 @@ try {
     await expect(page.locator('.continue-all .continue-card')).toHaveCount(12)
     await page.screenshot({ path: `${output}/${width}-continue-all.png` })
     await goTo(page, 'Explore')
+    if (width < 1100) {
+      const grid = page.locator('.poster-grid:visible').first()
+      await expect.poll(() => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(3)
+    }
     if(width === 390) await swipeAtEdge(page.locator('.type-chips'))
     await page.locator('.type-chips').getByRole('button', { name: 'Anime', exact: true }).click()
     await page.getByRole('textbox', { name: 'Search for a title', exact: true }).fill('QA')
@@ -120,6 +128,10 @@ try {
     expect(await page.locator('.search-suggestions button small').allTextContents()).not.toContain('Film')
     await page.screenshot({ path: `${output}/${width}-anime-search.png` })
     await goTo(page, 'My list')
+    if (width < 1100) {
+      const grid = page.locator('.poster-grid:visible').first()
+      await expect.poll(() => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(3)
+    }
     await page.locator('main:visible').getByRole('button', {name:'QA Series 1', exact:true}).first().click()
     await expect(page.locator('.episode-card .media-image img').first()).toBeVisible()
     await expect.poll(() => page.locator('.episode-card .media-image img').first().evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)

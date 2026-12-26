@@ -4,6 +4,7 @@ import { OledAccentPicker } from './accent-picker'
 import { defaultWatchOrder } from './watch-collections'
 import { FolderPlus } from './icons'
 import { t } from './i18n'
+import { isAndroid } from './platform'
 import type { Settings } from './types'
 
 export const configurablePlugin = (p: PrimioPlugin) =>
@@ -33,7 +34,7 @@ export function PluginConfiguration({ plugin: p, settings, onSettings, onUpdate,
       <small>{t('Séparez les mots par une virgule.')}</small>
     </label>)}</div>}
     {p.layout && p.permissions.includes('layout') && <>
-      <Choice floating separateLabel label={t('Colonnes')} value={String(p.layout.columns ?? settings.contentColumns)} options={['3', '4', '5'].map(v => [v, v])} onChange={v => onUpdate({ ...p, layout: { ...p.layout, columns: Number(v) as 3 | 4 | 5 } })} />
+      {!isAndroid() && <Choice floating separateLabel label={t('Colonnes')} value={String(p.layout.columns ?? settings.contentColumns)} options={['3', '4', '5'].map(v => [v, v])} onChange={v => onUpdate({ ...p, layout: { ...p.layout, columns: Number(v) as 3 | 4 | 5 } })} />}
       <Toggle label={t('Afficher le nom et la date sous les affiches')} checked={p.layout.labels !== false} onChange={labels => onUpdate({ ...p, layout: { ...p.layout, labels } })} />
       <Choice floating separateLabel label={t('Densité')} value={p.layout.density ?? 'comfortable'} options={[[ 'compact', t('Compacte') ], [ 'comfortable', t('Confortable') ]]} onChange={v => onUpdate({ ...p, layout: { ...p.layout, density: v as 'compact' | 'comfortable' } })} />
     </>}

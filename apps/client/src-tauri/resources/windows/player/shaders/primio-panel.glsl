@@ -1,30 +1,89 @@
 //!HOOK OUTPUT
 //!BIND HOOKED
-//!SAVE PRIMIO_PANEL
-//!WIDTH HOOKED.w 6 /
-//!HEIGHT HOOKED.h 6 /
-//!DESC Primio - reduce video for the open side panel
+//!SAVE PRIMIO_HALF
+//!WIDTH HOOKED.w 2 /
+//!HEIGHT HOOKED.h 2 /
+//!DESC Primio - Gaussian prefilter at 1/2 resolution
 vec4 hook() {
-    vec2 p = HOOKED_pos, d = HOOKED_pt * 1.6;
-    return 0.25 * (HOOKED_tex(p+d) + HOOKED_tex(p-d)
-                 + HOOKED_tex(p+vec2(-d.x,d.y)) + HOOKED_tex(p+vec2(d.x,-d.y)));
+    // Sigma 1 at half-pixel centres. Each bilinear read pairs the
+    // Gaussian weights at 0.5 and 1.5 px, on both axes.
+    vec2 p = HOOKED_pos;
+    vec2 d = HOOKED_pt * 0.76894142;
+    return 0.25 * (HOOKED_tex(p + d) + HOOKED_tex(p - d)
+                 + HOOKED_tex(p + vec2(d.x, -d.y)) + HOOKED_tex(p + vec2(-d.x, d.y)));
+}
+
+//!HOOK OUTPUT
+//!BIND PRIMIO_HALF
+//!SAVE PRIMIO_QUARTER
+//!WIDTH HOOKED.w 4 /
+//!HEIGHT HOOKED.h 4 /
+//!DESC Primio - Gaussian prefilter at 1/4 resolution
+vec4 hook() {
+    // Sigma 1 at half-pixel centres. Each bilinear read pairs the
+    // Gaussian weights at 0.5 and 1.5 px, on both axes.
+    vec2 p = PRIMIO_HALF_pos;
+    vec2 d = PRIMIO_HALF_pt * 0.76894142;
+    return 0.25 * (PRIMIO_HALF_tex(p + d) + PRIMIO_HALF_tex(p - d)
+                 + PRIMIO_HALF_tex(p + vec2(d.x, -d.y)) + PRIMIO_HALF_tex(p + vec2(-d.x, d.y)));
+}
+
+//!HOOK OUTPUT
+//!BIND PRIMIO_QUARTER
+//!SAVE PRIMIO_HORIZONTAL
+//!WIDTH HOOKED.w 4 /
+//!HEIGHT HOOKED.h 4 /
+//!DESC Primio - Gaussian panel horizontal
+vec4 hook() {
+    const float sigma = 3.5;
+    vec2 p = PRIMIO_QUARTER_pos;
+    vec2 stepUV = PRIMIO_QUARTER_pt * vec2(1.0, 0.0);
+    vec4 sum = PRIMIO_QUARTER_tex(p);
+    float norm = 1.0;
+    // Pair adjacent taps in one linear read, symmetrically past 3 sigma.
+    for (int i = 1; i < 12; i += 2) {
+        vec2 distances = vec2(float(i), float(i + 1));
+        vec2 weights = exp(-0.5 * distances * distances / (sigma * sigma));
+        float w = weights.x + weights.y;
+        vec2 offsetUV = stepUV * (float(i) + weights.y / w);
+        sum += w * (PRIMIO_QUARTER_tex(p - offsetUV) + PRIMIO_QUARTER_tex(p + offsetUV));
+        norm += 2.0 * w;
+    }
+    return sum / norm;
+}
+
+//!HOOK OUTPUT
+//!BIND PRIMIO_HORIZONTAL
+//!SAVE PRIMIO_GLASS
+//!WIDTH HOOKED.w 4 /
+//!HEIGHT HOOKED.h 4 /
+//!DESC Primio - Gaussian panel vertical
+vec4 hook() {
+    const float sigma = 3.5;
+    vec2 p = PRIMIO_HORIZONTAL_pos;
+    vec2 stepUV = PRIMIO_HORIZONTAL_pt * vec2(0.0, 1.0);
+    vec4 sum = PRIMIO_HORIZONTAL_tex(p);
+    float norm = 1.0;
+    // Pair adjacent taps in one linear read, symmetrically past 3 sigma.
+    for (int i = 1; i < 12; i += 2) {
+        vec2 distances = vec2(float(i), float(i + 1));
+        vec2 weights = exp(-0.5 * distances * distances / (sigma * sigma));
+        float w = weights.x + weights.y;
+        vec2 offsetUV = stepUV * (float(i) + weights.y / w);
+        sum += w * (PRIMIO_HORIZONTAL_tex(p - offsetUV) + PRIMIO_HORIZONTAL_tex(p + offsetUV));
+        norm += 2.0 * w;
+    }
+    return sum / norm;
 }
 
 //!HOOK OUTPUT
 //!BIND HOOKED
-//!BIND PRIMIO_PANEL
-//!DESC Primio - graduated side panel blur
+//!BIND PRIMIO_GLASS
+//!DESC Primio - feather panel over the original picture
 vec4 hook() {
-    vec2 p = PRIMIO_PANEL_pos;
+    vec2 p = PRIMIO_GLASS_pos;
     vec4 pixel = HOOKED_tex(HOOKED_pos);
-    float edge = smoothstep(0.23,0.52,p.x);
-    if (edge < 0.001) return pixel;
-    vec3 glass = vec3(0.0);
-    for (int i = -2; i <= 2; i++) {
-        for (int j = -2; j <= 2; j++) {
-            vec2 offset = vec2(float(i),float(j)) * PRIMIO_PANEL_pt * 1.45;
-            glass += PRIMIO_PANEL_tex(p+offset).rgb * float((3-abs(i))*(3-abs(j)));
-        }
-    }
-    return vec4(mix(pixel.rgb, glass * (0.50/81.0), edge), pixel.a);
+    float edge = smoothstep(0.13, 0.58, p.x);
+    vec3 glass = PRIMIO_GLASS_tex(p).rgb * 0.50;
+    return vec4(mix(pixel.rgb, glass, edge), pixel.a);
 }

@@ -1896,7 +1896,7 @@ export default function App() {
     home.featured,
     animePool.items, state.settings.ratings, state.progress,
   )
-  const hero = useBannerImage(featured.current?.meta,playbackScope),
+  const { hero, artwork } = useBannerImage(featured.current?.meta,playbackScope),
     saved = (m: Meta) => state.library.some((x) => x.id === m.id && x.type === m.type)
   const detailsId = useMemo(() => selected && watchVideoId(selected, state.progress), [selected, state.progress])
   const detailsProgress = selected && detailsId ? findProgress(state.progress, selected.type, detailsId) : undefined
@@ -2185,7 +2185,7 @@ export default function App() {
         data-category={featured.current?.category}
         {...featuredSwipe}
       >
-        <MediaImage key={playbackScope} src={hero?.background ?? hero?.poster ?? '/brand/orbit.webp'} fallback={hero?.poster} eager retain />
+        <MediaImage key={playbackScope} className="banner-art" src={artwork || '/brand/orbit.webp'} fallback={hero?.background} bannerPoster={hero?.poster} eager retain />
         <div className="hero-copy">
           {hero && <span className="eyebrow">
             {[isAnime(hero) ? t('Anime') : hero.type === 'movie' ? t('Film') : t('Série'),
@@ -2643,7 +2643,7 @@ export default function App() {
         {visitedPages.current.has(state.activeProfileId + ':home') && homePage}
         {visitedPages.current.has(state.activeProfileId + ':explore') && explorePage}
         {selected ? (
-          <main className="detail feature-detail" data-format={selected.videos?.length?'series':'movie'} data-section={detailSection}>
+          <main key={screenKey} className="detail feature-detail" data-format={selected.videos?.length?'series':'movie'} data-section={detailSection}>
             <div className="detail-art">
               <MediaImage key={screenKey} src={selected.background ?? selected.poster} fallback={selected.poster} eager retain />
               {!isDesktop() && <div className="detail-toolbar">
@@ -2700,7 +2700,7 @@ export default function App() {
                   <span className="skeleton skeleton-caption" />
                 </div>
               ) : (
-                detailSection==='main' && selected.description && (
+                (detailSection==='main' || isDesktop()) && selected.description && (
                   <Description key={'description:' + selected.id} text={selected.description} limit={155} />
                 )
               )}
@@ -2735,7 +2735,13 @@ export default function App() {
                 <nav aria-label={selected.name}>
                   {([['main',selected.videos?.length?t('Épisodes'):t('Aperçu')],['about',selected.videos?.length?t('À propos'):t('Distribution')],['reviews',t('Avis')],['similar',t('Similaires')]] as const).map(([key,label])=>
                     <button key={key} className={'section-'+key} aria-pressed={detailSection===key}
-                      onClick={()=>setDetailSection(key)}>{label}</button>)}
+                      onClick={event=>{
+                        // A shorter tab must not clamp the scroller and shift the artwork.
+                        const page=event.currentTarget.closest<HTMLElement>('.desktop .page-slide')
+                        const detail=event.currentTarget.closest<HTMLElement>('.feature-detail')
+                        if(page && detail) detail.style.minHeight=page.scrollTop ? 'calc(100% + '+page.scrollTop+'px)' : ''
+                        setDetailSection(key)
+                      }}>{label}</button>)}
                 </nav>
                 {isDesktop() && (detailSection==='main'?watchControls:<NextAir meta={selected}/>)}
 

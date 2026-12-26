@@ -7,6 +7,14 @@
 .desktop .window-actions {height:36px;pointer-events:auto;gap:0;padding:0}
 .desktop .window-actions button {width:46px;border-radius:0}
 .desktop .window-actions svg {width:15px;height:15px}
+.desktop .window-actions .window-fullscreen svg {width:17px;height:17px}
+.desktop .window-actions button:disabled{opacity:.4;pointer-events:none}
+.hero > .banner-art {overflow:hidden}
+.hero > .banner-art img.banner-ambient {position:absolute;inset:0;object-fit:cover;filter:blur(32px) brightness(.6);transform:scale(1.13)}
+.hero > .banner-art img[data-small-art] {object-fit:scale-down;object-position:82% 46%;height:88%;top:6%}
+@media(max-width:799px){
+ .hero > .banner-art img[data-small-art]{object-position:70% 8%;height:74%}
+}
 .mobile-access,.dock-handle,.cinema-nav[data-page=home] .nav-notifications {display:none}
 @media(min-width:800px){
   html:not(.native-android) .app:has(.nav-main) {--gutter:max(80px,5.8vw)}

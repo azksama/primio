@@ -33,6 +33,19 @@
 .feature-detail .detail-body .related-titles{display:flex;max-width:100%;gap:var(--gap);overflow-x:auto;padding-block:6px}
 .feature-detail .detail-body .related-titles .poster{flex:0 0 clamp(126px,15%,218px);width:auto}
 .feature-detail .film-related h3{margin:24px 0 18px;font-size:1.3rem}
+.related-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.related-heading h3{min-width:0}
+.related-pager{display:flex;align-items:center;gap:8px;color:var(--muted);font:500 .97rem/1 var(--font-sans,sans-serif);font-variant-numeric:tabular-nums;white-space:nowrap;flex-shrink:0}
+.related-pager button{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;padding:0;background:transparent;color:inherit}
+.related-pager button:disabled{opacity:.42}
+.related-pager button:not(:disabled):hover{color:var(--text);background:#ffffff10}
+.feature-detail .detail-body .film-related .related-titles{scrollbar-width:none;overscroll-behavior-x:contain}
+.related-titles::-webkit-scrollbar{display:none}
+@media(max-width:480px){
+ .related-heading{align-items:center;flex-wrap:wrap;margin:18px 0 10px}
+ .feature-detail .detail-body .related-heading h3{margin:0;font-size:1.12rem}
+ .related-pager{margin-left:auto;gap:2px;font-size:.88rem}
+}
 .feature-detail .episodes-heading{display:flex;flex-wrap:wrap;gap:10px 24px;min-height:44px;margin:0 0 20px}
 .feature-detail .episodes-heading .season-select{display:flex;align-items:center;gap:11px;font-size:1.36rem;font-weight:700;min-height:44px;color:var(--text);opacity:1}
 .feature-detail .episodes-heading small{margin:0;color:var(--muted)}
@@ -238,8 +251,10 @@ dialog.detail-options .watch-controls .status-choice{padding-right:12px}
  .feature-detail .detail-copy>.description .description-toggle{display:none}
  .feature-detail .detail-actions{margin-top:24px}
  .feature-detail .detail-body{padding-top:30px}
- .feature-detail:not([data-section=main]) .detail-copy{padding-top:calc(var(--nav) + 92px)}
- .feature-detail:not([data-section=main]) .detail-sections{margin-top:54px}
+ .desktop .feature-detail{overflow-anchor:none}
+ .desktop .feature-detail .detail-sections{min-height:63px}
+ html:not(.desktop) .feature-detail:not([data-section=main]) .detail-copy{padding-top:calc(var(--nav) + 92px)}
+ html:not(.desktop) .feature-detail:not([data-section=main]) .detail-sections{margin-top:54px}
  .feature-detail .film-facts{min-width:0}
  .feature-detail .detail-about .film-facts{border-left:1px solid var(--line);padding-left:clamp(24px,4vw,66px)}
  .feature-detail .detail-about .feature-synopsis,.feature-detail .film-facts>h2{max-width:100%;margin-bottom:20px}

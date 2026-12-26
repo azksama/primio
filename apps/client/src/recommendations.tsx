@@ -3,7 +3,9 @@ import { ChatPicks } from './chatgpt'
 import { groupAnimeCards } from './anime-seasons'
 import { t } from './i18n'
 import { ThumbsDown } from './icons'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { allowMotion } from './motion'
 import { collectionKey } from './library-key'
 import { metadata, mergeMetadata } from './addons'
 import {
@@ -388,10 +390,63 @@ export function RelatedTitles({
     : 0
   const items = [...ranked.slice(offset), ...ranked.slice(0, offset)].map((x) => x.m)
   if (!items.length) return null
+  return <RelatedRail items={items.slice(0, limit)} poster={poster} />
+}
+
+function RelatedRail({ items, poster }: { items: Meta[]; poster: (item: Meta) => ReactNode }) {
+  const rail = useRef<HTMLDivElement>(null)
+  const [page, setPage] = useState({ index: 0, last: 0 })
+  const geometry = useRef({ step: 0, max: 0 })
+  useLayoutEffect(() => {
+    const row = rail.current!
+    const update = () => {
+      const { step, max } = geometry.current
+      const last = step ? Math.ceil((max - 1) / step) : 0
+      const index = row.scrollLeft >= max - 1 ? last : step ? Math.round(row.scrollLeft / step) : 0
+      setPage(old => old.index === index && old.last === last ? old : { index, last })
+    }
+    const measure = () => {
+      const gap = parseFloat(getComputedStyle(row).columnGap) || 0
+      const unit = (row.firstElementChild?.getBoundingClientRect().width || 0) + gap
+      const visible = unit ? Math.max(1, Math.floor((row.clientWidth + gap + 1) / unit)) : 1
+      geometry.current = { step: visible * unit, max: Math.max(0, row.scrollWidth - row.clientWidth) }
+      update()
+    }
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.shiftKey || !event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
+      const { max } = geometry.current
+      if (event.deltaY < 0 ? row.scrollLeft <= 0 : row.scrollLeft >= max - 1) return
+      event.preventDefault()
+      const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? row.clientWidth : 1
+      row.scrollLeft += event.deltaY * unit
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(row)
+    if (row.firstElementChild) observer.observe(row.firstElementChild)
+    row.addEventListener('scroll', update, { passive: true })
+    row.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      observer.disconnect()
+      row.removeEventListener('scroll', update)
+      row.removeEventListener('wheel', wheel)
+    }
+  }, [items.length])
+  function move(delta: number) {
+    const { step, max } = geometry.current
+    rail.current?.scrollTo({ left: Math.min(max, (page.index + delta) * step), behavior: allowMotion() ? 'smooth' : 'instant' })
+  }
   return (
     <div className="film-related">
-      <h3>{t('Dans le même genre')}</h3>
-      <div className="related-titles">{items.slice(0, limit).map(poster)}</div>
+      <div className="related-heading">
+        <h3>{t('Dans le même genre')}</h3>
+        {page.last > 0 && <div className="related-pager">
+          <button type="button" aria-label={t('Précédent')} disabled={!page.index} onClick={() => move(-1)}><ChevronLeft size={20}/></button>
+          <span aria-live="polite" aria-atomic="true">{page.index + 1} / {page.last + 1}</span>
+          <button type="button" aria-label={t('Suivant')} disabled={page.index >= page.last} onClick={() => move(1)}><ChevronRight size={20}/></button>
+        </div>}
+      </div>
+      <div className="related-titles" ref={rail}>{items.map(poster)}</div>
     </div>
   )
 }

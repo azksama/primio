@@ -19,6 +19,11 @@ import './feature-detail.css'
 import './home-navigation.css'
 import { trackInput } from './motion'
 trackInput()
+// Keep the native WebView menu out of the app, including portalled dialogs.
+document.addEventListener('contextmenu', event => {
+  event.preventDefault()
+  if (event.button === 2 && (event as PointerEvent).pointerType !== 'touch') event.stopPropagation()
+}, true)
 import { isAndroid } from './platform'
 if (isAndroid()) {
   document.documentElement.classList.add('native-android')

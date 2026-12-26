@@ -18,6 +18,7 @@ export function posterSources(url: string) {
 export function MediaImage({
   src,
   fallback,
+  bannerPoster,
   className = '',
   eager = false,
   poster = false,
@@ -25,27 +26,28 @@ export function MediaImage({
 }: {
   src?: string
   fallback?: string
+  bannerPoster?: string
   className?: string
   eager?: boolean
   poster?: boolean
   retain?: boolean
 }) {
+  const [smallArt, setSmallArt] = useState('')
   const [previous, setPrevious] = useState('')
   const image = useRef<HTMLImageElement>(null)
   const [ready, setReady] = useState('')
   const [failed, setFailed] = useState<string[]>([])
-  src =
-    src && !failed.includes(src)
-      ? src
-      : fallback && !failed.includes(fallback)
-        ? fallback
-        : undefined
+  const banner = className === 'banner-art'
+  src = [src, fallback, bannerPoster, banner ? '/brand/orbit.webp' : undefined].find(url => url && !failed.includes(url))
   const sourceSet = poster && src ? posterSources(src) : undefined
   const unavailable = !src
   const loading = !unavailable && ready !== src
   const behind = retain && (loading ? ready : previous)
   return (
     <span className={`media-image ${className} ${loading ? 'skeleton' : ''}`} aria-hidden="true">
+      {smallArt && smallArt === src && (
+        <img className="banner-ambient" src={src} alt="" referrerPolicy="no-referrer" />
+      )}
       {behind && !unavailable && (
         <img className="image-previous" src={behind} alt="" referrerPolicy="no-referrer" />
       )}
@@ -54,6 +56,7 @@ export function MediaImage({
       ) : (
         <img
           key={src}
+          data-small-art={smallArt === src || undefined}
           ref={image}
           src={src}
           srcSet={sourceSet}
@@ -65,6 +68,11 @@ export function MediaImage({
           className={loading ? 'image-pending' : 'image-ready'}
           onLoad={(event) => {
             if (event.currentTarget !== image.current) return
+            if (banner) {
+              const { naturalWidth, naturalHeight, clientWidth } = event.currentTarget
+              const compact = naturalWidth < Math.min(1000, clientWidth * .72) || naturalWidth < naturalHeight * 1.15
+              setSmallArt(compact ? src! : '')
+            }
             if (retain && ready && ready !== src && allowMotion()) {
               setPrevious(ready)
               const fade = event.currentTarget.animate([{ opacity: 0 }, { opacity: 1 }], {

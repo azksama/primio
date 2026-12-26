@@ -133,7 +133,8 @@ async function run(outro) {
     const preview=await get('user-data/primio/preview')
     const previewMs=performance.now()-previewStart
     assert.ok(Math.abs(preview.x-(mx-120))<2,'Thumbnail follows the seek cursor horizontally')
-    assert.ok(preview.y+135<(height-130)*scale,'Thumbnail sits above the timestamp and cursor')
+    const captionTop=(height-128-68)*scale
+    assert.ok(preview.y+135<=captionTop,'Thumbnail must leave the entire timestamp and delta visible')
     assert.ok(Math.abs((await get('time-pos'))-before)<0.1,'Preview must not seek the playing media')
     await command('screenshot-to-file',path.join(output,'windows-preview.png'),'window')
     // The preview remains inside the video at either end and hiding cancels pending display.
@@ -141,7 +142,7 @@ async function run(outro) {
       const edgeX=Math.round(ratio===0?Math.ceil(inset*scale):Math.floor(size.w-inset*scale))
       await command('mouse',edgeX,my);await command('keypress','mouse_move')
       const edge=await until(()=>get('user-data/primio/preview'),p=>p?.visible&&p.x>=0&&p.x+240<=size.w&&Math.abs(p.x-Math.max(0,Math.min(size.w-240,edgeX-120)))<2,20000)
-      assert.ok(edge.y>=0)
+      assert.ok(edge.y>=0 && edge.y+135<=captionTop,'Edge thumbnail overlaps the timestamp')
     }
     await command('script-message-to','primio_preview','hide')
     await until(()=>get('user-data/primio/preview'),p=>p&&!p.visible)

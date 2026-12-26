@@ -149,7 +149,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private lateinit var time:TextView
  private lateinit var remaining:TextView
  private lateinit var skipButton:PrimioShortcut
- private lateinit var skipCountdown:PrimioCountdown
+ private lateinit var skipCountdown:PrimioShortcut
  private var countdownKey=""
  private var countdownSeekFrom:Double?=null
  private lateinit var nextEpisodeButton:TextView
@@ -487,11 +487,11 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   nextEpisodeButton=PrimioShortcut(this,tr("Épisode suivant")){if(party==null)position=duration;requestEpisode(options.optString("nextVideoId"),true)}
   nextEpisodeButton.visibility=View.GONE
   root.addView(nextEpisodeButton,FrameLayout.LayoutParams(-2,dp(48),Gravity.BOTTOM or Gravity.END).apply{rightMargin=dp(28);bottomMargin=dp(144)})
-  skipCountdown=PrimioCountdown(this).apply{visibility=View.GONE;setOnClickListener{
+  skipCountdown=PrimioShortcut(this,"",countdown=true){
    if(countdownKey=="next")cancelledNext=true else countdownKey.substringAfter(':',"").toDoubleOrNull()?.let{cancelledSkips.add(it)}
-   visibility=View.GONE;showControls()
-  }}
-  root.addView(skipCountdown,FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM or Gravity.END).apply{rightMargin=dp(28);bottomMargin=dp(144)})
+   skipCountdown.visibility=View.GONE;showControls()
+  }.apply{visibility=View.GONE}
+  root.addView(skipCountdown,FrameLayout.LayoutParams(-2,dp(48),Gravity.BOTTOM or Gravity.END).apply{rightMargin=dp(28);bottomMargin=dp(144)})
   unlockButton=TextView(this).apply{
    text=tr("Déverrouiller l’écran")
    textSize=14f
@@ -817,6 +817,9 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   seek.segments=if(duration>0)(0 until segments.length()).map{segments.getJSONObject(it)}.filter{it.optDouble("start",-1.0)>=0&&it.optDouble("end",0.0)>it.optDouble("start")&&it.optDouble("end")<=duration}.map{Pair((it.optDouble("start")/duration).toFloat(),(it.optDouble("end")/duration).toFloat())}else emptyList()
   val validSegments=(0 until segments.length()).map{segments.getJSONObject(it)}.filter{val start=it.optDouble("start",-1.0);val end=it.optDouble("end",-1.0);val reference=it.optDouble("episodeLength",0.0);start>=0&&end>start&&end<=duration&&!skipped.contains(start)&&(reference==0.0||abs(duration-reference)<max(10.0,duration*0.03))}
   currentSegment=validSegments.firstOrNull{position>=it.optDouble("start")&&position<it.optDouble("end")}
+  fun segmentCaption(segment:JSONObject)=segment.optString("label").ifBlank{
+   tr(when(segment.optString("kind")){"outro"->"Passer le générique";"recap"->"Passer le récap";else->"Passer l’intro"})
+  }
   val upcoming=validSegments.filter{val delta=it.optDouble("start")-position;delta>0&&delta<=3&&!cancelledSkips.contains(it.optDouble("start"))}.minByOrNull{it.optDouble("start")}
   skipButton.visibility=View.GONE
   if(!scrubbing)currentSegment?.let{
@@ -824,7 +827,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    val cancelled=cancelledSkips.contains(it.optDouble("start"))
    if(!cancelled&&!cancelledNext&&kind=="outro"&&options.optBoolean("autoNextEpisode",true)&&options.optString("nextVideoId").isNotBlank()){position=duration;requestEpisode(options.getString("nextVideoId"),true);return}
    skipButton.fraction=((position-it.optDouble("start"))/(it.optDouble("end")-it.optDouble("start"))).toFloat()
-   skipButton.text=it.optString("label",tr(when(kind){"outro"->"Passer le générique";"recap"->"Passer le récap";else->"Passer l’intro"}))
+   val caption=segmentCaption(it)
+   if(skipButton.text.toString()!=caption)skipButton.text=caption
    if(!cancelled&&((options.optBoolean("autoSkipIntro")&&kind=="intro")||(options.optBoolean("autoSkipRecap")&&kind=="recap"))){skipped.add(it.optDouble("start"));command("seek",it.optDouble("end").toString(),"absolute")}
   }
   val hasNext=options.optString("nextVideoId").isNotBlank()
@@ -839,11 +843,13 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   val seekMoved=countdownSeekFrom?.let{it!=position}==true
   if(!paused||seekMoved)countdownSeekFrom=null
   if(warningKey.isNotEmpty()&&(!paused||!wasPaused||warningKey!=countdownKey||seekMoved)){
-   skipCountdown.elapsed=if(upcoming!=null)(3-(upcoming.optDouble("start")-position)).toFloat()
+   val caption=if(upcoming==null||(upcoming.optString("kind")=="outro"&&hasNext))tr("Épisode suivant") else segmentCaption(upcoming)
+   val elapsed=if(upcoming!=null)(3-(upcoming.optDouble("start")-position)).toFloat()
     else (63-(duration-position)).toFloat()
+   skipCountdown.showCountdown(caption,elapsed)
   }
   countdownKey=warningKey
-  val canShow=loaded&&!screenLocked&&party?.showing!=true&&!scrubbing&&!reportedError&&!last.optBoolean("buffering")&&!isInPictureInPictureMode&&sheet==null&&hasWindowFocus()
+  val canShow=loaded&&!screenLocked&&party?.showing!=true&&!scrubbing&&!dragging&&!reportedError&&!last.optBoolean("buffering")&&!isInPictureInPictureMode&&sheet==null&&hasWindowFocus()
   val warning=canShow&&countdownKey.isNotEmpty()&&currentSegment==null
   skipCountdown.visibility=if(warning)View.VISIBLE else View.GONE
   nextEpisodeButton.visibility=if(canShow&&nextAvailable&&!warning&&(party==null||party?.canAdvance==true))View.VISIBLE else View.GONE

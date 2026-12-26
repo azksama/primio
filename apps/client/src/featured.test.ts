@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { bannerBackdrop } from './motion'
 import { distinctGenres } from './genres'
 import { bannerSelection, featuredSelection, imdbScore } from './featured'
 import type { Meta } from './types'
@@ -38,6 +39,29 @@ it('rotates one movie, one series and one anime without classifying anime as ser
 })
 
 const film = { type: 'movie', id: 'movie', name: 'Film' }
+it('renews the banner within each ranked category while respecting profile filters', () => {
+  const films = Array.from({ length: 10 }, (_, n) => ({
+    ...film, id: 'film' + n, imdbRating: String(10 - n), background: '/art' + n,
+  }))
+  const choose = (turn: number) => bannerSelection([], [film, ...films], [], ['movie:film0'], [films[1]], [], [], turn)
+    .map(item => item.meta.id)
+  expect(choose(0)).toEqual(['film2', 'film3'])
+  expect(choose(1)).toEqual(['film3', 'film4'])
+  expect(new Set(choose(7)).size).toBe(2)
+  expect(bannerSelection([[film]], films, [], [], [], [], [], 3)[0].meta).toBe(film)
+})
+
+it('only upgrades public backdrop variants, without changing signed or custom addon URLs', () => {
+  const medium = 'https://images.metahub.space/background/medium/tt1234/img'
+  const tmdb = 'https://image.tmdb.org/t/p/w300/photo.jpg'
+  expect(bannerBackdrop(medium, 2000)).toBe(medium.replace('medium', 'large'))
+  expect(bannerBackdrop(medium, 1280)).toBe(medium)
+  expect(bannerBackdrop(medium, 2000, true)).toBe(medium)
+  expect(bannerBackdrop(tmdb, 1280)).toBe(tmdb.replace('w300', 'w1280'))
+  expect(bannerBackdrop(tmdb, 1440)).toBe(tmdb.replace('w300', 'original'))
+  for (const url of [medium + '?v=1', tmdb + '?v=1', 'https://example.org/t/p/w300/photo.jpg'])
+    expect(bannerBackdrop(url, 1920)).toBe(url)
+})
 const series = { type: 'series', id: 'show', name: 'Show' }
 const missing = { type: 'anime', id: 'anime', name: 'Unknown' }
 it('never injects resume into automatic or custom banners', () => {

@@ -9,7 +9,7 @@ import type { Addon, Meta } from './types'
 
 export const featuredDuration = 15_000
 
-export function useFeaturedClock(count: number, active: boolean) {
+export function useFeaturedClock(count: number, active: boolean, onCycle?: () => void) {
   const [index, select] = useState(0)
   // Only the SVG needs the 100 ms ticks. Keep the remaining time across pauses
   // and restore it if the indicator mounts again while the page is inactive.
@@ -37,12 +37,13 @@ export function useFeaturedClock(count: number, active: boolean) {
       remaining.current -= elapsed
       if (remaining.current <= 0) {
         remaining.current = featuredDuration
+        if (index + 1 >= count) onCycle?.()
         select((current) => (current + 1) % count)
       }
       paint(circle.current)
     }, 100)
     return () => clearInterval(timer)
-  }, [running, count, paint])
+  }, [running, count, paint, index, onCycle])
   const setIndex = (value: number) => {
     remaining.current = featuredDuration
     paint(circle.current)
@@ -200,6 +201,7 @@ export function bannerSelection(
   continuing: Meta[] = [],
   ratings: PersonalRating[] = [],
   history: Meta[] = [],
+  turn = 0,
 ) {
   const excluded = new Set(dismissed)
   const watching = new Set(continuing.map(collectionKey))
@@ -220,7 +222,12 @@ export function bannerSelection(
     )
     const eligible =
       source < 0 ? pinnedList : pinnedList.filter((x) => sources[source].has(collectionKey(x.meta)))
-    const best = (eligible.length ? eligible : list).sort(compare)[0]
+    // Keep source priority, then prefer actual backdrops over enlarged posters.
+    const options = eligible.length ? eligible : list
+    const illustrated = options.filter(x => !!x.meta.background && x.meta.background !== x.meta.poster)
+    const ranked = (illustrated.length ? illustrated : options).sort(compare)
+    // Rotate within a shortlist so a permanent IMDb leader cannot monopolize a slot.
+    const best = ranked.length ? ranked[turn % Math.min(8, ranked.length)] : undefined
     if (source >= 0) represented.add(source)
     if (!best) return []
     used.add(collectionKey(best.meta))
@@ -272,6 +279,9 @@ export function useFeatured(
       cancelled = true
     }
   }, [addons])
+  // 840 is divisible by every shortlist length from one to eight.
+  const [turn, setTurn] = useState(() => Math.floor(Math.random() * 840))
+  const nextTurn = useCallback(() => setTurn(n => n + 1), [])
   const watching = JSON.stringify(continuing.map(collectionKey))
   const items = useMemo(
     () =>
@@ -283,10 +293,11 @@ export function useFeatured(
         continuing,
         ratings,
         history,
+        turn,
       ),
-    [movies, series, anime, library, banner, watching, JSON.stringify(dismissed), ratings, history],
+    [movies, series, anime, library, banner, watching, JSON.stringify(dismissed), ratings, history, turn],
   )
-  const clock = useFeaturedClock(items.length, active)
+  const clock = useFeaturedClock(items.length, active, nextTurn)
   const index = clock.index % Math.max(1, items.length)
   return { current: items[index], items, ...clock, index }
 }

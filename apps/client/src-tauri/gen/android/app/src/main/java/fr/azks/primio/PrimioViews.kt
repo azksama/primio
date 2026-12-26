@@ -322,33 +322,48 @@ class PrimioIconButton(context:Context,symbol:String,description:String,action:(
  override fun onInitializeAccessibilityNodeInfo(info:AccessibilityNodeInfo){super.onInitializeAccessibilityNodeInfo(info);info.className="android.widget.Button"}
 }
 
-/** Subtle manual action over video, with no change of hue on focus or press. */
-class PrimioShortcut(context:Context,label:String,action:()->Unit):
+/** Shared countdown and action. The segment clock drives the ring even after a seek. */
+class PrimioShortcut(context:Context,label:String,private val countdown:Boolean=false,action:()->Unit):
  androidx.appcompat.widget.AppCompatTextView(ContextThemeWrapper(context,R.style.Theme_primio)) {
  private fun dp(value:Int)=PrimioStyle.dp(context,value)
- private val line=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=0xbcffffff.toInt()}
+ private val density=resources.displayMetrics.density
+ private val accent=PrimioStyle.palette(context).accent
+ private val dial=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+  textAlign=Paint.Align.CENTER
+  textSize=16*density
+  typeface=Typeface.create(PrimioStyle.body(context),Typeface.BOLD)
+  strokeWidth=2*density
+  strokeCap=Paint.Cap.ROUND
+ }
+ private val symbol=PrimioIconDrawable(context,if(countdown)"close" else "skip").apply {
+  colorFilter=PorterDuffColorFilter(if(countdown)Color.WHITE else 0xff131310.toInt(),PorterDuff.Mode.SRC_IN)
+ }
+ private var seconds=0
  var fraction=0f
-  set(value){if(value!=field){field=value.coerceIn(0f,1f);invalidate()}}
+  set(value){val next=value.coerceIn(0f,1f);if(next!=field){field=next;invalidate()}}
+ fun showCountdown(caption:String,elapsed:Float){
+  val remaining=ceil(3f-elapsed).toInt().coerceIn(1,3)
+  if(remaining!=seconds || text.toString()!=caption){
+   seconds=remaining
+   text=caption
+   contentDescription=caption+", "+PrimioI18n.text(context,"Annuler le compte à rebours ({n} secondes)",mapOf("n" to remaining))
+   invalidate()
+  }
+  fraction=1-elapsed/3f
+ }
  init {
   text=label
-  gravity=Gravity.CENTER
+  gravity=Gravity.START or Gravity.CENTER_VERTICAL
   typeface=Typeface.create(PrimioStyle.body(context),Typeface.BOLD)
   setTextColor(Color.WHITE)
   setSingleLine()
   ellipsize=android.text.TextUtils.TruncateAt.END
-  maxWidth=(resources.displayMetrics.widthPixels*.55f).toInt()
   textSize=14f
-  setPadding(dp(17),0,dp(19),0)
-  val symbol=PrimioIconDrawable(context,"skip").apply {
-   setBounds(0,0,dp(20),dp(20))
-   colorFilter=PorterDuffColorFilter(Color.WHITE,PorterDuff.Mode.SRC_IN)
-  }
-  setCompoundDrawablesRelative(symbol,null,null,null)
-  compoundDrawablePadding=dp(9)
+  setPaddingRelative(dp(51),0,dp(if(countdown)44 else 20),0)
   fun plate(active:Boolean)=GradientDrawable().apply {
    cornerRadius=dp(24).toFloat()
-   setColor(if(active)0xe8252b33.toInt() else 0xca0d1117.toInt())
-   setStroke(dp(1),if(active)0x99ffffff.toInt() else 0x36ffffff)
+   setColor(if(active)0xeb262628.toInt() else 0xce0d0e10.toInt())
+   setStroke(dp(1),if(active)accent else 0x33ffffff)
   }
   background=android.graphics.drawable.StateListDrawable().apply{
    addState(intArrayOf(android.R.attr.state_pressed),plate(true))
@@ -358,25 +373,32 @@ class PrimioShortcut(context:Context,label:String,action:()->Unit):
   isFocusable=true
   setOnClickListener{action()}
  }
+ override fun onMeasure(widthMeasureSpec:Int,heightMeasureSpec:Int){
+  // Leave the central transport buttons reachable on short landscape screens.
+  val space=MeasureSpec.getSize(widthMeasureSpec)
+  val limit=(space/2-dp(130)).coerceIn(dp(120),dp(300))
+  super.onMeasure(MeasureSpec.makeMeasureSpec(min(space,limit),MeasureSpec.AT_MOST),heightMeasureSpec)
+ }
  override fun onDraw(canvas:Canvas){
   super.onDraw(canvas)
-  val inset=dp(24).toFloat()
-  if(fraction>0)canvas.drawRoundRect(inset,height-dp(2).toFloat(),inset+(width-inset*2)*fraction,height.toFloat(),2f,2f,line)
- }
-}
-
-class PrimioCountdown(context:Context):View(context) {
- private val circle=RectF()
- var elapsed=0f;set(value){field=value.coerceIn(0f,3f);contentDescription=PrimioI18n.text(context,"Annuler le compte à rebours ({n} secondes)",mapOf("n" to ceil(3f-field).toInt().coerceAtLeast(1)));invalidate()}
- private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
- init{background=PrimioStyle.focusGlass(context,24);isClickable=true;isFocusable=true;importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES}
- override fun onDraw(canvas:Canvas){
-  val d=resources.displayMetrics.density;val inset=4*d
-  paint.style=Paint.Style.STROKE;paint.strokeWidth=2*d;paint.color=0x44ffffff;paint.strokeCap=Paint.Cap.ROUND
-  circle.set(inset,inset,width-inset,height-inset);canvas.drawOval(circle,paint)
-  paint.color=PrimioStyle.palette(context).accent;canvas.drawArc(circle,-90f,360f*(1-elapsed/3f),false,paint)
-  paint.style=Paint.Style.FILL;paint.textSize=16*d;paint.textAlign=Paint.Align.CENTER
-  canvas.drawText(ceil(3f-elapsed).toInt().coerceAtLeast(1).toString(),width/2f,height/2f-(paint.ascent()+paint.descent())/2,paint)
+  val rtl=layoutDirection==View.LAYOUT_DIRECTION_RTL
+  val x=if(rtl)width-25*density else 25*density
+  val y=height/2f
+  val r=17*density
+  dial.style=Paint.Style.STROKE
+  if(countdown){
+   dial.color=0x2affffff
+   canvas.drawCircle(x,y,r,dial)
+  }
+  dial.color=accent
+  if(fraction>0f)canvas.drawArc(x-r,y-r,x+r,y+r,-90f,360f*fraction,false,dial)
+  dial.style=Paint.Style.FILL
+  if(countdown)canvas.drawText(seconds.toString(),x,y-(dial.ascent()+dial.descent())/2,dial)
+  else canvas.drawCircle(x,y,14*density,dial)
+  val iconX=if(!countdown)x else if(rtl)23*density else width-23*density
+  val half=8.5f*density
+  symbol.setBounds((iconX-half).roundToInt(),(y-half).roundToInt(),(iconX+half).roundToInt(),(y+half).roundToInt())
+  symbol.draw(canvas)
  }
  override fun onInitializeAccessibilityNodeInfo(info:AccessibilityNodeInfo){super.onInitializeAccessibilityNodeInfo(info);info.className="android.widget.Button"}
 }

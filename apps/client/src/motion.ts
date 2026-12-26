@@ -29,11 +29,31 @@ export function trackInput() {
   )
 }
 
+// Upgrade only known public backdrop URLs. Keep addon signatures and poster paths intact.
+export function bannerBackdrop(url: string | undefined, width: number, saveData = false) {
+  if (!url || saveData) return url
+  const metahub = /^https:\/\/images\.metahub\.space\/background\/(small|medium)\/(tt\d+)\/img$/.exec(url)
+  if (metahub) return url.replace('/' + metahub[1] + '/', width > 1280 ? '/large/' : '/medium/')
+  const tmdb = /^https:\/\/image\.tmdb\.org\/t\/p\/w(\d+)\/[\w-]+\.(?:jpg|jpeg|png|webp)$/.exec(url)
+  if (tmdb && Number(tmdb[1]) < width)
+    return url.replace('/w' + tmdb[1] + '/', width > 1280 ? '/original/' : '/w1280/')
+  return url
+}
+
+function heroSource(meta?: Meta) {
+  const net = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+  const width = Math.max(960, window.innerWidth * (window.devicePixelRatio || 1))
+  const poster = meta?.poster
+  const metahub = poster && /^https:\/\/images\.metahub\.space\/poster\/(?:small|medium|large)\/(tt\d+)\/img$/.exec(poster)
+  const source = meta?.background || (metahub && !net?.saveData ? 'https://images.metahub.space/background/medium/' + metahub[1] + '/img' : undefined)
+  return bannerBackdrop(source, width, net?.saveData) || poster
+}
+
 // Keep image, title and actions in sync. A late decode must never select an old slide.
 export function useBannerImage(target: Meta | undefined, scope: string) {
   const [shown, setShown] = useState({ target, scope })
-  const src = target?.background || target?.poster
-  const previous = shown.target?.background || shown.target?.poster
+  const src = heroSource(target)
+  const previous = heroSource(shown.target)
   const swap = shown.scope === scope && !!previous && !!src && previous !== src
   useEffect(() => {
     if (!swap || !src || !allowMotion()) {
@@ -54,5 +74,6 @@ export function useBannerImage(target: Meta | undefined, scope: string) {
       clearTimeout(timeout)
     }
   }, [target, scope, swap, src])
-  return swap && allowMotion() ? shown.target : target
+  const hero = swap && allowMotion() ? shown.target : target
+  return { hero, artwork: heroSource(hero) }
 }

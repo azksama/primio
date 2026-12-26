@@ -289,6 +289,8 @@ local function track_target(x,duration)
     local left,_,w=track()
     return math.max(0,math.min(1,(x-left)/w))*math.max(0,duration-.001)
 end
+-- mpv draws BGRA overlays above ASS. Reserve the entire timestamp strip.
+local preview_caption_top=68
 local function timeline(a,pos,duration)
     local left,y,w=track()
     local function point(seconds)
@@ -342,7 +344,7 @@ local function timeline(a,pos,duration)
         end
         local delta=preview_target-pos
         rect(a,target-2,y-27,4,37,2,accent,'00')
-        rect(a,px-120,y-68,240,38,5,'000000','36')
+        rect(a,px-120,y-preview_caption_top,240,38,5,'000000','36')
         label(a,px-108,y-49,time(preview_target),24,4)
         label(a,px+106,y-49,(delta<0 and '− ' or '+ ')..time(math.abs(delta)),17,6,accent)
     end
@@ -351,8 +353,13 @@ local function request_preview(target)
     local left,y,w=track()
     local vx=left+w*target/math.max(.001,mp.get_property_number('duration',0))
     preview_target=target;preview_visible=true
+    local top=(y-preview_caption_top-4)*scale-135
+    if top<0 or width*scale<240 then
+        mp.commandv('script-message-to','primio_preview','hide')
+        return
+    end
     mp.commandv('script-message-to','primio_preview','preview',target,
-        math.max(0,math.min(width*scale-240,vx*scale-120)),math.max(0,(y-30)*scale-135))
+        math.max(0,math.min(width*scale-240,vx*scale-120)),top)
 end
 local function hide_episode_images()
     for id in pairs(episode_images)do mp.commandv('overlay-remove',id)end
@@ -556,16 +563,53 @@ local function render_episodes(a,party)
     if #requests>0 and request~=image_request then image_request=request;mp.set_property_native('user-data/primio/episode-images',utils.parse_json(request))end
     artwork_clipping=false
 end
--- A quiet, high-contrast shortcut. Its thin accent follows the active segment.
-local function shortcut(a,caption,y,progress,action)
-    local w=math.min(width-56,math.max(190,math.min(324,78+#caption*8)))
+-- One control for an upcoming segment, its manual skip and the next episode.
+local function segment_caption(s)
+    if not s then return tr('Next episode','Épisode suivant') end
+    if type(s.label)=='string' and s.label~='' then return s.label end
+    if s.kind=='outro' then return tr('Skip credits','Passer le générique') end
+    if s.kind=='recap' then return tr('Skip recap','Passer le récap') end
+    return tr('Skip intro','Passer l’intro')
+end
+local function shortcut_ring(a,x,y,fraction)
+    local sweep=math.max(0,math.min(1,fraction))*math.pi*2
+    if sweep<=0 then return end
+    a:new_event();a:append('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H'..accent..'&}');a:draw_start()
+    local steps=math.ceil(sweep*12)
+    for i=0,steps do
+        local t=sweep*i/steps
+        local u,v=x+18*math.sin(t),y-18*math.cos(t)
+        if i==0 then a:move_to(u,v) else a:line_to(u,v) end
+    end
+    for i=steps,0,-1 do
+        local t=sweep*i/steps
+        a:line_to(x+16*math.sin(t),y-16*math.cos(t))
+    end
+    a:draw_stop()
+end
+local function shortcut(a,caption,y,progress,action,count)
+    local units=0
+    for ch in tostring(caption):gmatch('[%z\1-\127\194-\244][\128-\191]*')do
+        units=units+(#ch>=3 and 1 or ch:match("[ ilI.,'!:|]") and .3 or ch:match('[MWmw@]') and .8 or ch:match('%u') and .67 or .54)
+    end
+    local reserved=count and 98 or 72
+    local w=math.min(width-56,math.max(174,math.min(340,reserved+math.ceil(units*17))))
     local x=width-w-28
     local over=hover(x,y,w,48)
-    rect(a,x,y,w,48,24,over and '332B25' or '17110D',over and '17' or '35',over and 1 or .6)
-    local ink='FFFFFF'
-    icon(a,x+27,y+24,'skip',ink,22)
-    label(a,x+48,y+24,wrap(caption,w-64,17,1)[1],17,4,ink,nil,true)
-    if progress and progress>0 then rect(a,x+24,y+46,(w-48)*math.min(1,progress),2,1,ink,'40')end
+    local cx,cy=x+25,y+24
+    rect(a,x,y,w,48,24,over and '282626' or '100E0D',over and '14' or '35',over and 1 or .6)
+    if count then
+        rect(a,cx-18,cy-18,36,36,18,'FFFFFF','D5')
+        rect(a,cx-16,cy-16,32,32,16,'100E0D','13')
+        shortcut_ring(a,cx,cy,progress)
+        label(a,cx,cy,tostring(count),18,5,accent,nil,true)
+        icon(a,x+w-23,cy,'close','FAF9F7',17)
+    else
+        rect(a,cx-14,cy-14,28,28,14,accent,'00')
+        if progress then shortcut_ring(a,cx,cy,progress) end
+        icon(a,cx,cy,'skip','101313',17)
+    end
+    label(a,x+51,cy,wrap(caption,w-reserved+3,17,1)[1],17,4,'FAF9F7',nil,true)
     hits[#hits+1]={x=x,y=y,w=w,h=48,action=action}
 end
 local function render_panel(a)
@@ -983,28 +1027,22 @@ local function render()
     local fallback=not has_outro and not cancelled_next and has_next and duration>63 and duration-pos>60 and duration-pos<=63 and not segment
     countdown_key=upcoming and (upcoming.kind..':'..upcoming.start) or fallback and 'next' or ''
     countdown_elapsed=upcoming and 3-(upcoming.start-pos) or fallback and 63-(duration-pos) or 3
-    local can_show=not buffering and not panel and not pip and not scrub
+    local can_show=not buffering and not panel and not pip and not scrub and not preview_visible
     local warning=can_show and countdown_key~='' and not segment
-    local x,y=width-76,height-212
+    local y=height-212
     if warning then
-        glass(a,x,y,48,48,false)
-        a:new_event();a:append('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&HF3F2E9&}');a:draw_start()
-        local sweep=math.max(1,math.ceil(90*(1-countdown_elapsed/3)))
-        for i=1,sweep do
-            local from=-math.pi/2+(i-1)/90*2*math.pi;local to=-math.pi/2+i/90*2*math.pi
-            a:move_to(x+24+20*math.cos(from),y+24+20*math.sin(from));a:line_to(x+24+22*math.cos(from),y+24+22*math.sin(from))
-            a:line_to(x+24+22*math.cos(to),y+24+22*math.sin(to));a:line_to(x+24+20*math.cos(to),y+24+20*math.sin(to))
-        end
-        a:draw_stop();label(a,x+24,y+24,tostring(math.max(1,math.ceil(3-countdown_elapsed))),18,5)
         local key=countdown_key
-        hits[#hits+1]={x=x,y=y,w=48,h=48,action=function()
+        local caption=upcoming and upcoming.kind=='outro' and has_next and segment_caption(nil) or segment_caption(upcoming)
+        shortcut(a,caption,y,1-countdown_elapsed/3,function()
             if key=='next' then cancelled_next=true else local start=tonumber(key:match(':(.+)$'));if start then cancelled_segments[start]=true end end
             mp.commandv('script-message-to','primio','cancel-skip',key)
-        end}
+        end,math.max(1,math.ceil(3-countdown_elapsed)))
     elseif can_show and next_available and (not party or party.canAdvance()) then
-        shortcut(a,tr('Next episode','Épisode suivant'),y,nil,function()next_offer=false;mp.commandv('script-message-to','primio','next')end)
+        shortcut(a,segment_caption(nil),y,nil,function()next_offer=false;mp.commandv('script-message-to','primio','next')end)
     elseif can_show and segment then
-        shortcut(a,segment.label or (segment.kind=='outro' and tr('Skip credits','Passer le générique') or segment.kind=='recap' and tr('Skip recap','Passer le récap') or tr('Skip intro','Passer l’intro')),y,(pos-segment.start)/(segment['end']-segment.start),function()skipped_segments[segment.start]=true;mp.commandv('seek',segment['end'],'absolute+exact')end)
+        shortcut(a,segment_caption(segment),y,(pos-segment.start)/(segment['end']-segment.start),function()
+            skipped_segments[segment.start]=true;mp.commandv('seek',segment['end'],'absolute+exact')
+        end)
     end
     publish_state('user-data/primio/countdown',{key=countdown_key,elapsed=countdown_elapsed,visible=warning,segment=segment and segment.kind or '',position=pos})
     if party and not pip and (not panel or panel=='party') then party.bubbles(a,width,height) end

@@ -402,12 +402,18 @@ class NativeContinuityTest {
             assertNotEquals(initial, hash(progress, 200, 8))
             progress.fraction = .25f
             assertEquals(initial, hash(progress, 200, 8))
-            val countdown = PrimioCountdown(player)
-            val before = hash(countdown)
-            countdown.elapsed = 2.5f
-            assertNotEquals(before, hash(countdown))
-            countdown.elapsed = 0f
-            assertEquals(before, hash(countdown))
+            val countdown = PrimioShortcut(player, "Test", countdown = true) {}
+            countdown.showCountdown("Test", 0f)
+            val before = hash(countdown, 380)
+            val description = countdown.contentDescription.toString()
+            assertEquals(1f, countdown.fraction, .001f)
+            countdown.showCountdown("Test", 2.5f)
+            assertNotEquals(before, hash(countdown, 380))
+            assertNotEquals(description, countdown.contentDescription.toString())
+            assertEquals(1f / 6f, countdown.fraction, .001f)
+            countdown.showCountdown("Test", 0f)
+            assertEquals(before, hash(countdown, 380))
+            assertEquals(description, countdown.contentDescription.toString())
             val icon = PrimioIconButton(player, "play", "Play") {}
             val play = hash(icon)
             icon.symbol = "pause"

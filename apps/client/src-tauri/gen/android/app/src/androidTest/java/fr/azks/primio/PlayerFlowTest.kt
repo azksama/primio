@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.SystemClock
 import android.view.View
 import android.view.MotionEvent
+import android.view.KeyEvent
 import android.widget.ImageView
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
@@ -91,7 +92,12 @@ class PlayerFlowTest {
     private fun click(label: String) {
         waitUntil("Missing visible control: $label") { find(label) != null }
         val target = find(label)!!
-        instrumentation.runOnMainSync { assertTrue(target.performClick()) }
+        instrumentation.runOnMainSync {
+            // A sheet link exposes its label inside the actionable row.
+            val action = generateSequence(target) { it.parent as? View }.first { it.isClickable }
+            action.requestRectangleOnScreen(android.graphics.Rect(0, 0, action.width, action.height), true)
+            assertTrue(action.performClick())
+        }
     }
     private fun capture(name: String) {
         instrumentation.waitForIdleSync()
@@ -292,21 +298,55 @@ class PlayerFlowTest {
             waitUntil("Missing player controls"){find("Lecture ou pause")!=null}
             click("Lecture ou pause")
             waitUntil("Player must pause"){playerState().optBoolean("paused")}
-            waitUntil("Missing pre-segment warning"){views().filterIsInstance<PrimioCountdown>().any{it.isShown}}
-            assertTrue(playerState().optDouble("position")<10)
-            assertNull(find(label))
-            val timer=views().filterIsInstance<PrimioCountdown>().single();val elapsed=timer.elapsed
+            // The warning and the later skip action share a caption, but only
+            // the warning announces a cancellable countdown.
+            fun shortcut() = views().filterIsInstance<PrimioShortcut>().singleOrNull { it.text.toString() == label }
+            waitUntil("Missing pre-segment warning") {
+                shortcut()?.contentDescription?.startsWith("$label, ") == true
+            }
+            assertTrue(playerState().optDouble("position") < 10)
+            val timer = shortcut()!!
+            val progress = timer.fraction
+            assertTrue(progress > 0f && progress <= 1f)
             SystemClock.sleep(550)
-            assertEquals("Paused playback must freeze the countdown",elapsed,timer.elapsed,.01f)
+            assertSame(timer, shortcut())
+            assertEquals("Paused playback must freeze the countdown", progress, timer.fraction, .01f)
             capture("native-"+kind+"-warning")
             seekTo(12.0)
-            waitUntil("Skip must be available immediately inside the segment"){find(label)!=null}
+            waitUntil("Skip must be available immediately inside the segment") {
+                shortcut()?.let { it !== timer && it.isClickable } == true
+            }
             assertFalse(timer.isShown)
             capture("native-"+kind+"-skip")
             click(label)
             waitUntil("Segment was not skipped"){playerState().optDouble("position")>=19.5}
         }
     }
+    @Test fun mediaKeysRespectPauseAndExposeStudyControlsWithoutReplacingPlayback() {
+        start(position = 5.0, next = false, multiTrack = true)
+        waitUntil("Player not running") { playerState().optBoolean("loaded") && !playerState().optBoolean("paused") }
+        val handle = playerHandle()
+        fun press(key: Int) {
+            instrumentation.runOnMainSync {
+                assertTrue(activity!!.onKeyDown(key, KeyEvent(KeyEvent.ACTION_DOWN, key)))
+            }
+        }
+        press(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        waitUntil("Pause key did not pause playback") { playerState().optBoolean("paused") }
+        press(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        press(KeyEvent.KEYCODE_MEDIA_PLAY)
+        waitUntil("Play key did not resume playback") { !playerState().optBoolean("paused") }
+        press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        waitUntil("Toggle key did not pause playback") { playerState().optBoolean("paused") }
+        click("Audio et sous-titres")
+        click("Mode apprentissage")
+        waitUntil("Missing study controls") {
+            find("Deuxième piste de sous-titres") != null && find("Répéter une réplique") != null
+        }
+        assertEquals(handle, playerHandle())
+        assertTrue(playerState().optBoolean("paused"))
+    }
+
     @Test fun stationaryHoldDoublesSpeedUntilReleaseOrCancel() {
         start(position=5.0,next=false)
         waitUntil("Player not running"){playerState().optBoolean("loaded")&&!playerState().optBoolean("paused")}
@@ -355,7 +395,7 @@ class PlayerFlowTest {
         start(next=false,customFont=true,forceStyle=true,multiTrack=true)
         waitUntil("Custom font was not selected by libass"){playerState().optString("subtitleFont")=="Cormorant Garamond Light"}
         click("Audio et sous-titres")
-        click("Réglages du style")
+        click("Style des sous-titres")
         assertNotNull(find("Cormorant Garamond Light"))
         capture("native-custom-font")
     }
@@ -419,27 +459,29 @@ class PlayerFlowTest {
         waitUntil("Player did not pause"){playerState().optBoolean("paused")}
         assertEquals("force",playerState().optString("subtitleStyle"))
         val handle=playerHandle();val position=playerState().getDouble("position")
-        for((label,mode) in listOf("Style intégré" to "no","Style Primio" to "force")){
-            click("Audio et sous-titres")
-            val target=find(label)!!
-            val settings = find("Réglages du style")!!
-            instrumentation.runOnMainSync {
-                val sheet = target.rootView
-                val location = IntArray(2)
-                sheet.getLocationOnScreen(location)
-                val bounds = activity!!.windowManager.currentWindowMetrics.bounds
-                assertTrue("Sheet must stay inside the left player edge", location[0] >= bounds.left)
-                assertTrue("Sheet must stay inside the right player edge", location[0] + sheet.width <= bounds.right)
-                assertTrue("Sheet must stay inside the bottom player edge", location[1] + sheet.height <= bounds.bottom)
-                val stylePosition = IntArray(2)
-                val settingsPosition = IntArray(2)
-                target.getLocationOnScreen(stylePosition)
-                settings.getLocationOnScreen(settingsPosition)
-                assertTrue("Style settings need a visible gap", settingsPosition[1] - stylePosition[1] - target.height >= PrimioStyle.dp(context, 16))
-            }
-            capture("native-audio-sheet")
-            instrumentation.runOnMainSync { target.requestRectangleOnScreen(android.graphics.Rect(0,0,target.width,target.height),true) }
+        click("Audio et sous-titres")
+        waitUntil("Style link missing") { (find("Style des sous-titres")?.height ?: 0) > 0 }
+        val settings = find("Style des sous-titres")!!
+        val delay = find("Décalage des sous-titres")!!
+        instrumentation.runOnMainSync {
+            val sheet = settings.rootView
+            val location = IntArray(2)
+            sheet.getLocationOnScreen(location)
+            val bounds = activity!!.windowManager.currentWindowMetrics.bounds
+            assertTrue("Sheet must stay inside the left player edge", location[0] >= bounds.left)
+            assertTrue("Sheet must stay inside the right player edge", location[0] + sheet.width <= bounds.right)
+            assertTrue("Sheet must stay inside the bottom player edge", location[1] + sheet.height <= bounds.bottom)
+            val settingsRow = settings.parent as View
+            val delayRow = delay.parent as View
+            assertTrue("Style settings need a full touch target", settingsRow.height >= PrimioStyle.dp(context, 48))
+            assertTrue("Style and delay rows must not overlap", settingsRow.bottom < delayRow.top)
+        }
+        capture("native-audio-sheet")
+        click("Style des sous-titres")
+        // The segmented control applies changes in place, keeping the sheet open.
+        for ((label, mode) in listOf("Style intégré" to "no", "Style Primio" to "force")) {
             click(label)
+            waitUntil("Missing selected style") { find(label)?.isSelected == true }
             waitUntil("Style did not apply"){playerState().optString("subtitleStyle")==mode}
             assertEquals(handle,playerHandle())
             assertEquals(position,playerState().getDouble("position"),.5)

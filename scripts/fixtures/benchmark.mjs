@@ -20,14 +20,14 @@ export async function withLocalClient(run) {
   try {
     browser = await chromium.launch()
     const url = server.resolvedUrls.local[0]
-    const newPage = async (options) => {
+    const newPage = async (options, fixtures) => {
       const page = await browser.newPage(options)
       const errors = []
       page.on('pageerror', (e) => errors.push(e.message))
       await page.route('**/*', (route) =>
         route.request().url().startsWith(url) ? route.continue() : route.abort(),
       )
-      await prepareDiscoveryFixtures(page)
+      await prepareDiscoveryFixtures(page, fixtures)
       return { page, errors }
     }
     await run({ url, newPage, version: browser.version() })

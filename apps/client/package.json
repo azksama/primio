@@ -1,6 +1,6 @@
 {
   "name": "@primio/client",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,6 +17,7 @@
     "@fontsource/inter": "^5.3.0",
     "@hugeicons/core-free-icons": "^4.3.5",
     "@hugeicons/react": "^1.1.10",
+    "@noble/hashes": "2.5.1",
     "@primio/intro-skipper": "file:../../packages/intro-skipper",
     "@primio/sdk": "file:../../packages/sdk",
     "@tauri-apps/api": "^2.11.1",

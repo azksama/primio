@@ -59,8 +59,10 @@ export function useProfilePin(account: string) {
     if (p.pin) unlocked.current.set(account + ':' + p.id, p.pin.hash)
     setRevision((r) => r + 1)
   }
-  const unlock = (p: Profile): Promise<boolean> => {
-    if (isUnlocked(p)) return Promise.resolve(true)
+  const oneTime=useRef(false)
+  const unlock = (p: Profile, fresh=false): Promise<boolean> => {
+    if (!p.pin || (!fresh&&isUnlocked(p))) return Promise.resolve(true)
+    oneTime.current=fresh
     ++request.current
     resolve.current?.(false)
     setBusy(false)
@@ -111,7 +113,7 @@ export function useProfilePin(account: string) {
       delete attempts[key]
       await writeSecure('profilePinAttempts', JSON.stringify(attempts))
       if (!current()) return
-      allow(target)
+      if(!oneTime.current)allow(target)
       resolve.current?.(true)
       resolve.current = null
       setTarget(null)

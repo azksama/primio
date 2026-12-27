@@ -3,7 +3,7 @@
 // Keep their inputs stable while sharing the bridge and catalog implementation.
 export async function prepareDiscoveryFixtures(
   page,
-  { variant = 'discovery', now = Date.now() } = {},
+  { variant = 'discovery', now = Date.now(), tv = false, link = null } = {},
 ) {
   if (!['client', 'features', 'discovery'].includes(variant))
     throw Error('Unknown discovery fixture variant')
@@ -51,7 +51,7 @@ export async function prepareDiscoveryFixtures(
         : undefined,
   }))
   await page.addInitScript(
-    ({ metas, now, variant }) => {
+    ({ metas, now, variant, tv, link }) => {
       const settings = {
         uiLanguage: 'en',
         reduceMotion: true,
@@ -197,17 +197,17 @@ export async function prepareDiscoveryFixtures(
               url: 'https://github.com/azksama/primio/releases/tag/v0.2.4-preview.1',
             }
           if (variant !== 'client' && command === 'cast_discover') return []
-          if (variant !== 'client' && command === 'tv_device') return false
+          if (variant !== 'client' && command === 'tv_device') return tv
           if (variant !== 'client' && command === 'crash_report') return ''
           if (command === 'download_list') return { items: [] }
           if (command === 'notification_permission') return { enabled: true }
           if (command === 'notification_config') return
-          if (command === 'plugin:deep-link|get_current') return null
+          if (command === 'plugin:deep-link|get_current') return link ? [link] : null
           if (command === 'plugin:event|listen') return 1
           return null
         },
       }
     },
-    { metas, now, variant },
+    { metas, now, variant, tv, link },
   )
 }

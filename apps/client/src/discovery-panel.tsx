@@ -197,6 +197,7 @@ export function SearchSuggestions({
       setItems(previous => previous.length ? [] : previous)
       return
     }
+    const controller=new AbortController()
     const timer = setTimeout(() => {
       const publish = (items: Meta[]) => {
         if (active)
@@ -207,12 +208,12 @@ export function SearchSuggestions({
               .slice(0, 6),
           )
       }
-      void discoveryPool(addons, query, library, category, 'all', false, publish)
+      void discoveryPool(addons, query, library, category, 'all', false, publish,undefined,controller.signal)
         .then(publish).catch(() => { if (active) setItems([]) })
     }, 300)
     return () => {
       active = false
-      clearTimeout(timer)
+      controller.abort();clearTimeout(timer)
     }
   }, [query, addons, library, category, signature, suggest])
   if (!open || !suggest) return null
@@ -316,6 +317,7 @@ export function UniversalSearch({
     setBusy(true)
     setError(false)
     setMatches([])
+    const controller=new AbortController()
     void (async () => {
       const preview = (items: Meta[]) => {
         if (!active || parsed.similar || !parsed.query) return
@@ -324,7 +326,7 @@ export function UniversalSearch({
         if (titles.length) setMatches(titles)
       }
       preview([])
-      let pool = await discoveryPool(addons, parsed.query, library, combined.type, choice, false, parsed.query ? preview : undefined)
+      let pool = await discoveryPool(addons, parsed.query, library, combined.type, choice, false, parsed.query ? preview : undefined,undefined,controller.signal)
       if (!active) return
       const seeds = pool.filter((m) => fuzzyScore(m.name, parsed.query) > 0).slice(0, 3)
       if (parsed.similar || !pool.some((m) => fuzzyScore(m.name, parsed.query) > 0))
@@ -340,7 +342,7 @@ export function UniversalSearch({
             ? !parsed.similar ||
               (!seeds.some((s) => s.id === m.id) && affinity(m, fullSeeds).score > 0)
             : fuzzyScore(m.name, parsed.query) > 0 ||
-              [...(m.cast ?? []), ...(m.director ?? [])].some(
+              [...(m.cast ?? []), ...(m.director ?? []),...(m.characters??[]),m.universe??''].some(
                 (p) => fuzzyScore(p, parsed.query) > 0,
               )),
       )
@@ -358,7 +360,7 @@ export function UniversalSearch({
         if (active) setBusy(false)
       })
     return () => {
-      active = false
+      active = false;controller.abort()
     }
   }, [query, addons, library, combined.type, choice])
   return (

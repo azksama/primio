@@ -40,6 +40,10 @@ export interface Meta {
   imdbRating?: string
   genres?: string[]
   cast?: string[]
+  characters?: string[]
+  universe?: string
+  ageRating?: string
+  certification?: string
   director?: string[]
   runtime?: string
   seasonCount?: number
@@ -57,6 +61,7 @@ export interface Meta {
     name?: string
     season?: number
     episode?: number
+    filler?: boolean
     releaseUnconfirmed?: boolean
     released?: string
     thumbnail?: string
@@ -129,6 +134,8 @@ export interface Settings {
   subtitleLanguage: string
   seekBackward: number
   seekForward: number
+  smartPreload?: boolean
+  ultrawide?: boolean
   autoNextEpisode: boolean
   subtitleFont: 'sans-serif' | 'serif' | 'monospace' | 'inter' | 'manrope' | 'nunito' | 'lora' | 'jetbrains'
   subtitleColor: string
@@ -152,7 +159,7 @@ export interface Settings {
   autoSkipIntro: boolean
   skipRecaps?: boolean
   autoSkipRecap?: boolean
-  trackPreferences?: { contentId: string; audio?: TrackPreference; subtitle?: TrackPreference }[]
+  trackPreferences?: { contentId: string;contentType?:string; audio?: TrackPreference; subtitle?: TrackPreference }[]
   titleStates?: {
     id: string
     status: 'planned' | 'watching' | 'completed'

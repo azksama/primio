@@ -1,0 +1,83 @@
+dialog.browser-collection {
+  width: min(94vw, 540px);
+  padding: 24px;
+  border-radius: 26px;
+}
+.browser-collection form,
+.collect-identity,
+.collect-list button,
+.collect-targets button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.browser-collection form {
+  flex-wrap: wrap;
+}
+.browser-collection form input {
+  flex: 1;
+  min-width: 120px;
+}
+.browser-collection input {
+  width: 100%;
+  min-height: 44px;
+  background: var(--control);
+  border-radius: 16px;
+  padding: 12px;
+}
+.browser-collection button {
+  border-radius: 16px;
+}
+.browser-collection .collect-identity {
+  color: var(--accent-ui);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.browser-collection :is(.collect-list, .collect-targets) {
+  display: grid;
+  gap: 6px;
+  max-height: 42vh;
+  overflow: auto;
+  scrollbar-width: thin;
+  margin-block: 14px;
+  padding: 4px;
+}
+.browser-collection :is(.collect-list, .collect-targets) button {
+  width: 100%;
+  min-height: 48px;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+}
+.browser-collection
+  :is(.collect-list, .collect-targets)
+  button:is(:hover, :focus-visible, [aria-pressed='true']) {
+  color: var(--accent-ui);
+  background: var(--raised);
+}
+.browser-collection .collect-list .media-image {
+  width: 46px;
+  aspect-ratio: 2/3;
+  border-radius: 8px;
+  flex: none;
+}
+.browser-collection .collect-list small {
+  display: block;
+  color: var(--muted);
+  margin: 4px 0;
+}
+.browser-collection .collect-targets svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+.browser-collection .collect-targets svg + svg,
+.browser-collection .collect-list strong + small:last-child:not(span small) {
+  margin-left: auto;
+}
+.browser-collection > .primary {
+  width: 100%;
+  border-radius: 30px;
+  margin-top: 12px;
+}

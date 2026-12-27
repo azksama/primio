@@ -2,6 +2,7 @@ import { t } from './i18n'
 import { manifestUrl } from './addons'
 import { decodeSharedCollection, type SharedCollection } from './collection-share'
 const detailTypes = ['movie', 'series', 'anime']
+export type CollectLink={kind:'collect';name:string;type:string;year?:string;id?:string}
 export type CollectionDeepLink = {
   kind: 'collection'
   collection: SharedCollection
@@ -44,6 +45,7 @@ export function parseDeepLink(
   | { kind: 'addon'; url: string }
   | { kind: 'meta'; type: string; id: string }
   | CollectionDeepLink
+  | CollectLink
   | { kind: 'integrations' }
   | { kind: 'plugin'; id: string } {
   if (input.length > 8192) throw Error(t('Lien trop long.'))
@@ -71,6 +73,21 @@ export function parseDeepLink(
   }
   if (!['stremio:', 'primio:'].includes(u.protocol) || u.username || u.password)
     throw Error(t('Lien non pris en charge.'))
+  if (u.protocol === 'primio:' && u.hostname === 'collect') {
+    const params=u.searchParams
+    const name=params.get('name')?.normalize('NFC').trim()
+    const type=params.get('type')??''
+    const year=params.get('year')??undefined
+    const id=params.get('id')??undefined
+    if(!/^primio:\/\/collect\/?\?/.test(input)||u.port||u.hash||input.length>2048||
+      !name||name.length>150||/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\ufffd]/.test(name)||
+      !detailTypes.includes(type)||
+      (year!==undefined&&!/^(?:18|19|20)\d{2}$/.test(year))||
+      (id!==undefined&&!(type==='anime'?/^mal:[1-9]\d{0,7}$/:/^tt\d{5,12}$/).test(id))||
+      [...params.keys()].some(k=>!['type','name','id','year'].includes(k)||params.getAll(k).length!==1))
+      throw Error(t('Fiche invalide.'))
+    return {kind:'collect',name,type,id,year}
+  }
   if (u.protocol === 'primio:' && u.hostname === 'party') {
     if (!/^primio:\/\/party\/[a-zA-Z0-9_-]{16}$/.test(input)) throw Error(t('Lien non pris en charge.'))
     return { kind:'party', code:u.pathname.slice(1) }

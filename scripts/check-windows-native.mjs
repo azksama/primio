@@ -85,6 +85,27 @@ async function connectPlayer() {
     })
   return { command, events, socket, get: (property) => command('get_property', property) }
 }
+const exercisePip = process.env.PRIMIO_TEST_PIP === '1'
+if (exercisePip) {
+  // Seed the empty test installation only. A matching PID alone does not
+  // prove that this is a separate sandbox.
+  const sandbox = process.env.PRIMIO_TEST_APP_ID ?? ''
+  assert.match(sandbox, /^fr\.azks\.primio\.qa[0-9a-z]+$/)
+  assert.ok(Number(process.env.PRIMIO_TEST_PID) > 0)
+  assert.equal(await invoke('plugin:app|identifier'), sandbox)
+  const session=JSON.parse(await invoke('secure_read',{key:'session'}) || '{}')
+  assert.ok(!session.token && !session.email, 'Expected a local test profile')
+  const state=JSON.parse(await until(()=>invoke('secure_read',{key:'state'}),Boolean))
+  assert.ok(!state.library?.length || state.library.every(m=>m.id==='local-pip-qa'))
+  state.addons=[]
+  state.library=[{id:'local-pip-qa',type:'movie',name:'QA local cinema'}]
+  state.settings.uiLanguage='en'
+  await invoke('secure_write',{key:'state',value:JSON.stringify(state)})
+  await invoke('secure_write',{key:'onboarding',value:'done'})
+  await invoke('secure_write',{key:'startupProfile',value:JSON.stringify({account:'local',profileId:state.activeProfileId})})
+  await page.reload()
+  await page.locator('.nav-tools .nav-search').waitFor({state:'visible', timeout:12000})
+}
 const context = {
   accountId: 'windows-smoke',
   profileId: 'windows-smoke',
@@ -171,6 +192,24 @@ try {
   await delay(300)
   assert(Math.abs((await player.get('time-pos')) - position) < 0.15)
   passed('Pause preserves position')
+  if(exercisePip){
+    await player.command('set_property','window-minimized',true)
+    const frame=await until(()=>player.get('user-data/primio/window').catch(()=>null),v=>v?.pip && v.hwnd>0 && v.w>320 && v.h>180)
+    assert.ok(frame.hwnd)
+    await player.command('keypress','Ctrl+f')
+    const field=page.locator('.quick-search input')
+    await field.waitFor({timeout:6000})
+    assert.equal(await field.evaluate(e=>document.activeElement===e),true)
+    await field.fill('QA local cinma')
+    await page.locator('.quick-search [role=option]').filter({hasText:'QA local cinema'}).waitFor({timeout:5000})
+    assert.equal((await player.get('user-data/primio/ui')).pip,true)
+    await field.press('Escape')
+    await field.waitFor({state:'hidden',timeout:4500})
+    await player.command('keypress','MBTN_LEFT_DBL')
+    await until(()=>player.get('user-data/primio/ui'),v=>v.pip===false && v.fullscreen)
+    assert.ok(Math.abs((await player.get('time-pos'))-position)<0.15)
+    passed('Windows PiP opens focused Ctrl+F search, keeps position and restores full screen')
+  }
   if (process.env.PRIMIO_INSPECT_PLAYER === '1') await delay(45000)
   const eventStart = player.events.length
   await player.command('set_property', 'aid', tracks.filter((t) => t.type === 'audio')[1].id)

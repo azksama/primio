@@ -10,6 +10,9 @@ mp.register_script_message('primio-segments',function(raw)
     local segments=utils.parse_json(raw)
     if type(segments)=='table' then supply_segments(segments) end
 end)
+if tonumber(config.stopAt) and config.stopAt>0 then
+    mp.add_periodic_timer(1,function() if os.time()*1000>=config.stopAt then mp.commandv('quit') end end)
+end
 local theme=config.theme or {}
 local neo=theme.material=='neumorphic'
 local function theme_color(key,fallback)
@@ -53,6 +56,7 @@ local function blur_controls(active,side)
     blur_active=shader
 end
 local hits, panel, scroll, last_move, loaded, logo_visible = {}, nil, 0, mp.get_time(), false, false
+local supply={at=0,previous=0,drops=0,until_time=0,last_notice=-60,risk=false}
 local preview_visible=false
 local press,scrub=nil,nil
 local preview_target=0
@@ -228,7 +232,7 @@ local function icon_button(a,x,y,size,kind,action)
         end
     else
         local jump=kind=='rewind10' or kind=='forward10'
-        local side=jump and 30 or kind=='episodes' and 28 or size*.55
+        local side=jump and math.max(30,size*.59) or kind=='episodes' and 28 or size*.55
         icon(a,cx,cy,kind,blend(foreground,accent,t),kind=='close' and size*.46 or side)
         if jump then label(a,cx,cy,'10',11,5,blend(foreground,accent,t))end
     end
@@ -379,6 +383,7 @@ local function timeline(a,pos,duration)
     end
 end
 local function request_preview(target)
+    if supply.risk then return end
     local left,y,w=track()
     local vx=left+w*target/math.max(.001,mp.get_property_number('duration',0))
     preview_target=target;preview_visible=true
@@ -424,8 +429,14 @@ end
 local function set_style(name,value)
     mp.set_property_native(name,value);forced=true;mp.set_property('sub-ass-override','force')
 end
+local lesson={id=0}
 local cues={}
-mp.observe_property('sid','native',function() cues={} end)
+mp.observe_property('sid','native',function(_,id)
+    cues={}
+    if lesson.id>0 and (not tonumber(id) or id==lesson.id)then
+        lesson.id=0;mp.set_property_number('user-data/primio/lesson-sid',0)
+    end
+end)
 mp.observe_property('sub-text','string',function(_,line)
     local t=mp.get_property_number('sub-start')
     if t and line and line~='' then
@@ -684,9 +695,9 @@ local function render_panel(a)
     -- The GPU samples the film. This feathered neutral shade also provides
     -- contrast on renderers where user shaders are not available.
     rect(a,x-18,-340,w+420,height+680,0,'000000','93',0,74)
-    local title=panel=='info' and tr('Stream information','Informations du flux') or panel=='displays' and tr('Playback screen','Écran de lecture') or panel=='style' and tr('Subtitle style','Style des sous-titres') or panel=='subtitle-delay' and tr('Subtitle delay','Décalage des sous-titres') or panel=='speed' and tr('Playback speed','Vitesse de lecture') or tr('Audio and subtitles','Audio et sous-titres')
-    local subpage=panel=='style' or panel=='subtitle-delay'
-    if subpage then icon_button(a,x+14,y+20,48,'back',function()open('tracks')end)end
+    local title=(panel=='lesson' or panel=='lesson-line') and tr('Learning mode','Mode apprentissage') or panel=='info' and tr('Stream information','Informations du flux') or panel=='displays' and tr('Playback screen','Écran de lecture') or panel=='style' and tr('Subtitle style','Style des sous-titres') or panel=='subtitle-delay' and tr('Subtitle delay','Décalage des sous-titres') or panel=='speed' and tr('Playback speed','Vitesse de lecture') or tr('Audio and subtitles','Audio et sous-titres')
+    local subpage=panel=='style' or panel=='subtitle-delay' or panel=='lesson' or panel=='lesson-line'
+    if subpage then icon_button(a,x+14,y+20,48,'back',function()open(panel=='lesson-line' and 'lesson' or 'tracks')end)end
     local offset=subpage and 72 or 24
     local size=math.min(44,(w-offset-72)/math.max(1,#title*.44))
     label(a,x+offset,y+44,title,math.max(18,math.floor(size)),4,nil,nil,true)
@@ -797,6 +808,80 @@ local function render_panel(a)
         end)
         link(bottom+76,'style',tr('Subtitle style','Style des sous-titres'),forced and 'Primio' or tr('Embedded style','Style intégré'),function()open('style')end)
         link(bottom+152,'clock',tr('Subtitle delay','Décalage des sous-titres'),string.format('%+.1f s',mp.get_property_number('sub-delay',0)),function()open('subtitle-delay')end)
+        link(bottom+228,'subtitles',tr('Learning mode','Mode apprentissage'),lesson.id>0 and tr('On','Activé') or '',function()open('lesson')end)
+    elseif panel=='lesson' then
+        local options={}
+        local function add(name,detail,action,active)
+            options[#options+1]={name=name,detail=detail,action=action,active=active}
+        end
+        local current=mp.get_property_number('sid',0)
+        local function select_second(id)
+            lesson.id=id
+            mp.set_property_number('user-data/primio/lesson-sid',id)
+            panel=nil;last_move=mp.get_time()
+        end
+        add(tr('Second subtitle track','Deuxième piste de sous-titres'),current>0 and tr('Off','Désactivés') or tr('Choose subtitles first.','Sélectionnez d’abord les sous-titres.'),function()select_second(0)end,lesson.id==0)
+        if current>0 then
+            for _,track in ipairs(mp.get_property_native('track-list',{})) do
+                if track.type=='sub' and track.id~=current then
+                    local id=track.id
+                    add(track.title or track.lang or (tr('Track','Piste')..' '..id),(track.lang or ''):upper(),function()select_second(id)end,id==lesson.id)
+                end
+            end
+        end
+        local near=false
+        for _,cue in ipairs(cues) do
+            if math.abs(mp.get_property_number('time-pos',0)-cue.start)<90 then
+                local line=cue
+                near=true
+                add(line.text,tr('Repeat a line','Répéter une réplique'),function()lesson.line=line;lesson.word=nil;open('lesson-line')end)
+            end
+        end
+        if not near then add(tr('No recent dialogue.','Aucune réplique récente.'),'',function()end) end
+        local count=math.max(1,math.floor((height-top-20)/72))
+        scroll=math.min(math.max(0,scroll),math.max(0,#options-count))
+        for i=1,count do
+            local item=options[i+scroll]
+            if item then row(x+24,top+(i-1)*72,w-48,68,item.name,item.detail,item.action,item.active)end
+        end
+    elseif panel=='lesson-line' and lesson.line then
+        local line=lesson.line
+        local wrapped=wrap(line.text,w-60,21,3)
+        for i,part in ipairs(wrapped) do label(a,x+30,top+24+(i-1)*27,part,21,4,foreground)end
+        local cy=top+100
+        if not config.party then
+            button(a,x+24,cy,w-48,48,tr('Repeat a line','Répéter une réplique'),function()
+                mp.commandv('seek',math.max(0,line.start+mp.get_property_number('sub-delay',0)-.25),'absolute+exact')
+                mp.set_property_native('pause',false);panel=nil;last_move=mp.get_time()
+            end)
+            cy=cy+64
+        end
+        if config.canLearn then
+            if lesson.word then
+                local function learn(translate)
+                    mp.set_property_native('user-data/primio/lesson-word',{word=lesson.word,translate=translate,at=mp.get_time()})
+                    if translate then mp.set_property_native('pause',true) end
+                    lesson.word=nil
+                end
+                row(x+24,cy,w-48,56,lesson.word,nil,function()lesson.word=nil end,true)
+                button(a,x+24,cy+64,w-48,50,tr('Save to vocabulary','Enregistrer dans mon vocabulaire'),function()learn(false)end)
+                button(a,x+24,cy+124,w-48,50,tr('Translate','Traduire')..' · Google',function()learn(true)end)
+                for i,part in ipairs(wrap(tr('Only the selected word is sent to Google Translate on request.','Seul le mot sélectionné est transmis à Google Traduction à votre demande.'),w-64,16,3))do
+                    label(a,x+30,cy+191+(i-1)*20,part,16,4,muted)
+                end
+            else
+                label(a,x+30,cy+15,tr('Choose a word','Choisir un mot'),18,4,muted)
+                local left=x+24;cy=cy+46
+                for word in line.text:gmatch("[a-zA-Z\128-\255'-]+")do
+                    local value=word
+                    local size=math.min(w-48,math.max(56,24+#word*9))
+                    if left+size>x+w-24 then cy=cy+50;left=x+24 end
+                    if cy>height-50 then break end
+                    button(a,left,cy,size,42,value,function()lesson.word=value end)
+                    left=left+size+8
+                end
+            end
+        end
     elseif panel=='subtitle-delay' then
         local delay=mp.get_property_number('sub-delay',0)
         local bw=(w-48)*.27
@@ -876,6 +961,62 @@ local function render_panel(a)
 end
 local pip=false
 local pip_panscan=0
+-- Observe multiple frames and remove the detector immediately. Never crop sideways,
+-- shift the centre, scale text subtitles, or persist the crop across files.
+local wide={done=false}
+local function finish_scope()
+    if wide.since then pcall(mp.commandv,'vf','remove','@primioscope') end
+    wide.since=nil;wide.done=true
+end
+local function reset_scope()
+    finish_scope()
+    if wide.active then mp.set_property('video-crop','');wide.active=false end
+end
+if config.ultrawide then
+    mp.register_event('start-file',function()reset_scope();wide={done=false}end)
+    mp.add_periodic_timer(.25,function()
+        local aspect=mp.get_property_number('osd-width',0)/math.max(1,mp.get_property_number('osd-height',1))
+        local allowed=not pip and aspect>=1.94 and mp.get_property_number('panscan',0)==0
+        if not allowed or wide.done then
+            if wide.active and not allowed then
+                mp.set_property('video-crop','');wide.active=false
+            elseif allowed and wide.crop and not wide.active then
+                mp.set_property('video-crop',wide.crop);wide.active=true
+            end
+            if wide.since then finish_scope()end
+            return
+        end
+        if not loaded or mp.get_property_native('pause') or mp.get_property_native('paused-for-cache') then
+            if wide.since and mp.get_time()-wide.since>=7 then finish_scope() end
+            return
+        end
+        local w,h=mp.get_property_number('video-params/w',0),mp.get_property_number('video-params/h',0)
+        if w<480 or h<270 or mp.get_property_number('video-params/aspect',0)>=aspect or mp.get_property_number('video-params/rotate',0)~=0 then return end
+        if not wide.since then
+            if mp.get_property('video-crop','')~='' then wide.done=true;return end
+            wide.since=mp.get_time()
+            pcall(mp.commandv,'vf','add','@primioscope:lavfi=[cropdetect=limit=18:round=2:reset=0]')
+            return
+        end
+        local data=mp.get_property_native('vf-metadata/primioscope',{})
+        local x,y=tonumber(data['lavfi.cropdetect.x']),tonumber(data['lavfi.cropdetect.y'])
+        local cw,ch=tonumber(data['lavfi.cropdetect.w']),tonumber(data['lavfi.cropdetect.h'])
+        local time=mp.get_property_number('time-pos',0)
+        if x and y and cw and ch and cw>=w-4 and x<=2 and y>=h*.03 and ch>=h*.48 and math.abs(h-ch-y*2)<=4 then
+            local top=math.floor((math.min(y,h-y-ch)-2)/2)*2
+            local crop=string.format('%dx%d+0+%d',w,h-top*2,top)
+            if crop~=wide.last or math.abs(time-(wide.time or time))>1 then wide.count=0;wide.last=crop end
+            if not wide.time or time-wide.time>.12 then wide.count=wide.count+1 end
+            wide.time=time
+            if wide.count>=9 then
+                finish_scope();wide.crop=crop;mp.set_property('video-crop',crop);wide.active=true
+            end
+        else
+            wide.count=0
+        end
+        if wide.since and mp.get_time()-wide.since>=6 then finish_scope() end
+    end)
+end
 local function unfinished()
     local pos,duration=mp.get_property_number('time-pos',0),mp.get_property_number('duration',0)
     if not loaded or duration<=0 or pos/duration>=0.99 or mp.get_property_native('eof-reached') then return false end
@@ -885,7 +1026,9 @@ local function unfinished()
     end
     return true
 end
+local pip_transition=0
 local function restore_player()
+    pip_transition=pip_transition+1
     mp.set_property_native('input-builtin-dragging',false)
     pip=false;mp.set_property_number('panscan',pip_panscan);mp.set_property_native('ontop',false);mp.set_property_native('fullscreen',true);last_move=mp.get_time()
 end
@@ -898,9 +1041,25 @@ local function enter_pip()
     if aspect<=0 then aspect=16/9 end
     local target=math.floor(math.min(620,mp.get_property_number('display-width',1920)*.65,
         mp.get_property_number('display-height',1080)*.72*aspect))
-    mp.set_property('geometry',string.format('%dx%d-24-24',target,math.floor(target/aspect+.5)))
     local video_width=mp.get_property_number('video-out-params/dw',mp.get_property_number('video-params/dw',0))
-    if video_width>0 then mp.set_property_number('window-scale',target/video_width)end
+    local function layout()
+        mp.set_property('geometry',string.format('%dx%d-24-24',target,math.floor(target/aspect+.5)))
+        if video_width>0 then mp.set_property_number('window-scale',target/video_width)end
+    end
+    layout()
+    -- Win32 can finish minimizing the previous fullscreen window AFTER mpv
+    -- has processed the restore above. Check the acknowledged state once the
+    -- window transition settles, without snapping a user-resized PiP back.
+    pip_transition=pip_transition+1
+    local transition=pip_transition
+    for _,delay in ipairs({.10,.35,.8}) do
+        mp.add_timeout(delay,function()
+            if pip and transition==pip_transition and mp.get_property_native('window-minimized') then
+                mp.set_property_native('window-minimized',false)
+                layout()
+            end
+        end)
+    end
     last_move=mp.get_time();return true
 end
 local function leave_player() if pip or not enter_pip() then mp.commandv('quit') end end
@@ -976,6 +1135,7 @@ render=function()
     -- 1080p. Increase them gently on large screens, with the same hit geometry.
     scale=pip and math.min(1,rw/360,rh/200) or math.max(rh/1200,math.min(1,rh/720))
     width,height=rw/scale,rh/scale
+    publish_state('user-data/primio/window',{pip=pip,hwnd=tonumber(mp.get_property('window-id')) or 0,w=rw,h=rh})
     pointer_x,pointer_y=mp.get_mouse_pos()
     pointer_x,pointer_y=pointer_x/scale,pointer_y/scale
     frame_time=mp.get_time()
@@ -983,6 +1143,22 @@ render=function()
     hits={};artwork_holes={};panel_bounds=nil;grab=false
     local a=assdraw.ass_new()
     local buffering=not loaded or (not scrub and mp.get_property_native('paused-for-cache',false))
+    if loaded and frame_time-supply.at>=1 then
+        local seconds=mp.get_property_number('demuxer-cache-duration',0)
+        local remaining=mp.get_property_number('duration',0)-mp.get_property_number('time-pos',0)
+        local normal=remaining>12 and not mp.get_property_native('pause') and not scrub and not mp.get_property_native('seeking')
+        supply.drops=(normal and seconds>0 and seconds<supply.previous-.25 and seconds>supply.previous-3) and supply.drops+1 or 0
+        supply.at=frame_time;supply.previous=seconds
+        local risk=normal and (buffering or seconds<6 and supply.drops>=2)
+        if risk and not buffering and frame_time-supply.last_notice>40 then
+            supply.until_time=frame_time+2.6;supply.last_notice=frame_time
+        end
+        if risk~=supply.risk then
+            supply.risk=risk
+            mp.set_property_number('cache-pause-wait',risk and 5 or 2)
+            publish_state('user-data/primio/supply',{risk=risk})
+        end
+    end
     if panel~='episodes' or pip then hide_episode_images()end
     local controls=not dismissed and (press~=nil or scrub~=nil or mp.get_time()-last_move<3 or mp.get_property_native('pause',false))
     blur_controls(not pip and not buffering and (panel~=nil or controls),panel and panel~='episodes')
@@ -996,12 +1172,15 @@ render=function()
             icon_button(a,12,10,38,'close',function()mp.commandv('quit')end)
             icon_button(a,width-50,10,38,'expand',restore_player)
             local pos,duration=mp.get_property_number('time-pos',0),mp.get_property_number('duration',0)
-            local cy=height-48
-            icon_button(a,width/2-91,cy-21,42,(config.seekBackward or 10)==10 and 'rewind10' or 'rewind',function()jump(false)end)
-            icon_button(a,width/2-25,cy-25,50,mp.get_property_native('pause') and 'play' or 'pause',function()mp.commandv('cycle','pause')end)
-            icon_button(a,width/2+49,cy-21,42,(config.seekForward or 10)==10 and 'forward10' or 'forward',function()jump(true)end)
-            icon_button(a,width-56,cy-20,40,mp.get_property_native('mute') and 'mute' or 'volume',function()mp.commandv('cycle','mute')end)
-            label(a,18,cy,time(pos)..(width>460 and ' / '..time(duration) or ''),15,4)
+            local cx,cy=width/2,height/2
+            local size=math.min(80,math.max(60,height*.24))
+            local space=size*1.48
+            for _,x in ipairs({cx-space,cx+space}) do rect(a,x-size*.43,cy-size*.43,size*.86,size*.86,size*.43,'13100D','37') end
+            icon_button(a,cx-space-size*.43,cy-size*.43,size*.86,(config.seekBackward or 10)==10 and 'rewind10' or 'rewind',function()jump(false)end)
+            icon_button(a,cx-size*.5,cy-size*.5,size,mp.get_property_native('pause') and 'play' or 'pause',function()mp.commandv('cycle','pause')end)
+            icon_button(a,cx+space-size*.43,cy-size*.43,size*.86,(config.seekForward or 10)==10 and 'forward10' or 'forward',function()jump(true)end)
+            icon_button(a,width-60,height-62,42,mp.get_property_native('mute') and 'mute' or 'volume',function()mp.commandv('cycle','mute')end)
+            label(a,20,height-41,time(pos)..(duration>0 and ' / '..time(duration) or ''),math.min(25,height*.105),4,nil,nil,true)
             if duration>0 then
                 local w=width-40
                 rect(a,20,height-13,w,3,1,'FFFFFF','AA')
@@ -1088,6 +1267,10 @@ render=function()
     if speed_before_hold and not panel and not pip then
         rect(a,width/2-46,76,92,34,17,'161310','19')
         label(a,width/2,93,'>>  2×',17,5,foreground,nil,true)
+    end
+    if supply.until_time>frame_time and not buffering and not panel and not pip then
+        rect(a,width/2-160,32,320,40,20,'0C0D10','27')
+        label(a,width/2,52,tr('Slow connection · Buffer running low','Connexion lente · Tampon faible'),16,5,foreground,nil,true)
     end
     local feedback_age=mp.get_time()-seek_feedback_at
     if seek_feedback~=0 and feedback_age<.75 and not panel and not pip and not scrub then
@@ -1193,7 +1376,11 @@ mp.add_forced_key_binding('mouse_move','primio-move',function()
   end
  elseif preview_visible then mp.commandv('script-message-to','primio_preview','hide');preview_visible=false end
 end)
-mp.add_key_binding('z','primio-fit',function()local fill=mp.get_property_number('panscan',0)==0;mp.set_property_number('panscan',fill and 1 or 0);mp.osd_message(fill and tr('Fill screen','Remplir l’écran') or tr('Fit screen','Ajuster à l’écran'))end)
+mp.add_key_binding('l','primio-learn',function()open('lesson');render()end)
+mp.add_key_binding('z','primio-fit',function()if wide.active then reset_scope();wide.crop=nil;mp.osd_message(tr('Fit screen','Ajuster à l’écran'));return end;local fill=mp.get_property_number('panscan',0)==0;mp.set_property_number('panscan',fill and 1 or 0);mp.osd_message(fill and tr('Fill screen','Remplir l’écran') or tr('Fit screen','Ajuster à l’écran'))end)
+mp.add_key_binding('Ctrl+f','primio-quick-search',function()
+    if pip then mp.set_property_native('user-data/primio/search',mp.get_time()) end
+end)
 mp.add_key_binding('Ctrl+m','primio-displays',function()if not pip then open('displays')end end)
 mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
     local mx,my=mp.get_mouse_pos();mx=mx/scale;my=my/scale
@@ -1238,7 +1425,7 @@ mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
         local hit=hit_at();if hit then hit.action(mx,my)elseif not panel and not pip and mp.get_time()-seek_feedback_at<.7 and (mx<width/3 or mx>width*2/3) and (seek_feedback>0)==(mx>width/2)then jump(mx>width/2)end;last_move=mp.get_time();render()
     end
 end,{complex=true})
-mp.add_forced_key_binding('ESC','primio-close',function()if panel=='party' then party.escape() elseif scrub then end_scrub(false)elseif panel=='style' or panel=='subtitle-delay' then open('tracks')elseif panel then panel=nil else leave_player()end end)
+mp.add_forced_key_binding('ESC','primio-close',function()if panel=='party' then party.escape() elseif scrub then end_scrub(false)elseif panel=='lesson-line' then open('lesson')elseif panel=='lesson' or panel=='style' or panel=='subtitle-delay' then open('tracks')elseif panel then panel=nil else leave_player()end end)
 mp.add_forced_key_binding('WHEEL_UP','primio-wheel-up',function()if panel=='party' then party.wheel(-1) elseif panel=='episodes' then move_selection(-1) elseif panel then scroll=math.max(0,scroll-1)else mp.commandv('add','volume',5)end end)
 mp.add_forced_key_binding('WHEEL_DOWN','primio-wheel-down',function()if panel=='party' then party.wheel(1) elseif panel=='episodes' then move_selection(1) elseif panel then scroll=scroll+1 else mp.commandv('add','volume',-5)end end)
 mp.add_key_binding('i','primio-info',function()if panel=='info' then panel=nil else open('info')end end)
@@ -1264,3 +1451,33 @@ mp.observe_property('mute','bool',function(_,value)
     last_mute=value
 end)
 mp.add_periodic_timer(1/24,render)
+
+-- A short lease prevents a crashed client from leaving the PC muted forever.
+-- Pause on a lost connection before restoring the original output.
+do
+    local owner,prior,deadline='',false,0
+    local function release(lost)
+        if owner=='' then return end
+        if lost then mp.set_property_native('pause',true) end
+        owner=''
+        mp.set_property_native('user-data/primio/listener','')
+        mp.set_property_native('mute',prior)
+        if lost then mp.osd_message(tr('Private listening disconnected','Écoute privée interrompue')) end
+    end
+    mp.register_script_message('primio-listener',function(mode,id)
+        if mode=='renew' and id and #id==36 and id:match('^[%x%-]+$') then
+            if owner=='' then
+                prior=mp.get_property_native('mute',false)
+                mp.osd_message(tr('Private listening','Écoute privée'))
+            end
+            owner=id
+            deadline=mp.get_time()+5.2
+            mp.set_property_native('mute',true)
+            mp.set_property_native('user-data/primio/listener',id)
+        elseif id==owner then release(mode~='stop') end
+    end)
+    mp.observe_property('mute','bool',function(_,v)
+        if owner~='' and v==false then mp.set_property_native('mute',true) end
+    end)
+    mp.add_periodic_timer(.4,function()if owner~='' and mp.get_time()>=deadline then release(true)end end)
+end

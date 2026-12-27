@@ -13,6 +13,9 @@ import android.widget.*
 import kotlin.math.*
 
 object PrimioStyle {
+ fun television(c:Context):Boolean =
+  (c.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK)==android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+   c.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
  private var displayFace:Typeface?=null
  private var readingFace:Typeface?=null
  fun display(c:Context)=displayFace?:Typeface.createFromAsset(c.assets,"fonts/barlow-condensed.ttf").also{displayFace=it}
@@ -203,6 +206,10 @@ class PrimioTimeline(context:Context):View(context) {
  var buffered=0f;set(v){field=v.coerceIn(0f,1f);invalidate()}
  var onSeek:(Float,Boolean)->Unit={_,_->}
  var onSeekCancelled:()->Unit={}
+ // Holding a remote key previews the destination. Only key-up seeks the decoder.
+ var stepFraction:(Boolean)->Float={0.02f}
+ private var remoteKey=KeyEvent.KEYCODE_UNKNOWN
+ private var lastStep=0L
  private var dragging=false
  private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
  private val density=resources.displayMetrics.density
@@ -210,7 +217,7 @@ class PrimioTimeline(context:Context):View(context) {
  override fun onDraw(canvas:Canvas){
   if(PrimioStyle.palette(context).neumorphic){drawRelief(canvas);return}
   val left=14*density;val right=width-left;val y=height/2f
-  val half=(if(previewFraction!=null)3f else 1.75f)*density
+  val half=(if(previewFraction!=null||isFocused)3f else 1.75f)*density
   val x=left+(right-left)*fraction
   val target=left+(right-left)*(previewFraction?:fraction)
   val accent=PrimioStyle.palette(context).accent
@@ -237,6 +244,7 @@ class PrimioTimeline(context:Context):View(context) {
   }
   segment(right)
   paint.color=if(previewFraction==null)Color.WHITE else accent
+  if(isFocused && previewFraction==null)canvas.drawCircle(x,y,7*density,paint)
   val marker=(if(dragging||isFocused)2.5f else 2f)*density
   canvas.drawRoundRect(x-marker,y-7*density,x+marker,y+7*density,marker,marker,paint)
   if(previewFraction!=null){
@@ -262,6 +270,7 @@ class PrimioTimeline(context:Context):View(context) {
   paint.style=Paint.Style.STROKE;paint.strokeWidth=2*density;paint.color=palette.surface;canvas.drawCircle(x,y,thumb,paint);paint.style=Paint.Style.FILL
  }
  fun cancelDrag(){
+  remoteKey=KeyEvent.KEYCODE_UNKNOWN
   if(!dragging)return
   dragging=false
   parent?.requestDisallowInterceptTouchEvent(false)
@@ -283,9 +292,39 @@ class PrimioTimeline(context:Context):View(context) {
   onSeek(target,done);return true
  }
  override fun performClick():Boolean{super.performClick();return true}
- override fun onKeyDown(keyCode:Int,event:KeyEvent):Boolean {if(keyCode==KeyEvent.KEYCODE_DPAD_LEFT||keyCode==KeyEvent.KEYCODE_DPAD_RIGHT){fraction+=if(keyCode==KeyEvent.KEYCODE_DPAD_RIGHT).02f else -.02f;onSeek(fraction,true);return true};return super.onKeyDown(keyCode,event)}
+ override fun onKeyDown(keyCode:Int,event:KeyEvent):Boolean {
+  if(keyCode!=KeyEvent.KEYCODE_DPAD_LEFT && keyCode!=KeyEvent.KEYCODE_DPAD_RIGHT) return super.onKeyDown(keyCode,event)
+  if(dragging && remoteKey==KeyEvent.KEYCODE_UNKNOWN)return true
+  if(event.repeatCount>0 && event.eventTime-lastStep<100L)return true
+  val forward=keyCode==KeyEvent.KEYCODE_DPAD_RIGHT
+  val step=stepFraction(forward)
+  if(step<=0f || !step.isFinite())return true
+  val speed=when { event.repeatCount>=36->6; event.repeatCount>=12->3; else->1 }
+  remoteKey=keyCode
+  lastStep=event.eventTime
+  dragging=true
+  val target=((previewFraction?:fraction)+(if(forward)step else -step)*speed).coerceIn(0f,1f)
+  previewFraction=target
+  onSeek(target,false)
+  return true
+ }
+ override fun onKeyUp(keyCode:Int,event:KeyEvent):Boolean {
+  if(remoteKey==KeyEvent.KEYCODE_UNKNOWN || keyCode!=remoteKey)return super.onKeyUp(keyCode,event)
+  if(event.isCanceled){cancelDrag();return true}
+  remoteKey=KeyEvent.KEYCODE_UNKNOWN
+  dragging=false
+  fraction=previewFraction?:fraction
+  previewFraction=null
+  onSeek(fraction,true)
+  return true
+ }
+ override fun onFocusChanged(gainFocus:Boolean,direction:Int,previouslyFocusedRect:Rect?){
+  super.onFocusChanged(gainFocus,direction,previouslyFocusedRect)
+  if(!gainFocus && remoteKey!=KeyEvent.KEYCODE_UNKNOWN)cancelDrag()
+  invalidate()
+ }
  override fun onInitializeAccessibilityNodeInfo(info:AccessibilityNodeInfo){super.onInitializeAccessibilityNodeInfo(info);info.className="android.widget.SeekBar";info.rangeInfo=AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT,0f,1f,fraction);info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)}
- override fun performAccessibilityAction(action:Int,args:Bundle?):Boolean {if(action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD||action==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD){fraction+=(if(action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD).02f else -.02f);onSeek(fraction,true);return true};return super.performAccessibilityAction(action,args)}
+ override fun performAccessibilityAction(action:Int,args:Bundle?):Boolean {if(action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD||action==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD){fraction+=(if(action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)stepFraction(true) else -stepFraction(false));onSeek(fraction,true);return true};return super.performAccessibilityAction(action,args)}
 }
 
 class PrimioIconButton(context:Context,symbol:String,description:String,action:()->Unit):View(context) {

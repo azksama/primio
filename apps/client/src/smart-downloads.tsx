@@ -10,17 +10,17 @@ import type { OfflineItem } from './downloads'
 
 export type Policy={next:boolean;cleanup:boolean;hours:number;pinned:string[]}
 const defaults:Policy={next:false,cleanup:false,hours:24,pinned:[]}
-export function useSmartDownloads(scope:string,fail:(e:unknown)=>void){
+export function useSmartDownloads(scope:string,fail:(e:unknown)=>void,restored:boolean){
   const [record,set]=useState<{scope:string;all:Record<string,Policy>}>()
   const key='smartDownloads'
   useEffect(()=>{
     let active=true
-    if(isTauri())void readSecure(key).then(raw=>{
+    if(restored&&isTauri())void readSecure(key).then(raw=>{
       const all=JSON.parse(raw||'{}')
       if(active)set({scope,all})
     }).catch(fail)
     return ()=>{active=false}
-  },[scope])
+  },[scope,restored])
   const ready=!!record&&record.scope===scope
   const policy=ready?record.all[scope]??defaults:defaults
   const now=useRef(policy)
@@ -64,6 +64,6 @@ export async function smartDownload(meta:Meta,videoId:string,profileId:string,ac
   const episode=meta.videos?.find(v=>v.id===videoId)
   if(!episode||!current())return
   await invoke('download_start',{url,title:meta.name+' · S'+episode.season+' E'+episode.episode,
-    metadata:{automatic:true,meta:{id:meta.id,type:meta.type,name:meta.name,poster:meta.poster,category:meta.category},videoId,accountId,profileId},
+    metadata:{automatic:true,meta:{id:meta.id,type:meta.type,name:meta.name,poster:meta.poster,category:meta.category,ageRating:meta.ageRating??meta.certification},videoId,accountId,profileId},
     headers:stream.behaviorHints?.proxyHeaders?.request??{},wifiOnly:settings.downloadWifiOnly})
 }

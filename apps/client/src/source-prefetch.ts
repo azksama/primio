@@ -15,33 +15,46 @@ export function shouldPrepare(meta: Meta, library: Meta[], progress: Progress[])
 export function sourcePreloader(addons: Addon[]) {
   type Update = (value: StreamResults) => void
   type Lookup = {
-    key: string; at: number; latest?: StreamResults; notify?: Update
-    result: Promise<StreamResults>
+    key: string; at: number; ttl:number; latest?: StreamResults; notify?: Update
+    controller:AbortController; result: Promise<StreamResults>
   }
   let pending: Lookup | undefined
-  function prepare(type: string, id: string) {
+  let active:AbortController|undefined
+  function cancel(){active?.abort();active=undefined}
+  function clear(){pending?.controller.abort();pending=undefined}
+  function prepare(type: string, id: string, ttl=60_000) {
     const key = JSON.stringify([type, id])
-    if (pending?.key === key && Date.now() - pending.at < 60_000) return
+    if (pending?.key === key && Date.now() - pending.at < pending.ttl) return pending.result
+    clear()
+    const controller=new AbortController()
     const slot: Lookup = {
-      key, at: Date.now(),
+      controller,
+      key, ttl, at: Date.now(),
       result: Promise.resolve().then(() => streams(addons, type, id, result => {
+        if(controller.signal.aborted)return
         slot.latest = result
         slot.notify?.(result)
-      })),
+      },controller.signal)),
     }
     pending = slot
     void slot.result.then(result => {
       if (pending === slot && (result.failed || !result.items.length)) pending = undefined
     }).catch(() => { if (pending === slot) pending = undefined })
+    return slot.result
   }
   function consume(type: string, id: string, notify: Update) {
+    cancel()
     const slot = pending
     pending = undefined
-    if (!slot || slot.key !== JSON.stringify([type, id]) || Date.now() - slot.at >= 60_000)
-      return streams(addons, type, id, notify)
+    if (!slot || slot.key !== JSON.stringify([type, id]) || Date.now() - slot.at >= slot.ttl){
+      slot?.controller.abort()
+      active=new AbortController()
+      return streams(addons,type,id,notify,active.signal)
+    }
+    active=slot.controller
     slot.notify = notify
     if (slot.latest) notify(slot.latest)
     return slot.result
   }
-  return { prepare, consume, clear: () => {pending = undefined} }
+  return { prepare, consume, clear, cancel }
 }

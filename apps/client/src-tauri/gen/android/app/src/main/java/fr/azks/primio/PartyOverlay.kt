@@ -439,7 +439,8 @@ class PartyOverlay(
             "loading" -> tr("Chargement")
             else -> tr("Choix de la source")
         }
-        val role = listOfNotNull(if (owner) tr("Hôte") else null, if (control) tr("Contrôle") else null, status)
+        val latency = p.optInt("rtt",0).takeIf{it>0}?.let{"$it ms"}
+        val role = listOfNotNull(if (owner) tr("Hôte") else null, if (control) tr("Contrôle") else null, status, latency)
         val line = row().apply { setPadding(4.dp, 8.dp, 0, 8.dp) }
         val label = p.getString("name") + if (state.optString("me") == id) " · " + tr("Vous") else ""
         line.addView(avatar(label,id,37),LinearLayout.LayoutParams(37.dp,37.dp).apply{rightMargin=10.dp})

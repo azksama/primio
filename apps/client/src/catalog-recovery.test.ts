@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { flushPages, setCatalogScope } from './catalog-cache'
+import { readSecure } from './platform'
 import { cachedMetadata, catalog, clearMetadataCache, metadata } from './addons'
 import type { Addon } from './types'
 import { expandSeasons } from './anime-seasons'
@@ -8,7 +10,11 @@ const addon: Addon = {
   url: 'https://catalog.example/manifest.json',
   enabled: true,
   manifest: {
-    id: 'api', name: 'API', version: '1', types: ['movie'], resources: ['meta', 'catalog'],
+    id: 'api',
+    name: 'API',
+    version: '1',
+    types: ['movie'],
+    resources: ['meta', 'catalog'],
     catalogs: [{ type: 'movie', id: 'popular' }],
   },
 }
@@ -16,6 +22,7 @@ const film = { type: 'movie', id: 'm', name: 'Film' }
 const reply = (data: unknown) => ({ ok: true, text: async () => JSON.stringify(data) })
 
 afterEach(() => {
+  setCatalogScope()
   clearMetadataCache()
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -24,18 +31,40 @@ afterEach(() => {
 it('avoids repeated season searches for 15 s, but retries errors and respects local additions and refresh', async () => {
   vi.useFakeTimers()
   const at = Date.now()
-  const addons = [{ ...addon, manifest: { ...addon.manifest, types: ['anime'],
-    catalogs: [{ type: 'anime', id: 'list', extra: [{ name: 'search' }] }] } }]
-  const show = { type: 'anime', id: 'show1', name: 'Show', description: 'A', genres: ['Drama'],
-    videos: [{ id: '1', season: 1, episode: 1, title: '1' }] }
-  const sequel = { ...show, id: 'show2', name: 'Show Season 2', videos: [{ ...show.videos[0], id: '2' }] }
+  const addons = [
+    {
+      ...addon,
+      manifest: {
+        ...addon.manifest,
+        types: ['anime'],
+        catalogs: [{ type: 'anime', id: 'list', extra: [{ name: 'search' }] }],
+      },
+    },
+  ]
+  const show = {
+    type: 'anime',
+    id: 'show1',
+    name: 'Show',
+    description: 'A',
+    genres: ['Drama'],
+    videos: [{ id: '1', season: 1, episode: 1, title: '1' }],
+  }
+  const sequel = {
+    ...show,
+    id: 'show2',
+    name: 'Show Season 2',
+    videos: [{ ...show.videos[0], id: '2' }],
+  }
   let searches = 0
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    if (url.includes('/meta/')) return reply({ meta: show })
-    if (++searches === 1) throw Error('Offline')
-    return reply({ metas: [show] })
-  }))
-  const open = async (refresh = false, known: typeof show[] = []) =>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.includes('/meta/')) return reply({ meta: show })
+      if (++searches === 1) throw Error('Offline')
+      return reply({ metas: [show] })
+    }),
+  )
+  const open = async (refresh = false, known: (typeof show)[] = []) =>
     expandSeasons(addons, show, await metadata(addons, show, { refresh }), known, () => true)
   await open()
   await open()
@@ -57,7 +86,8 @@ it('avoids repeated season searches for 15 s, but retries errors and respects lo
 it('expires successful and incomplete entries without extending their life on a cache hit', async () => {
   vi.useFakeTimers()
   const at = Date.now()
-  const fetch = vi.fn()
+  const fetch = vi
+    .fn()
     .mockResolvedValueOnce(reply({ meta: film }))
     .mockResolvedValueOnce(reply({ meta: { ...film, description: 'Added', genres: ['Drama'] } }))
     .mockResolvedValueOnce(reply({ meta: { ...film, description: 'Changed', genres: ['Drama'] } }))
@@ -77,8 +107,14 @@ it('expires successful and incomplete entries without extending their life on a 
 
 it('shares only simultaneous identical catalogue requests and detaches old reads on clear', async () => {
   let finish!: () => void
-  const fetch = vi.fn()
-    .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(reply({ metas: [film] })) }))
+  const fetch = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(reply({ metas: [film] }))
+        }),
+    )
     .mockResolvedValue(reply({ metas: [film] }))
   vi.stubGlobal('fetch', fetch)
   const load = () => catalog(addon, 'movie', 'popular')
@@ -98,10 +134,14 @@ it('shares only simultaneous identical catalogue requests and detaches old reads
 it('finishes the active catalogue after a detail purge without caching its old classifications', async () => {
   let finish!: () => void
   const older = { ...film, genres: ['Animation'], country: 'Japan' }
-  const fetch = vi.fn()
-    .mockImplementationOnce(() => new Promise(resolve => {
-      finish = () => resolve(reply({ metas: [older] }))
-    }))
+  const fetch = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(reply({ metas: [older] }))
+        }),
+    )
     .mockResolvedValue(reply({ metas: [film] }))
   vi.stubGlobal('fetch', fetch)
   const pending = catalog(addon, 'movie', 'popular')
@@ -114,10 +154,15 @@ it('finishes the active catalogue after a detail purge without caching its old c
 
 it('does not repopulate the metadata cache from a pending title mapping after a clear', async () => {
   let finish!: () => void
-  const fetch = vi.fn()
-    .mockImplementationOnce(() => new Promise(resolve => {
-      finish = () => resolve(reply({ data: [{ relationships: { item: { data: { id: '1' } } } }] }))
-    }))
+  const fetch = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve(reply({ data: [{ relationships: { item: { data: { id: '1' } } } }] }))
+        }),
+    )
     .mockResolvedValue(reply({ meta: { ...film, id: 'kitsu:1', description: 'Old' } }))
   vi.stubGlobal('fetch', fetch)
   const old = metadata([addon], { ...film, id: 'mal:1' })
@@ -130,8 +175,14 @@ it('does not repopulate the metadata cache from a pending title mapping after a 
 
 it('does not drop a valid entry when an old request fails after a cache clear', async () => {
   let finish!: () => void
-  const fetch = vi.fn()
-    .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(reply({})) }))
+  const fetch = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(reply({}))
+        }),
+    )
     .mockResolvedValue(reply({ meta: { ...film, description: 'Updated' } }))
   vi.stubGlobal('fetch', fetch)
   const pending = metadata([addon], film)
@@ -145,7 +196,8 @@ it('does not drop a valid entry when an old request fails after a cache clear', 
 })
 
 it('keeps the previous detail available after an unsuccessful refresh', async () => {
-  const fetch = vi.fn()
+  const fetch = vi
+    .fn()
     .mockResolvedValueOnce(reply({ meta: { ...film, description: 'Updated' } }))
     .mockRejectedValueOnce(Error('Offline'))
   vi.stubGlobal('fetch', fetch)
@@ -153,4 +205,137 @@ it('keeps the previous detail available after an unsuccessful refresh', async ()
   await metadata([addon], film, { refresh: true })
   expect(cachedMetadata([addon], film)?.description).toBe('Updated')
   expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('shares a search while cancelling each consumer independently', async () => {
+  let end!: (v: unknown) => void
+  let transport!: AbortSignal
+  const fetch = vi.fn(
+    (_url, { signal }) =>
+      new Promise((resolve) => {
+        transport = signal
+        end = resolve
+      }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const a = new AbortController(),
+    b = new AbortController()
+  const run = (c: AbortController) =>
+    catalog(addon, 'movie', 'popular', { search: 'art' }, true, c.signal)
+  const first = run(a),
+    second = run(b)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  a.abort()
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+  expect(transport.aborted).toBe(false)
+  end(reply({ metas: [film] }))
+  expect(await second).toEqual([film])
+  const third = run(b)
+  b.abort()
+  await expect(third).rejects.toMatchObject({ name: 'AbortError' })
+  expect(transport.aborted).toBe(true)
+  end(reply({ metas: [] }))
+  await expect(run(b)).rejects.toMatchObject({ name: 'AbortError' })
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('preserves offsets, expires pages and never persists queries or uses another profile', async () => {
+  vi.useFakeTimers()
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(reply({ metas: [{}, film] }))
+    .mockResolvedValueOnce(reply({ metas: [{ ...film, name: 'Sensitive query' }] }))
+    .mockRejectedValue(Error('Offline'))
+  vi.stubGlobal('fetch', fetch)
+  const provider = { ...addon, url: 'https://catalog.example/private-config/manifest.json' }
+  const run = (extra: Record<string, string> = { skip: '100' }) =>
+    catalog(provider, 'movie', 'popular', extra)
+  setCatalogScope('profile-a-fr')
+  expect(await run()).toEqual([film])
+  await run({ search: 'Sensitive query' })
+  await flushPages()
+  const data = await readSecure('catalogPages')
+  expect(data).toContain('Film')
+  expect(data).not.toMatch(/private-config|Sensitive query|profile-a-fr/)
+  setCatalogScope('profile-b-fr')
+  await expect(run()).rejects.toThrow('Offline')
+  setCatalogScope('profile-a-fr')
+  const fallback = await run()
+  expect(fallback).toEqual([film])
+  expect(fallback.stale).toBe(true)
+  expect(fallback.receivedCount).toBe(2)
+  await expect(run({ search: 'Sensitive query' })).rejects.toThrow('Offline')
+  vi.setSystemTime(Date.now() + 7 * 86400000)
+  await expect(run()).rejects.toThrow()
+})
+
+it('cancels the animated title enrichment when its consumer leaves', async () => {
+  const animation = { ...film, genres: ['Animation'] }
+  const step = new AbortController()
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(reply({ metas: [animation] }))
+    .mockImplementationOnce((_url, { signal }) => {
+      step.abort()
+      expect(signal.aborted).toBe(true)
+      return Promise.reject(Error('Cancelled'))
+    })
+  vi.stubGlobal('fetch', fetch)
+  await expect(
+    catalog(addon, 'movie', 'popular', undefined, false, step.signal),
+  ).rejects.toMatchObject({ name: 'AbortError' })
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('keeps the active title when a shared calendar reader is closed', async () => {
+  let complete!: (v: unknown) => void
+  let transport!: AbortSignal
+  const fetch = vi.fn(
+    (_url, { signal }) =>
+      new Promise((resolve) => {
+        transport = signal
+        complete = resolve
+      }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const calendar = new AbortController()
+  const update = vi.fn()
+  const scheduled = metadata([addon], film, {
+    lane: 'calendar',
+    signal: calendar.signal,
+    onUpdate: update,
+  })
+  const title = metadata([addon], film)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  calendar.abort()
+  await expect(scheduled).rejects.toMatchObject({ name: 'AbortError' })
+  expect(transport.aborted).toBe(false)
+  complete(reply({ meta: { ...film, description: 'Title' } }))
+  expect((await title).description).toBe('Title')
+  expect(update).not.toHaveBeenCalled()
+})
+
+it('stops the last detail refresh without discarding the previous result or poisoning the next request', async () => {
+  let abandoned!: AbortSignal
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(reply({ meta: { ...film, description: 'First' } }))
+    .mockImplementationOnce(
+      (_url, { signal }) =>
+        new Promise((_, reject) => {
+          abandoned = signal
+          signal.addEventListener('abort', () => reject(signal.reason))
+        }),
+    )
+    .mockResolvedValueOnce(reply({ meta: { ...film, description: 'New' } }))
+  vi.stubGlobal('fetch', fetch)
+  const controller = new AbortController()
+  await metadata([addon], film)
+  const detail = metadata([addon], film, { refresh: true, signal: controller.signal })
+  controller.abort()
+  await expect(detail).rejects.toMatchObject({ name: 'AbortError' })
+  expect(abandoned.aborted).toBe(true)
+  expect(cachedMetadata([addon], film)?.description).toBe('First')
+  expect((await metadata([addon], film, { refresh: true })).description).toBe('New')
+  expect(fetch).toHaveBeenCalledTimes(3)
 })

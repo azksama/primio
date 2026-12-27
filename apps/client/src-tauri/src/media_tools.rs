@@ -244,3 +244,33 @@ mod tests {
         assert!(chapters(rows, 1100., &Value::Null).is_empty());
     }
 }
+
+// mpv reports the inclusive content rectangle. Leave a two-pixel guard on each side.
+#[cfg(any(test, target_os = "android"))]
+pub(crate) fn scope_rect(w: i64, h: i64, x: i64, y: i64, cw: i64, ch: i64) -> Option<String> {
+    if !(480..=16384).contains(&w)
+        || !(270..=16384).contains(&h)
+        || !(0..=2).contains(&x)
+        || !(w - 4..=w).contains(&cw)
+        || !(0..=h).contains(&y)
+        || !(0..=h).contains(&ch)
+        || y * 100 < h * 3
+        || ch * 100 < h * 48
+        || (h - ch - 2 * y).abs() > 4
+    {
+        return None;
+    }
+    let top = (y.min(h - y - ch) - 2) / 2 * 2;
+    (top > 0).then(|| format!("{}x{}+0+{}", w, h - top * 2, top))
+}
+#[test]
+fn crop_only_centred_letterbox() {
+    assert_eq!(
+        scope_rect(1280, 720, 0, 92, 1280, 536).as_deref(),
+        Some("1280x540+0+90")
+    );
+    assert!(scope_rect(1280, 720, 0, 0, 1280, 720).is_none());
+    assert!(scope_rect(1280, 720, 50, 92, 1180, 536).is_none());
+    assert!(scope_rect(1280, 720, 0, 30, 1280, 536).is_none());
+    assert!(scope_rect(1280, 720, 0, 320, 1280, 80).is_none());
+}

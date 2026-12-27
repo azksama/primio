@@ -84,6 +84,12 @@ pub fn validate_media(raw: &str) -> Result<Url, String> {
     Ok(url)
 }
 pub(crate) async fn client_for(url: &Url) -> Result<Client, String> {
+    resolved_client(url, false).await
+}
+pub(crate) async fn media_client_for(url: &Url) -> Result<Client, String> {
+    resolved_client(url, true).await
+}
+async fn resolved_client(url: &Url, streaming: bool) -> Result<Client, String> {
     if url.scheme() != "https"
         || url.host_str().is_none()
         || !url.username().is_empty()
@@ -103,8 +109,16 @@ pub(crate) async fn client_for(url: &Url) -> Result<Client, String> {
     if addresses.is_empty() || addresses.iter().any(|a| !public_ip(a.ip())) {
         return Err("Les adresses réseau privées ne sont pas autorisées pour un addon.".into());
     }
-    Client::builder()
-        .timeout(Duration::from_secs(20))
+    let builder = Client::builder();
+    let builder = if streaming {
+        builder
+            .connect_timeout(Duration::from_secs(8))
+            .read_timeout(Duration::from_secs(20))
+    } else {
+        builder.timeout(Duration::from_secs(20))
+    };
+    builder
+        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .resolve_to_addrs(host, &addresses)
         .user_agent(concat!("Primio/", env!("CARGO_PKG_VERSION")))

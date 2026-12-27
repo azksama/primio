@@ -1,0 +1,307 @@
+import { providerId } from './source-identity'
+import { SlidersHorizontal } from 'lucide-react'
+import { LanguageFlag } from './language-flag'
+import { languageName } from './i18n'
+import { useState } from 'react'
+import { Cast, Download, Play, LoaderCircle } from './icons'
+import { Choice } from './components'
+import { t } from './i18n'
+import type { Stream, Settings } from './types'
+import { sourceInfo, sourceLanguages } from './sources'
+
+function SourceLanguages({ stream }: { stream: Stream }) {
+  const languages = sourceLanguages(stream)
+  if (!languages.audio.length && !languages.subtitles.length) return null
+  return (
+    <span className="source-languages">
+      {(['audio', 'subtitles'] as const)
+        .filter((k) => languages[k].length)
+        .map((kind) => (
+          <span key={kind}>
+            <b>{t(kind === 'audio' ? 'Audio' : 'Sous-titres')}</b>
+            {languages[kind].length ? (
+              languages[kind].map((code) => (
+                <span key={code} title={languageName(code, code)}>
+                  <LanguageFlag code={code} />
+                  {languageName(code, code)}
+                </span>
+              ))
+            ) : (
+              <span>{t('Non précisé')}</span>
+            )}
+          </span>
+        ))}
+    </span>
+  )
+}
+export function Sources({
+  items,
+  resume,
+  onCancel,
+  inspect,
+  groups,
+  loading = false,
+  busy,
+  filters,
+  onFiltersChange,
+  onPlay,
+  onDownload,
+  onCast,
+}: {
+  inspect?: (s: Stream) => import('./source-health').SourceStatus
+  resume?: boolean
+  onCancel?: () => void
+  items: Stream[]
+  groups?: import('./addons').StreamResults['groups']
+  loading?: boolean
+  busy: boolean
+  filters?: Settings['sourceFilters']
+  onFiltersChange?: (filters: NonNullable<Settings['sourceFilters']>) => void
+  onPlay: (s: Stream) => void
+  onDownload: (s: Stream) => void
+  onCast?: (s: Stream) => void
+}) {
+  const [picked, setPicked] = useState<Stream>()
+  const [filtering, setFiltering] = useState(false)
+  const providers = groups?.map((g) => [providerId(g.key), g.name] as [string, string]) ?? [
+    ...new Map(
+      items.map((s) => [
+        providerId(s.addonKey ?? s.addonName ?? 'unknown'),
+        s.addonName ?? t('Source'),
+      ]),
+    ).entries(),
+  ]
+  const [selection, setSelection] = useState(
+    filters ?? { provider: 'all', quality: 'all', format: 'all', size: 'all' },
+  )
+  const { quality, format, size } = selection
+  const provider =
+    selection.provider === 'all' || providers.some(([id]) => id === selection.provider)
+      ? selection.provider
+      : 'all'
+  const update = (change: Partial<typeof selection>) => {
+    const next = { ...selection, ...change }
+    setSelection(next)
+    onFiltersChange?.(next)
+  }
+  const group = items
+    .filter(
+      (s) => provider === 'all' || providerId(s.addonKey ?? s.addonName ?? 'unknown') === provider,
+    )
+    .map((s) => ({ stream: s, ...sourceInfo(s) }))
+  const options = (values: string[]) =>
+    [
+      ['all', t('Tous')],
+      ...[...new Set(values)].sort().map((v) => [v || 'unknown', v || t('Non précisé')]),
+    ] as [string, string][]
+  const visible = group.filter(
+    (s) =>
+      (quality === 'all' || (s.quality || 'unknown') === quality) &&
+      (format === 'all' || (s.format || 'unknown') === format) &&
+      (size === 'unknown'
+        ? s.bytes === null
+        : size === 'small'
+          ? s.bytes !== null && s.bytes < 1e9
+          : size === 'medium'
+            ? s.bytes !== null && s.bytes >= 1e9 && s.bytes < 5e9
+            : size === 'large'
+              ? s.bytes !== null && s.bytes >= 5e9
+              : true),
+  )
+  if (size === 'asc' || size === 'desc')
+    visible.sort((a, b) =>
+      a.bytes === null
+        ? b.bytes === null
+          ? 0
+          : 1
+        : b.bytes === null
+          ? -1
+          : (a.bytes - b.bytes) * (size === 'asc' ? 1 : -1),
+    )
+  const selected =
+    visible.find(
+      ({ stream }) =>
+        stream === picked || (picked?.sourceKey && stream.sourceKey === picked.sourceKey),
+    ) ?? visible[0]
+  const hasFilters = [quality, size, format, provider].some((value) => value !== 'all')
+  return (
+    <div className="sources">
+      <button
+        className="source-adjust"
+        onClick={() => setFiltering(!filtering)}
+        aria-expanded={filtering}
+      >
+        <SlidersHorizontal />
+        {t('Filtres')}
+        {hasFilters && ' ●'} <span>{visible.length}</span>
+      </button>
+      <div hidden={!filtering}>
+        <div className="chips source-addons" aria-label={t('Addons')}>
+          {[['all', t('Tous')], ...providers].map(([id, name]) => (
+            <button
+              key={id}
+              aria-pressed={provider === id}
+              className={provider === id ? 'selected' : ''}
+              onClick={() => {
+                update({ provider: id })
+              }}
+            >
+              {name}
+              {loading && groups?.find((g) => providerId(g.key) === id)?.pending && (
+                <LoaderCircle size={14} className="spin" />
+              )}
+              <span className="source-count">
+                {id === 'all'
+                  ? items.length
+                  : items.filter((s) => providerId(s.addonKey ?? s.addonName ?? 'unknown') === id)
+                      .length}
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="source-filters">
+          <Choice
+            separateLabel
+            label={t('Qualité')}
+            value={quality}
+            options={options([
+              ...group.map((s) => s.quality),
+              ...(quality === 'all' ? [] : [quality === 'unknown' ? '' : quality]),
+            ])}
+            onChange={(quality) => update({ quality })}
+          />
+          <Choice
+            separateLabel
+            label={t('Taille')}
+            value={size}
+            options={[
+              ['all', t('Tous')],
+              ['small', '< 1 GB'],
+              ['medium', '1–5 GB'],
+              ['large', '≥ 5 GB'],
+              ['asc', t('Croissante')],
+              ['desc', t('Décroissante')],
+              ['unknown', t('Non précisé')],
+            ]}
+            onChange={(size) => update({ size })}
+          />
+          <Choice
+            separateLabel
+            label={t('Type')}
+            value={format}
+            options={options([
+              ...group.map((s) => s.format),
+              ...(format === 'all' ? [] : [format === 'unknown' ? '' : format]),
+            ])}
+            onChange={(format) => update({ format })}
+          />
+        </div>
+      </div>
+      <div className="source-results" aria-live="polite">
+        {visible.map(({ stream: s, quality, format, bytes }, i) => (
+          <article
+            key={s.sourceKey ?? [s.addonKey, s.url, s.infoHash, s.title, i].join('|')}
+            className="compact-source glass"
+            data-selected={selected?.stream === s}
+          >
+            <button
+              className="source-play"
+              aria-pressed={selected?.stream === s}
+              disabled={busy}
+              onClick={() => setPicked(s)}
+            >
+              <span className="source-radio" />
+              <span className="source-copy">
+                <strong>
+                  {quality === '2160p' ? '4K UHD' : quality || s.name || t('Source')}
+                  {bytes !== null && (
+                    <small>
+                      {(bytes / 1e9).toLocaleString(undefined, { maximumFractionDigits: 2 })} GB
+                    </small>
+                  )}
+                </strong>
+                <span className="source-description">
+                  {[s.addonName, quality && s.name, s.title || s.description, format]
+                    .filter(Boolean)
+                    .join(' · ') || t('Lecture directe')}
+                </span>
+                <SourceReliability value={inspect?.(s)} />
+                <SourceLanguages stream={s} />
+              </span>
+            </button>
+            {s.url && onCast && (
+              <button
+                disabled={busy}
+                className="icon source-cast"
+                aria-label={t('Diffuser sur un téléviseur')}
+                onClick={() => onCast(s)}
+              >
+                <Cast />
+              </button>
+            )}
+            {s.url && (
+              <button
+                disabled={busy}
+                className="icon source-download"
+                aria-label={t('Télécharger') + ' · ' + (s.name || t('Source'))}
+                onClick={() => onDownload(s)}
+              >
+                <Download />
+              </button>
+            )}
+          </article>
+        ))}
+        {!visible.length && !loading && (
+          <div>
+            <p className="muted">{t('Aucune source pour ces filtres.')}</p>
+            <button
+              className="secondary"
+              onClick={() =>
+                update({ provider: 'all', quality: 'all', format: 'all', size: 'all' })
+              }
+            >
+              {t('Réinitialiser les filtres')}
+            </button>
+          </div>
+        )}
+      </div>
+      {selected && (
+        <div className="source-confirm">
+          {onCancel && (
+            <button className="secondary" onClick={onCancel}>
+              {t('Annuler')}
+            </button>
+          )}
+          <button className="primary" disabled={busy} onClick={() => onPlay(selected.stream)}>
+            <Play />
+            {selected.quality
+              ? t(resume ? 'Reprendre en {quality}' : 'Lire en {quality}', {
+                  quality: selected.quality === '2160p' ? '4K' : selected.quality,
+                })
+              : t(resume ? 'Reprendre' : 'Regarder')}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SourceReliability({ value }: { value?: import('./source-health').SourceStatus }) {
+  if (!value) return null
+  const { percent, probe, failed } = value
+  const status = failed
+    ? t('Source instable')
+    : probe?.status === 'slow'
+      ? t('Réponse lente')
+      : undefined
+  const parts = [
+    status,
+    percent != null ? t('Fiabilité {n} %', { n: percent }) : null,
+    probe?.status === 'ready' ? probe.ms + ' ms' : null,
+  ].filter(Boolean)
+  return parts.length ? (
+    <small className="stream-reliability" data-warning={status ? true : undefined}>
+      {parts.join(' · ')}
+    </small>
+  ) : null
+}

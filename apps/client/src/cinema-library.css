@@ -32,7 +32,7 @@
 .collection-covers small {color:#e1e5eb}
 .collection-covers .all-titles small {color:var(--caption)}
 .library-subhead {margin:32px 0 12px}
-.library-subhead button,.selectable-poster .remaining {display:none}
+.library-subhead > button.icon,.selectable-poster .remaining {display:none}
 .selectable-poster {position:relative}
 .selectable-poster .episodes-remaining {position:absolute;top:8px;left:8px;z-index:2;display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;background:#070a0dcc;backdrop-filter:blur(8px);border:1px solid #ffffff24;color:#f5f7fa;font-size:.72rem;font-weight:700;letter-spacing:.01em;line-height:1.2;white-space:nowrap;pointer-events:none}
 .release-layout {display:grid;grid-template-columns:clamp(310px,29vw,456px) 1fr;gap:5%;align-items:start}
@@ -106,7 +106,7 @@
 }
 @media(max-width:799px) {
   .library-header-actions {display:none}
-  .library-subhead button {display:grid}
+  .library-subhead > button.icon {display:grid}
   .library-tools[data-expanded=false] {display:none}
   .library-tools .library-filters {display:flex;width:100%}
   .library-tools .choice {flex:1}

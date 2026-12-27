@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Maximize, Minimize, Minus, Square, Copy, X } from 'lucide-react'
 import { isDesktop } from './platform'
 import { t } from './i18n'
+
+// Browser and mobile renders need no window management code.
+const currentWindow = async () => (await import('@tauri-apps/api/window')).getCurrentWindow()
 
 export function DesktopShell({ children }: { children: ReactNode }) {
   const [maximized, setMaximized] = useState(false)
@@ -14,7 +16,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
     if (switching.current) return
     switching.current = true
     try {
-      const current = getCurrentWindow()
+      const current = await currentWindow()
       const next = !(await current.isFullscreen())
       await current.setFullscreen(next)
       setFullscreen(next)
@@ -28,25 +30,29 @@ export function DesktopShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isDesktop()) return
     document.documentElement.classList.add('desktop')
-    const current = getCurrentWindow()
-    const update = () => {
-      void current.isMaximized().then(setMaximized).catch(() => {})
-      void current.isFullscreen().then(setFullscreen).catch(() => {})
-    }
+    let active = true
     const keydown = (event: KeyboardEvent) => {
       if (event.key !== 'F11' || event.altKey || event.ctrlKey || event.metaKey) return
       event.preventDefault()
       if (!event.repeat) void toggleFullscreen()
     }
     window.addEventListener('keydown', keydown)
-    update()
-    const listener = current.onResized(update)
+    const listener = currentWindow().then(current => {
+      if (!active) return
+      const update = () => {
+        void current.isMaximized().then(value => { if (active) setMaximized(value) }).catch(() => {})
+        void current.isFullscreen().then(value => { if (active) setFullscreen(value) }).catch(() => {})
+      }
+      update()
+      return current.onResized(update)
+    }).catch(() => {})
     const observer = new MutationObserver(() => refreshLocale((n) => n + 1))
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] })
     return () => {
       window.removeEventListener('keydown', keydown)
       observer.disconnect()
-      listener.then((fn) => fn())
+      active = false
+      void listener.then(fn => fn?.())
       document.documentElement.classList.remove('desktop')
     }
   }, [toggleFullscreen])
@@ -68,7 +74,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
           <button
             aria-label={t('Réduire la fenêtre')}
             title={t('Réduire la fenêtre')}
-            onClick={() => action(() => getCurrentWindow().minimize())}
+            onClick={() => action(async () => (await currentWindow()).minimize())}
           >
             <Minus />
           </button>
@@ -76,7 +82,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
             disabled={fullscreen}
             aria-label={t(maximized ? 'Restaurer la fenêtre' : 'Agrandir la fenêtre')}
             title={t(maximized ? 'Restaurer la fenêtre' : 'Agrandir la fenêtre')}
-            onClick={() => action(() => getCurrentWindow().toggleMaximize())}
+            onClick={() => action(async () => (await currentWindow()).toggleMaximize())}
           >
             {maximized ? <Copy /> : <Square />}
           </button>
@@ -84,7 +90,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
             className="window-close"
             aria-label={t('Fermer la fenêtre')}
             title={t('Fermer la fenêtre')}
-            onClick={() => action(() => getCurrentWindow().close())}
+            onClick={() => action(async () => (await currentWindow()).close())}
           >
             <X />
           </button>

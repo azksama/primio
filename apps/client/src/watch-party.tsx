@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, Ellipsis, Link2, MessageCircle, Play, Send, X } from 'lucide-react'
+import { CalendarPlus,Signal,SignalMedium,SignalLow,ChevronRight, Ellipsis, Link2, MessageCircle, Play, Send, X } from 'lucide-react'
 import { api, isDesktop } from './platform'
 import { DialogShell } from './dialog-shell'
 import { t } from './i18n'
@@ -14,14 +14,34 @@ export type Room = {
   code: string; joinCode?:string; name: string; type: string; id: string; videoId: string; host: boolean
   started?:boolean; participants?: Participant[]; me?: string; readyCount?: number; waiting?: boolean
   revision?: number; lastMessage?: number; messages?: ChatLine[]
-  epoch?: number; lastReaction?: number; canSwitch?: boolean; private?: boolean
+  permanent?:boolean; epoch?: number; lastReaction?: number; canSwitch?: boolean; private?: boolean
   position: number; count: number; capacity: number; paused: boolean; advertise?: boolean
 }
 export type Invitation = { seed?: PartySeed; code?: string }
-export const partyRequest = (token: string, action: string, fields: object) =>
-  api<Room>('/account/party', 'POST', { action, protocol: 3, ...fields }, token)
+const latency=new Map<string,{ms:number;at:number}>()
+export async function partyRequest(token:string,action:string,fields:object){
+  const before=performance.now()
+  const code=(fields as {code?:string}).code
+  const previous=code&&latency.get(code)
+  const rtt=previous&&before-previous.at<15000?previous.ms:undefined
+  const room=await api<Room>('/account/party','POST',{action,protocol:3,...fields,rtt},token)
+  const at=performance.now()
+  if(room.code){
+    if(latency.size>=24)latency.clear()
+    latency.set(room.code,{ms:Math.min(10000,Math.max(1,Math.round(at-before))),at})
+  }else if(code&&action==='leave')latency.delete(code)
+  return room
+}
+export function Connection({rtt}:{rtt?:number}){
+  if(!rtt)return null
+  const Mark=rtt<120?Signal:rtt<300?SignalMedium:SignalLow
+  return <span className="party-ping" data-rating={rtt<120?'good':rtt<300?'fair':'slow'} title={t('Temps aller-retour du salon')}>
+    <Mark size={16} aria-hidden="true"/>{rtt} ms
+  </span>
+}
 
-export function WatchParty({ invite, token, presence, login, start, close, joinCircle }: {
+export function WatchParty({ invite, token, presence, login, start, close, joinCircle,plan }: {
+  plan?:(seed:PartySeed)=>void;
   joinCircle:(code:string)=>void; invite: Invitation; token: string; presence: boolean; login: () => void
   start: (room: Room, meta?: Meta) => void; close: () => void
 }) {
@@ -95,6 +115,8 @@ export function WatchParty({ invite, token, presence, login, start, close, joinC
       </label>}
       {(seed || room)&&<p className="party-tip">{t('Chacun choisit sa source. La lecture démarre quand tout le monde est prêt.')}</p>}
     </>}
+    {seed&&token&&!room&&plan&&<button className="secondary party-schedule" disabled={busy} onClick={()=>plan(seed)}>
+      <CalendarPlus/>{t('Programmer une séance')}</button>}
     {error && <small role="alert">{error}</small>}
     <button className="primary" disabled={busy || (!!token && !seed && !room && !code&&!circle)} onClick={() => void action()}>
       {!token ? <ChevronRight/> : room ? <Play/> : seed ? <Link2/> : null}
@@ -106,7 +128,7 @@ export function WatchParty({ invite, token, presence, login, start, close, joinC
 
 type Participant = {
   id: string; name: string; host: boolean; control: boolean; eligible: boolean
-  prepared?:boolean; state: 'choosing' | 'loading' | 'ready'
+  rtt?:number; prepared?:boolean; state: 'choosing' | 'loading' | 'ready'
 }
 type ChatLine = { id: number; name: string; author: string; text: string }
 
@@ -165,7 +187,7 @@ export function PartyLobby({ room, token, active = true, showMembers = false }: 
     {offline && <small role="status">{t('Reconnexion…')}</small>}
     {expanded && <>
       {snapshot.participants.map(p => <div key={p.id} className="party-person">
-        <div><b>{p.name}{p.id === snapshot.me && ' · '+t('Vous')}</b>
+        <div><b>{p.name}{p.id === snapshot.me && ' · '+t('Vous')}</b> <Connection rtt={p.rtt}/>
           <small>{p.host && t('Hôte')+' · '}{p.control && t('Contrôle')+' · '}
             {p.state === 'ready' ? t('Prêt') : p.state === 'loading' ? t('Chargement') : t('Choix de la source')}</small>
         </div>

@@ -114,35 +114,60 @@ export function parseDiscoveryQuery(input: string): {
     .trim()
   return { query: similar ?? query, filters, similar }
 }
-export function fuzzyScore(text: string, query: string) {
-  const a = normalize(text),
-    b = normalize(query)
-  if (!b) return 1
-  if (a === b) return 100
-  if (a.startsWith(b)) return 90
-  if (a.includes(b)) return 75
-  const words = a.split(' ')
-  return b.split(' ').every((q) =>
-    words.some((w) => {
-      if (w.startsWith(q)) return true
-      if (Math.abs(w.length - q.length) > 2) return false
-      let row = Array.from({ length: q.length + 1 }, (_, i) => i)
-      for (let i = 1; i <= w.length; i++) {
-        const next = [i]
-        for (let j = 1; j <= q.length; j++)
-          next[j] = Math.min(
-            next[j - 1] + 1,
-            row[j] + 1,
-            row[j - 1] + Number(w[i - 1] !== q[j - 1]),
-          )
-        row = next
-      }
-      return row[q.length] <= (q.length >= 7 ? 2 : q.length >= 4 ? 1 : 0)
-    }),
-  )
-    ? 50
-    : 0
+function closeWord(word:string,q:string) {
+  if(word.startsWith(q))return true
+  const tolerance=q.length>=7?2:q.length>=4?1:0
+  if(!tolerance||Math.abs(word.length-q.length)>tolerance)return false
+  if(word.length===q.length){
+    let x=0
+    while(x<q.length&&q[x]===word[x])x++
+    if(x+1<q.length&&q[x]===word[x+1]&&q[x+1]===word[x]&&q.slice(x+2)===word.slice(x+2))return true
+  }
+  // With at most two edits, only cells close to the diagonal can be useful.
+  let previous=new Uint16Array(q.length+1),next=new Uint16Array(q.length+1)
+  for(let i=0;i<=q.length;i++)previous[i]=i
+  for(let i=1;i<=word.length;i++){
+    const left=Math.max(1,i-tolerance),right=Math.min(q.length,i+tolerance)
+    next[0]=i
+    if(left>1)next[left-1]=tolerance+1
+    let best=tolerance+1
+    for(let j=left;j<=right;j++){
+      next[j]=Math.min(next[j-1]+1,previous[j]+1,previous[j-1]+Number(word[i-1]!==q[j-1]))
+      if(next[j]<best)best=next[j]
+    }
+    if(best>tolerance)return false
+    if(right<q.length)next[right+1]=tolerance+1
+    const swap=next;next=previous;previous=swap
+  }
+  return previous[q.length]<=tolerance
 }
+// One set of candidate words is shared by the cast, titles and crews in a single lookup.
+export function fuzzyMatcher(query:string,prepared?:Map<string,string>){
+  const b=normalize(query),joined=b.replaceAll(' ','')
+  const parts=b.split(' ').map(q=>({q,seen:new Map<string,boolean>()}))
+  return (text:string)=>{
+    if(!b)return 1
+    let a=prepared?.get(text)
+    if(a===undefined){
+      a=normalize(text)
+      if(prepared&&prepared.size<40000)prepared.set(text,a)
+    }
+    if(a===b)return 100
+    if(a.startsWith(b))return 90
+    if(a.includes(b))return 75
+    if(joined.length>=4&&(a.includes(' ')||b.includes(' '))&&a.replaceAll(' ','').includes(joined))return 68
+    const words=a.split(' ')
+    return parts.every(({q,seen})=>words.some(w=>{
+      let value=seen.get(w)
+      if(value===undefined){
+        value=closeWord(w,q)
+        if(seen.size<12000)seen.set(w,value)
+      }
+      return value
+    }))?50:0
+  }
+}
+export function fuzzyScore(text:string,query:string){return fuzzyMatcher(query)(text)}
 export function affinity(candidate: Meta, seeds: Meta[], mood = 'similar') {
   let score = 0
   const reasons: string[] = []
@@ -181,6 +206,8 @@ export async function discoveryPool(
   requireSuccess = false,
   preview?: (items: Meta[]) => void,
   onComplete?: () => void,
+  signal?: AbortSignal,
+  lane?: import('./addon-queue').Lane,
 ): Promise<Meta[]> {
   const types = type && type !== 'all' ? [type] : ['movie', 'series', 'anime']
   const targets = types.flatMap((kind) =>
@@ -198,6 +225,7 @@ export async function discoveryPool(
           target.catalog.id,
           query ? { search: query } : undefined,
           (!!query && !!preview) || (type === 'anime' && !!target.anime),
+          signal, lane,
         )
       )
         .slice(0, 100)

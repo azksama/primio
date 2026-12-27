@@ -30,3 +30,7 @@ Avant une redistribution publique stable, reproduire et archiver les sources cor
 ## Language flags
 
 Flag assets from [flag-icons](https://github.com/lipis/flag-icons), MIT License. License included in `apps/client/public/flags/LICENSE`.
+
+## Identifiants locaux
+
+Les préférences de lecture utilisent [@noble/hashes](https://github.com/paulmillr/noble-hashes) pour calculer des empreintes SHA-256. La [licence MIT](apps/client/public/licenses/noble-hashes-LICENSE.txt) est incluse dans les ressources de Primio.

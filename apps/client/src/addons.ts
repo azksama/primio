@@ -1,3 +1,6 @@
+import { clearIdentities } from './source-identity'
+import { catalogSlot } from './catalog-cache'
+import { addonQueue, cancelled, type Lane } from './addon-queue'
 import { correctAnimeDates } from './anime-dates'
 import { parseAddonMeta, parseAddonStream, parseAddonSubtitles, validManifest } from './addon-responses'
 import { isAnime, isAnimation } from './preferences'
@@ -23,10 +26,31 @@ export function manifestUrl(input: string): string {
     url.pathname = url.pathname.replace(/\/$/, '') + '/manifest.json'
   return url.href
 }
-export async function json<T>(url: string): Promise<T> {
-  if (isTauri()) return invoke<T>('fetch_json', { url })
+export function json<T>(url: string, lane:Lane='detail',signal?:AbortSignal): Promise<T> {
+  const host=new URL(url).origin
+  return addonQueue.schedule(host,lane,()=>readJson<T>(url,signal),signal)
+}
+async function readJson<T>(url:string,signal?:AbortSignal):Promise<T> {
+  if(isTauri()){
+    if(!signal)return invoke<T>('fetch_json',{url})
+    const requestId=crypto.randomUUID()
+    // Release the queue slot as soon as the bridge accepts cancellation. A
+    // delayed IPC response must not stall the user's next search.
+    return new Promise<T>((resolve, reject) => {
+      const cancel = () => {
+        void invoke('cancel_fetch', {requestId}).then(
+          () => reject(cancelled()), () => reject(cancelled()),
+        )
+      }
+      signal.addEventListener('abort',cancel,{once:true})
+      invoke<T>('fetch_json',{url,requestId})
+        .then(resolve,reject)
+        .finally(()=>signal.removeEventListener('abort',cancel))
+    })
+  }
+  const timeout=AbortSignal.timeout(15000)
   const response = await fetch(url, {
-    signal: AbortSignal.timeout(15000),
+    signal: signal ? AbortSignal.any([signal,timeout]) : timeout,
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
   })
@@ -86,28 +110,65 @@ export function resourceUrl(
     '.json'
   )
 }
-export type CatalogPage = Meta[] & { receivedCount?: number }
+export type CatalogPage = Meta[] & { receivedCount?: number; stale?:boolean }
 // The same shelf may be requested by both the hero and the list. Only
 // concurrent reads share work. A retry or a new context always reads afresh.
-const catalogs = new Map<string, Promise<CatalogPage>>()
-let generation = 0
-let catalogContext = 0
-export async function catalog(a: Addon, type: string, id: string, extra?: Record<string, string>, animePreview = false): Promise<CatalogPage> {
-  const url = resourceUrl(a, 'catalog', type, id, extra)
-  const key = JSON.stringify([url, animePreview, a.enabled, a.manifest.version, a.manifest.types, a.manifest.idPrefixes, a.manifest.resources])
-  const existing = catalogs.get(key)
-  if (existing) return existing
-  const request = loadCatalog(a, url, animePreview, generation, catalogContext)
-  catalogs.set(key, request)
-  try {
-    return await request
-  } finally {
-    if (catalogs.get(key) === request) catalogs.delete(key)
-  }
+type SharedRead<T>={request:Promise<T>; controller:AbortController; readers:number}
+type CatalogRead=SharedRead<CatalogPage>
+function subscribe<T>(read:SharedRead<T>,signal:AbortSignal|undefined,pending:()=>boolean,drop:()=>void){
+  // One consumer leaving must not cancel another view's in-flight result.
+  read.readers++
+  return new Promise<T>((resolve,reject)=>{
+    let attached=true
+    const leave=()=>{
+      if(!attached)return
+      attached=false
+      signal?.removeEventListener('abort',cancel)
+      if(--read.readers===0&&pending()){
+        drop()
+        read.controller.abort()
+      }
+    }
+    const cancel=()=>{leave();reject(cancelled())}
+    signal?.addEventListener('abort',cancel,{once:true})
+    read.request.then(value=>{leave();resolve(value)},error=>{leave();reject(error)})
+  })
 }
 
-async function loadCatalog(a: Addon, url: string, animePreview: boolean, epoch: number, context: number): Promise<CatalogPage> {
-  const result = await json<{ metas?: unknown }>(url)
+
+const catalogs = new Map<string, CatalogRead>()
+let generation = 0
+let catalogContext = 0
+export async function catalog(a: Addon, type: string, id: string, extra?: Record<string, string>, animePreview = false, signal?:AbortSignal, lane?: Lane): Promise<CatalogPage> {
+  const url = resourceUrl(a, 'catalog', type, id, extra)
+  const key = JSON.stringify([url, animePreview, a.enabled, a.manifest.version, a.manifest.types, a.manifest.idPrefixes, a.manifest.resources])
+  if(signal?.aborted)throw cancelled()
+  let entry=catalogs.get(key)
+  if(!entry) {
+    const controller=new AbortController(), context=catalogContext,epoch=generation
+    const searching=!!extra && 'search' in extra
+    const cache=catalogSlot(key,searching)
+    const request=loadCatalog(a,url,animePreview,epoch,context,controller.signal,lane??(searching?'search':'catalog')).then(items=>{
+      if(!controller.signal.aborted&&epoch===generation)cache?.save(items)
+      return items
+    },async error=>{
+      if(context!==catalogContext)return []
+      if(!controller.signal.aborted&&epoch===generation&&cache){
+        const cached=await cache.read().catch(()=>undefined)
+        if(context!==catalogContext)return []
+        if(cached&&!controller.signal.aborted&&epoch===generation)return cached
+      }
+      throw error
+    }).finally(()=>{if(catalogs.get(key)?.controller===controller)catalogs.delete(key)})
+    entry={request,controller,readers:0}
+    catalogs.set(key,entry)
+  }
+  const read=entry
+  return subscribe(read,signal,()=>catalogs.get(key)===read,()=>catalogs.delete(key))
+}
+
+async function loadCatalog(a: Addon, url: string, animePreview: boolean, epoch: number, context: number, signal:AbortSignal,lane:Lane): Promise<CatalogPage> {
+  const result = await json<{ metas?: unknown }>(url,lane,signal)
   if (context !== catalogContext) return []
   if (!result || !Array.isArray(result.metas)) throw Error('Invalid catalog response')
   const metas = result.metas.flatMap(value => {
@@ -129,10 +190,10 @@ async function loadCatalog(a: Addon, url: string, animePreview: boolean, epoch: 
   let index = 0
   await Promise.all(
     Array.from({ length: Math.min(4, candidates.length) }, async () => {
-      while (index < candidates.length && epoch === generation) {
+      while (index < candidates.length && epoch === generation && !signal.aborted) {
         const meta = candidates[index++]
         try {
-          const result = await json<{ meta: Meta }>(resourceUrl(a, 'meta', meta.type, meta.id))
+          const result = await json<{ meta: Meta }>(resourceUrl(a, 'meta', meta.type, meta.id),'prefetch',signal)
           const enriched = parseAddonMeta(result.meta, meta)
           if (enriched && epoch === generation) classify({ ...meta, ...enriched })
         } catch {
@@ -145,7 +206,7 @@ async function loadCatalog(a: Addon, url: string, animePreview: boolean, epoch: 
   // Keep raw provider offsets when malformed entries were discarded.
   return Object.defineProperty(epoch === generation ? metas.map(classify) : metas, 'receivedCount', { value: result.metas.length })
 }
-async function datedMetadata(meta: Meta): Promise<Meta> {
+async function datedMetadata(meta: Meta,lane?:Lane,signal?:AbortSignal): Promise<Meta> {
   meta = classify(meta)
   if (!meta.videos?.length) return meta
   if (!/^kitsu:\d+$/.test(meta.id))
@@ -163,14 +224,14 @@ async function datedMetadata(meta: Meta): Promise<Meta> {
   try {
     const result = await json<{
       data: { attributes: { number: number; airdate: string | null } }[]
-    }>(`https://kitsu.io/api/edge/anime/${meta.id.split(':')[1]}/episodes?page[limit]=20`)
+    }>(`https://kitsu.io/api/edge/anime/${meta.id.split(':')[1]}/episodes?page[limit]=20`,lane,signal)
     result.data.forEach((v) => dates.set(v.attributes.number, v.attributes.airdate))
   } catch {}
   return correctAnimeDates(meta, dates)
 }
 const metadataCache = new Map<
   string,
-  { at: number; value?: Meta; promise?: Promise<Meta>; listeners: Set<(m: Meta) => void> }
+  { at: number; value?: Meta; read?: SharedRead<Meta>; listeners: Set<(m: Meta) => void> }
 >()
 const meaningful = (value: unknown) =>
   value !== undefined &&
@@ -210,10 +271,16 @@ export function clearMetadataCache({ keepCatalogSubscribers = false } = {}) {
   // A manual detail purge must not turn a live shelf into an empty result.
   // Never reuse its requests or write to the new cache. An account, language
   // or provider change also invalidates delivery to previous subscribers.
-  if (!keepCatalogSubscribers) catalogContext++
+  if (!keepCatalogSubscribers) {
+    catalogContext++
+    for(const entry of catalogs.values())entry.controller.abort()
+    addonQueue.clearHealth()
+    clearIdentities()
+  }
   generation++
   catalogs.clear()
   animeIds.clear()
+  for(const entry of metadataCache.values())entry.read?.controller.abort()
   metadataCache.clear()
 }
 export function metadataKey(addons: Addon[], meta: Meta) {
@@ -239,8 +306,9 @@ export function cachedMetadata(addons: Addon[], meta: Meta) {
 export async function metadata(
   addons: Addon[],
   meta: Meta,
-  options: { refresh?: boolean; verifyOrigin?: boolean; onUpdate?: (m: Meta) => void } = {},
+  options: { refresh?: boolean; verifyOrigin?: boolean; signal?:AbortSignal;lane?:Lane; onUpdate?: (m: Meta) => void } = {},
 ): Promise<Meta> {
+  if(options.signal?.aborted)throw cancelled()
   // A prior library snapshot may have supplied its own country or genres.
   // Cache provider-only evidence separately for recommendation eligibility.
   const key = (options.verifyOrigin ? 'origin:' : '') + metadataKey(addons, meta)
@@ -258,24 +326,26 @@ export async function metadata(
   if (options.onUpdate) entry.listeners.add(options.onUpdate)
   const current = entry
   const active = () => metadataCache.get(key) === current
-  const cancelled = () => ({ ...meta, metadataStatus: 'unavailable' as const })
-  if (!entry.promise)
-    entry.promise = (async () => {
+  const unavailable = () => ({ ...meta, metadataStatus: 'unavailable' as const })
+  if (!entry.read) {
+    const controller=new AbortController()
+    const lane=options.lane??'detail'
+    const request = (async () => {
       let base: Meta = options.verifyOrigin ? { id: meta.id, name: meta.name, type: meta.type } : meta
       if (/^mal:\d+$/.test(meta.id)) {
         try {
           const mapped = await json<{
             data: { relationships: { item: { data: { id: string } } } }[]
           }>(
-            `https://kitsu.io/api/edge/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=${meta.id.slice(4)}`,
+            `https://kitsu.io/api/edge/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=${meta.id.slice(4)}`,lane,controller.signal,
           )
           const id = mapped.data?.[0]?.relationships.item.data.id
-          if (!active()) return cancelled()
+          if (!active()) return unavailable()
           if (id)
             return metadata(addons, { ...meta, id: 'kitsu:' + id, category: 'anime' }, options)
         } catch {}
       }
-      if (!active()) return cancelled()
+      if (!active()) return unavailable()
       const eligible = addons.filter((a) => supports(a, 'meta', meta.type, meta.id))
       const urls = [...new Set(eligible.map((a) => resourceUrl(a, 'meta', meta.type, meta.id)))]
       if (/^kitsu:\d+$/.test(meta.id)) {
@@ -308,7 +378,7 @@ export async function metadata(
       for (let offset = 0; offset < urls.length; offset += 4) {
         await Promise.allSettled(
           urls.slice(offset, offset + 4).map(async (url, i) => {
-            const r = await json<{ meta: Meta }>(url)
+            const r = await json<{ meta: Meta }>(url,lane,controller.signal)
             if (!active()) return
             const clean = parseAddonMeta(r?.meta, meta)
             if (!clean) return
@@ -320,32 +390,40 @@ export async function metadata(
             }
           }),
         )
-        if (!active()) return cancelled()
+        if (!active()) return unavailable()
         latest = combine()
         if (sufficientMetadata(latest) && latest.cast?.length && latest.director?.length)
           break
       }
-      const result = await datedMetadata(latest ?? combine())
-      if (!active()) return cancelled()
+      const result = await datedMetadata(latest ?? combine(),lane,controller.signal)
+      if (!active()) return unavailable()
       if (received) {
         current.value = result
         current.at = Date.now()
       }
       return result
     })().finally(() => {
-      current.promise = undefined
+      current.read = undefined
       if (!active()) return
       // An unsuccessful refresh must neither evict a valid entry nor extend its TTL.
       if (!current.value) metadataCache.delete(key)
       if (metadataCache.size > 150) {
         for (const [id, item] of metadataCache) {
-          if (!item.promise) metadataCache.delete(id)
+          if (!item.read) metadataCache.delete(id)
           if (metadataCache.size <= 150) break
         }
       }
     })
+    entry.read={request,controller,readers:0}
+  }
+  const operation=entry.read
   try {
-    return await entry.promise
+    return await subscribe(operation,options.signal,()=>active()&&current.read===operation,()=>{
+      // A new reader must never attach to an aborted task. Keep any old value
+      // at its original timestamp when a forced refresh loses its last reader.
+      if(current.value)metadataCache.set(key,{at:current.at,value:current.value,listeners:new Set()})
+      else metadataCache.delete(key)
+    })
   } finally {
     if (options.onUpdate) entry.listeners.delete(options.onUpdate)
   }
@@ -357,7 +435,7 @@ export type StreamResults = {
   pending: number
   groups: { key: string; name: string; pending: boolean; failed: boolean }[]
 }
-export async function streams(addons: Addon[], type: string, id: string, onUpdate?: (result: StreamResults) => void) {
+export async function streams(addons: Addon[], type: string, id: string, onUpdate?: (result: StreamResults) => void,signal?:AbortSignal) {
   const eligible = addons.filter((x) => supports(x, 'stream', type, id))
   // Slots stay in configured priority order, regardless of network response order.
   const slots = eligible.map((a) => ({ key: a.url, name: a.manifest.name, pending: true, failed: false, items: [] as Stream[] }))
@@ -369,7 +447,7 @@ export async function streams(addons: Addon[], type: string, id: string, onUpdat
   onUpdate?.(snapshot())
   await Promise.all(slots.map(async (slot, index) => {
     try {
-      const result = await json<{ streams?: Stream[] }>(resourceUrl(eligible[index], 'stream', type, id))
+      const result = await json<{ streams?: Stream[] }>(resourceUrl(eligible[index], 'stream', type, id),'playback',signal)
       if (!Array.isArray(result.streams)) throw Error('Invalid stream response')
       slot.items = result.streams.flatMap((value, i) => {
         const stream = parseAddonStream(value)
@@ -384,7 +462,7 @@ export async function subtitles(addons: Addon[], type: string, id: string): Prom
   const results = await Promise.allSettled(
     addons
       .filter((x) => supports(x, 'subtitles', type, id))
-      .map((a) => json<{ subtitles: Subtitle[] }>(resourceUrl(a, 'subtitles', type, id))),
+      .map((a) => json<{ subtitles: Subtitle[] }>(resourceUrl(a, 'subtitles', type, id),'playback')),
   )
   return results.flatMap(r => r.status === 'fulfilled' ? parseAddonSubtitles(r.value?.subtitles) : [])
 }

@@ -151,6 +151,7 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
     setMetas([])
     setLoading(true)
     setFailed(false)
+    const controller = new AbortController()
     const queue = state.library.filter((m) => m.type !== 'movie')
     const current = cache
     const force = refresh !== appliedRefresh.current
@@ -171,7 +172,7 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
         try {
           const fresh = stored && Date.now() - stored.time < 6 * 3600000
           const hit = fresh && !force
-          const full = hit ? stored.meta : await metadata(addons, m, { refresh: force })
+          const full = hit ? stored.meta : await metadata(addons, m, { refresh: force, lane:'calendar', signal:controller.signal })
           if (!active || current !== cache) return
           const failed = full.metadataStatus === 'unavailable'
           if (failed) setFailed(true)
@@ -191,7 +192,8 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
         }
       }
     }
-    void Promise.all(Array.from({ length: 3 }, work)).finally(() => {
+    // Submit background scans after visible catalogues have entered the queue.
+    void Promise.resolve().then(()=>Promise.all(Array.from({ length: 3 }, work))).finally(() => {
       if (active) {
         if (pending !== undefined) {
           clearTimeout(pending)
@@ -217,6 +219,7 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
       .catch(() => {})
     return () => {
       active = false
+      controller.abort()
       clearTimeout(pending)
     }
   }, [signature, ready, scope, refresh])

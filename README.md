@@ -1,14 +1,16 @@
 # Primio
 
-Lecteur multimédia pour Android et Windows : catalogues Stremio, profils, bibliothèque, reprise et lecture libmpv.
+Primio réunit des catalogues, des profils et une bibliothèque sur Android, Android TV et Windows. Le lecteur utilise libmpv.
 
 - [Télécharger l’application](https://primio.azks.fr)
 - [Versions Android et Windows](https://github.com/azksama/primio/releases)
+- [Nouveautés et guide de la préversion 1.9](docs/RELEASE-1.9.0-preview.1.md)
+- [Installer l’extension Collections pour Chrome et Firefox](apps/extension)
 - [Créer un plugin Primio](docs/PLUGINS.md)
 - [SDK TypeScript](packages/sdk) · [SDK Rust](packages/native-sdk) · [Intro Skipper](packages/intro-skipper)
 - [Compatibilité Stremio](docs/STREMIO-COMPATIBILITY.md)
 
-Version officielle : [Primio 1.0.3](docs/RELEASE-1.0.3.md). Le [magasin communautaire](https://primio.azks.fr/plugins) alimente aussi le catalogue intégré à l’application.
+La [version stable](https://github.com/azksama/primio/releases/latest) et les [préversions](https://github.com/azksama/primio/releases) sont distribuées séparément. Le [magasin communautaire](https://primio.azks.fr/plugins) alimente aussi le catalogue intégré à l’application.
 
 ## Développement
 

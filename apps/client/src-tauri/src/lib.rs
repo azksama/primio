@@ -17,6 +17,8 @@ mod party;
 mod playback_sync;
 #[cfg(target_os = "android")]
 mod player;
+mod provider_reads;
+mod stream_warmup;
 mod subtitle_fonts;
 mod updates;
 use serde::{Deserialize, Serialize};
@@ -144,8 +146,17 @@ async fn voice_search(app: tauri::AppHandle, language: String) -> Result<String,
     }
 }
 #[tauri::command]
-async fn fetch_json(url: String) -> Result<Value, String> {
-    let mut response = network::fetch_json(&url).await?;
+fn cancel_fetch(request_id: String) {
+    provider_reads::cancel(request_id);
+}
+
+#[tauri::command]
+async fn fetch_json(url: String, request_id: Option<String>) -> Result<Value, String> {
+    let mut response = if let Some(id) = request_id {
+        provider_reads::run(id, network::fetch_json(&url)).await?
+    } else {
+        network::fetch_json(&url).await?
+    };
     for extension in extensions::registry() {
         response = extension.resource(&url, response)?;
     }
@@ -280,6 +291,14 @@ fn writable_storage_key(key: &str) -> bool {
         "startupProfile",
         "downloadPolicy",
         "smartDownloads",
+        "profileTools",
+        "homeSnapshot",
+        "catalogPages",
+        "searchHistory",
+        "libraryBin",
+        "sourceHealth",
+        "tasteMemory",
+        "familyRules",
         "metadataCredentials",
         "discordConfig",
         "updateChannel",
@@ -402,11 +421,21 @@ async fn play_media(
     for s in &subtitles {
         network::validate_media(&s.url)?;
     }
+    let extra: Value = serde_json::from_str(&player_extra).unwrap_or_default();
+    let key = if !external && headers.is_empty() && position < 1.0 {
+        extra["warmKey"].as_str()
+    } else {
+        None
+    };
+    let session = extra["mediaSession"].as_str();
+    let url = stream_warmup::attach(&url, key, session)
+        .await
+        .unwrap_or(url);
     mobile_call(
         &app,
         "play",
         json!({"url":url,"title":title,"external":external,"position":position.max(0.0),"progressContext":progress_context,"playerExtra":player_extra,"headers":headers,"subtitles":subtitles,"language":language,"showSubtitles":show_subtitles,"subtitleLanguage":subtitle_language,"seekBackward":seek_backward.clamp(5,60),"seekForward":seek_forward.clamp(5,60),"subtitleSize":subtitle_size.clamp(24,72),"playbackSpeed":playback_speed.clamp(0.5,2.0),"hardwareDecoding":hardware_decoding,"cacheSizeGb":cache_size_gb.clamp(0.0,10.0),"skipSegments":skip_segments,"autoSkipIntro":auto_skip_intro}),
-    )?;
+    ).inspect_err(|_|stream_warmup::close(session))?;
     Ok(())
 }
 #[tauri::command]
@@ -434,11 +463,9 @@ fn set_theme(app: tauri::AppHandle, theme: String) -> Result<(), String> {
 async fn wifi_connection() -> bool {
     #[cfg(target_os = "windows")]
     {
-        return tauri::async_runtime::spawn_blocking(|| {
-            use std::os::windows::process::CommandExt;
-            let check = r#"$ErrorActionPreference='Stop'; $p=[Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType=WindowsRuntime]::GetInternetConnectionProfile(); if($p -and $p.IsWlanConnectionProfile){exit 0}; exit 1"#;
-            std::process::Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",check]).creation_flags(0x08000000).output().is_ok_and(|r| r.status.success())
-        }).await.unwrap_or(false);
+        return tauri::async_runtime::spawn_blocking(desktop_downloads::wifi)
+            .await
+            .unwrap_or(false);
     }
     #[cfg(not(target_os = "windows"))]
     false
@@ -463,6 +490,53 @@ async fn download_start(
 #[tauri::command]
 async fn download_list(app: tauri::AppHandle) -> Result<Value, String> {
     mobile_call(&app, "downloadList", json!({}))
+}
+#[tauri::command]
+async fn private_audio(app: tauri::AppHandle, payload: Value) -> Result<Value, String> {
+    if !cfg!(target_os = "android")
+        || payload["id"].as_str().is_none_or(|v| v.len() != 36)
+        || payload.to_string().len() > 96000
+    {
+        return Err("Invalid receiver".into());
+    }
+    match payload["action"].as_str() {
+        Some("start") => {
+            let url = network::validate_media(payload["url"].as_str().ok_or("Missing source")?)?;
+            if url.scheme() != "https" {
+                return Err("Use an HTTPS source".into());
+            }
+            network::validate_headers(
+                &serde_json::from_value(payload["headers"].clone())
+                    .map_err(|_| "Invalid headers")?,
+            )?;
+        }
+        Some("sync" | "stop") => {}
+        _ => return Err("Invalid receiver command".into()),
+    }
+    mobile_call(&app, "privateAudio", json!({"text":payload.to_string()}))
+}
+#[tauri::command]
+async fn inspect_download(
+    app: tauri::AppHandle,
+    id: String,
+    profile_id: String,
+    account_id: String,
+) -> Result<Value, String> {
+    static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    let permit = LIMIT.acquire().await.map_err(|_| "Inspection cancelled")?;
+    if id.is_empty() || id.len() > 80 || account_id.is_empty() || profile_id.is_empty() {
+        return Err("Invalid download".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _hold = permit;
+        mobile_call(
+            &app,
+            "inspectDownload",
+            json!({"id":id,"profileId":profile_id,"accountId":account_id}),
+        )
+    })
+    .await
+    .map_err(|_| "Inspection unavailable")?
 }
 #[tauri::command]
 async fn download_remove(app: tauri::AppHandle, id: String) -> Result<Value, String> {
@@ -563,7 +637,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             subtitle_fonts::prepare_subtitle_font,
             subtitle_fonts::remove_subtitle_font,
+            stream_warmup::probe_stream,
+            stream_warmup::warm_episode,
+            stream_warmup::unmetered_connection,
             fetch_json,
+            cancel_fetch,
             voice_search,
             voice_reply,
             stop_dictation,
@@ -593,6 +671,8 @@ pub fn run() {
             wifi_connection,
             download_start,
             download_list,
+            inspect_download,
+            private_audio,
             download_remove,
             play_download,
             copy_text

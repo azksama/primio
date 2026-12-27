@@ -1,6 +1,6 @@
 [package]
 name = "primio"
-version = "1.8.1"
+version = "1.9.0"
 description = "Primio streaming client"
 edition = "2021"
 license = "MIT"
@@ -27,8 +27,12 @@ roxmltree = "0.20"
 libmpv2 = { version = "6", default-features = false }
 jni = "0.21"
 libc = "0.2"
+# The crate's pregenerated layouts use 64-bit pointers. Bind the real NDK
+# headers for Android TV devices with a 32-bit userspace.
+[target.'cfg(all(target_os = "android", target_pointer_width = "32"))'.dependencies]
+libmpv2-sys = { version = "4.0.1", features = ["use-bindgen"] }
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 windows = { version = "0.61", features = ["Networking_Connectivity"] }
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-opener = "2"

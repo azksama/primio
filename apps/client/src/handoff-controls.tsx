@@ -1,3 +1,5 @@
+import { PrivateListening } from './private-listening'
+import type { Addon } from './types'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   ChevronDown,
@@ -31,6 +33,7 @@ type HandoffControlsProps = {
   remote: RemotePlayback
   profileId: string
   token: string
+  addons?:Addon[]
   aboveMenu?: boolean
   onResume: (remote: RemotePlayback, otherAction: OtherDeviceAction) => void
   onDismiss: (session: string) => void
@@ -56,7 +59,7 @@ export function HandoffControls({
   remote,
   profileId,
   token,
-  aboveMenu,
+  aboveMenu,addons,
   onResume,
   onDismiss,
 }: HandoffControlsProps) {
@@ -332,6 +335,7 @@ export function HandoffControls({
               </button>
             )}
           </div>
+          {addons&&<PrivateListening addons={addons} token={token} profileId={profileId} remote={remote}/>}
           <div className="remote-volume">
             <button type="button" onClick={() => send({ type: 'mute' })}>
               <VolumeX size={18} aria-hidden="true" />

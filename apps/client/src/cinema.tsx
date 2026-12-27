@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, Bell, Bookmark, CalendarDays, ChevronDown, ChevronRight, Compass,
   Blocks, Download, History, House, Puzzle, Search, Settings, Users, X } from 'lucide-react'
 import { t } from './i18n'
@@ -22,6 +22,7 @@ export function Brand() {
 type Destination = 'home' | 'explore' | 'library' | 'calendar' | 'settings' | 'notifications' |
   'downloads' | 'history' | 'plugins' | 'addons'
 interface NavigationProps {
+  tv?:boolean
   page: string
   tab: string
   profile: {name: string; avatar?: string}
@@ -34,10 +35,11 @@ interface NavigationProps {
   search: () => void
   quickAccess: () => void
 }
-export function Navigation({ page, tab, profile, navigate, profiles, back, circleName, circles, pendingInvites, search, quickAccess }: NavigationProps) {
+export function Navigation({ tv, page, tab, profile, navigate, profiles, back, circleName, circles, pendingInvites, search, quickAccess }: NavigationProps) {
   const [open, setOpen] = useState(false)
   const pill = useSyncExternalStore(observeWidth,()=>isAndroid() || matchMedia(compact).matches)
   const main = !pill || ['home', 'explore', 'library', 'calendar', 'anime'].includes(page)
+  if(tv)return <TvNavigation {...{page,tab,profile,navigate,profiles,back,circleName,circles,pendingInvites,search,quickAccess}}/>
   const avatar = <img className="nav-avatar" src={avatarUrl(profile.avatar)} alt="" />
   return (
     <>
@@ -79,6 +81,38 @@ export function Navigation({ page, tab, profile, navigate, profiles, back, circl
   )
 }
 
+function TvNavigation({page,tab,profile,navigate,profiles,search,circles,quickAccess,pendingInvites}: NavigationProps) {
+  const [time,setTime]=useState(()=>new Date())
+  useEffect(()=>{
+    const timer=setInterval(()=>setTime(new Date()),15000)
+    return ()=>clearInterval(timer)
+  },[])
+  const entries = [
+    [Search, 'search', t('Rechercher'),search],
+    [House, 'home', t('Accueil'),()=>navigate('home')],
+    [Compass, 'explore', t('Explorer'),()=>navigate('explore')],
+    [Bookmark, 'library', t('Ma liste'),()=>navigate('library')],
+    [CalendarDays, 'calendar', t('Sorties'),()=>navigate('calendar')],
+    [Users, 'circles', t('Salons entre amis'),circles],
+    [Download, 'downloads', t('Téléchargements'),()=>navigate('downloads')],
+    [Settings, 'settings', t('Réglages'),()=>navigate('settings')],
+  ] as const
+  return <>
+    <nav className="tv-rail" aria-label={t('Navigation principale')}>
+      <button className="tv-brand" aria-label={page==='home'?t('Accès rapide'):t('Notifications')}
+        onClick={()=>page==='home'?quickAccess():navigate('notifications')} data-pending={pendingInvites||undefined}>
+        <img src="/brand/mark.svg" alt=""/><span>{page==='home'?t('Accès rapide'):t('Notifications')}</span>
+      </button>
+      {entries.map(([Icon,id,label,go])=><button key={id} aria-label={label} data-tv-home={id==='home'||undefined}
+        aria-current={tab===id?'page':undefined} onClick={go}><Icon/><span>{label}</span></button>)}
+      <button className="tv-avatar" aria-label={t('Changer de profil')} onClick={profiles}>
+        <img src={avatarUrl(profile.avatar)} alt=""/><span>{profile.name}</span>
+      </button>
+    </nav>
+    <time className="tv-time">{time.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false})}</time>
+  </>
+}
+
 // Measure after the typeface loads as letter counts are poor predictors
 // of line breaks (including single words and custom system fonts).
 export function BannerTitle({ title }: { title: string }) {
@@ -87,12 +121,9 @@ export function BannerTitle({ title }: { title: string }) {
     const el = ref.current!
     const copy = el.parentElement!
     let disposed = false
+    let measured = ''
     const fit = () => {
       if (disposed || !copy.clientWidth) return
-      el.style.removeProperty('font-size')
-      el.style.removeProperty('overflow-wrap')
-      let max = Math.floor(parseFloat(getComputedStyle(el).fontSize))
-      let min = Math.min(max, 18)
       const other = Array.from(copy.children).reduce((sum, child) => {
         const style = getComputedStyle(child)
         if (style.display === 'none') return sum
@@ -100,10 +131,25 @@ export function BannerTitle({ title }: { title: string }) {
           + parseFloat(style.marginTop) + parseFloat(style.marginBottom)
       }, 0)
       const available = Math.max(56, copy.clientHeight - other)
+      // The initial ResizeObserver delivery and font readiness often report
+      // the same layout. Read inputs together, before resetting the CSS size.
+      const font = getComputedStyle(el)
+      const inputs = [copy.clientWidth, available, innerWidth, innerHeight, font.fontFamily,
+        font.fontWeight, document.fonts.status, el.textContent].join('|')
+      if (inputs === measured) return
+      measured = inputs
+      el.style.removeProperty('font-size')
+      el.style.removeProperty('overflow-wrap')
+      const natural = parseFloat(getComputedStyle(el).fontSize)
+      const fits = (size:number) => el.scrollWidth <= el.clientWidth + 1 &&
+        el.scrollHeight <= Math.min(available, size * 2.2 + 2)
+      if (fits(natural)) return
+      let max = Math.floor(natural)
+      let min = Math.min(max, 18)
       while (min < max) {
         const size = Math.ceil((min + max) / 2)
         el.style.fontSize = size + 'px'
-        if (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= Math.min(available, size * 2.2 + 2)) min = size
+        if (fits(size)) min = size
         else max = size - 1
       }
       el.style.fontSize = min + 'px'
@@ -112,9 +158,15 @@ export function BannerTitle({ title }: { title: string }) {
     const observer = new ResizeObserver(fit)
     observer.observe(copy)
     for (const child of copy.children) if (child !== el) observer.observe(child)
-    fit()
-    void document.fonts.ready.then(fit)
-    return () => { disposed = true; observer.disconnect() }
+    // ResizeObserver delivers its first sample before painting. Reading sizes
+    // inside the mounting effect as well would force an extra synchronous layout.
+    const onFont = () => { measured=''; fit() }
+    document.fonts.addEventListener('loadingdone',onFont)
+    return () => {
+      disposed = true
+      observer.disconnect()
+      document.fonts.removeEventListener('loadingdone',onFont)
+    }
   }, [title])
   return <h1 className="serif" ref={ref} title={title}
     data-length={title.length > 24 ? 'long' : title.length > 11 ? 'medium' : 'short'}>{title}</h1>

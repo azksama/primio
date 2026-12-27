@@ -1,0 +1,633 @@
+/* TV composition. Keep distances proportional to a 1920 × 1080 safe area,
+   including TVs exposing a 960 × 540 web viewport. */
+html.tv-mode {
+  font-size: clamp(13px, 1.35vw, 32px);
+  --tv-edge: 10.85vw;
+  --tv-pad: 4vw;
+  --tv-gold: var(--accent-ui, #ffce58);
+}
+html.tv-mode body {
+  font-size: 1rem;
+}
+html.tv-mode .app.cinema {
+  --gutter: var(--tv-edge);
+  --nav: 0px;
+  --inset: 0px;
+  --content-columns: 6;
+  color: var(--text);
+  padding: 0;
+}
+html.tv-mode .app.cinema .page-slide {
+  padding: 0 0 7vh;
+  width: 100%;
+  margin: 0;
+}
+html.tv-mode
+  :is(
+    .desktop-titlebar,
+    .desktop-window-controls,
+    .dock-handle,
+    .desktop-shortcuts,
+    .nav-back,
+    .hero-pagination,
+    .cinema-nav,
+    .page-head .back-button,
+    .detail-toolbar .back-button,
+    .page-head .mobile-profile,
+    .page-head .nav-tools,
+    .quick-input kbd
+  ) {
+  display: none !important;
+}
+html.tv-mode
+  .app
+  :is(.page-head, .shelf, .page-content, .detail-body, .detail-sections, .preferences-page) {
+  padding-inline: var(--tv-edge) var(--tv-pad);
+  max-width: 100%;
+}
+html.tv-mode .app :is(.page-head, .page-content, .shelf) {
+  margin: 0;
+  width: 100%;
+}
+html.tv-mode .app .page-head {
+  padding-block: 5.8vh 2.2vh;
+  position: relative;
+  inset: auto;
+  min-height: 0;
+}
+html.tv-mode .page-slide main:not([hidden]) {
+  padding-top: 0;
+}
+html.tv-mode .app :is(.preferences-page .page-head, .preferences-page .page-content) {
+  padding-inline: 0;
+}
+html.tv-mode :is(h1, h2, .serif) {
+  text-wrap: balance;
+}
+html.tv-mode .app .page-head h1 {
+  font-size: 2rem;
+}
+html.tv-mode .app h2 {
+  font-size: 1.38rem;
+  line-height: 1.16;
+}
+html.tv-mode :is(.app, dialog) :is(button, input, select, textarea, a, [tabindex]) {
+  scroll-margin: 4vh 1vw;
+  transition:
+    background-color 0.12s,
+    color 0.12s,
+    opacity 0.12s;
+}
+html.tv-mode button {
+  min-height: 2.5rem;
+}
+html.tv-mode body :is(button, a, input, select, textarea, [tabindex]):focus {
+  outline: max(2px, 0.17vw) solid var(--tv-gold) !important;
+  outline-offset: max(2px, 0.18vw);
+  box-shadow: 0 0 0 0.24vw #0b0e12cc;
+  opacity: 1;
+}
+html.tv-mode :is(.poster-rail, .continue-grid, .episode-list, .related-titles, .cast-list) {
+  scroll-padding: 1.2vw;
+  scroll-snap-type: none;
+  scrollbar-width: none;
+  scroll-behavior: auto;
+}
+html.tv-mode .tv-rail {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 42;
+  width: 6.88vw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.3vh;
+  padding: 4.7vh 0;
+  background: linear-gradient(90deg, rgba(8, 10, 14, 0.91), rgba(8, 10, 14, 0.72));
+  backdrop-filter: blur(24px);
+  border-right: 1px solid #ffffff0f;
+  color: #c5c8cf;
+}
+html.tv-mode .tv-rail button {
+  width: min(3.8vw, 7.15vh);
+  height: min(3.8vw, 7.15vh);
+  min-height: 0;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  position: relative;
+  background: none;
+  color: inherit;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+}
+html.tv-mode .tv-rail button svg {
+  width: 1.75vw;
+  height: 1.75vw;
+  stroke-width: 1.85;
+}
+html.tv-mode .tv-rail button[aria-current] {
+  background: var(--tv-gold);
+  color: #111316;
+}
+html.tv-mode .tv-rail button.tv-brand {
+  margin-bottom: auto;
+}
+html.tv-mode .tv-rail button.tv-brand[data-pending]:after {
+  position: absolute;
+  content: '';
+  right: 5%;
+  top: 5%;
+  border-radius: 50%;
+  width: 0.55vw;
+  height: 0.55vw;
+  background: var(--tv-gold);
+}
+html.tv-mode .tv-brand img {
+  width: 2.27vw;
+  display: block;
+}
+html.tv-mode .tv-rail button.tv-avatar {
+  margin-top: auto;
+}
+html.tv-mode .tv-avatar img {
+  width: 82%;
+  height: 82%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+html.tv-mode .tv-rail button span {
+  display: none;
+}
+html.tv-mode .tv-rail button:focus span {
+  position: absolute;
+  display: block;
+  white-space: nowrap;
+  left: calc(100% + 1vw);
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.25;
+  color: #fafafa;
+  background: #12161cef;
+  padding: 0.54em 0.92em;
+  border-radius: 2rem;
+  box-shadow: 0 0.4rem 1rem #0005;
+}
+html.tv-mode .tv-time {
+  position: fixed;
+  top: 4.6vh;
+  right: var(--tv-pad);
+  color: #fff;
+  font-size: 1.04rem;
+  letter-spacing: 0.02em;
+  z-index: 6;
+  text-shadow: 0 2px 6px #000;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+html.tv-mode.scrolled .tv-time {
+  opacity: 0;
+}
+html.tv-mode .app.cinema .hero {
+  display: flex;
+  align-items: center;
+  height: 60.5vh;
+  min-height: 0;
+  padding: 9vh var(--tv-edge) 3.5vh;
+  background: none;
+  overflow: visible;
+}
+html.tv-mode .app.cinema .hero > .media-image,
+html.tv-mode .app.cinema .hero:after {
+  inset: 0 0 -19vh;
+  position: absolute;
+  width: 100%;
+  height: auto;
+}
+html.tv-mode .app.cinema .hero:after {
+  background:
+    linear-gradient(0deg, var(--background) 0%, transparent 42%),
+    linear-gradient(90deg, #090b10f7 1%, #090b10c9 29%, #090b1077 52%, transparent 85%);
+}
+html.tv-mode .app.cinema .hero .hero-copy {
+  height: 100%;
+  width: 51vw;
+  max-width: 100%;
+  align-items: flex-start;
+  text-align: left;
+  justify-content: center;
+  padding: 0;
+}
+html.tv-mode .app.cinema .hero .hero-copy h1.serif {
+  font-size: 6.25vw;
+  letter-spacing: -0.03em;
+  line-height: 0.98;
+  font-family: 'DM Sans Variable', sans-serif;
+  font-weight: 850;
+  margin: 0.25rem 0 0.48rem;
+  word-break: normal;
+  text-shadow: 0 4px 24px #0003;
+}
+html.tv-mode .app .hero .hero-copy .eyebrow {
+  color: var(--tv-gold);
+  font-size: 0.98rem;
+  line-height: 1.3;
+  font-weight: 650;
+}
+html.tv-mode .app .hero .hero-copy .hero-rating {
+  font-size: 0.93rem;
+  margin: 0;
+}
+html.tv-mode .app .hero .hero-copy p {
+  display: -webkit-box;
+  max-width: 43vw;
+  font-size: 1.14rem;
+  line-height: 1.35;
+  margin: 0.38em 0;
+  white-space: normal;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+html.tv-mode .app.cinema .hero-actions,
+html.tv-mode .app .detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 1vw;
+  width: auto;
+  flex-wrap: nowrap;
+  margin: 1.42vw 0 0.35vw;
+}
+html.tv-mode .app :is(.hero-actions, .detail-actions) button {
+  max-width: none;
+  min-width: 0;
+  width: auto;
+  height: 3.72vw;
+  min-height: 0;
+  display: inline-flex;
+  gap: 0.55rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0 1.65vw;
+  border-radius: 4vw;
+  opacity: 1;
+  font-size: 1.07rem;
+  white-space: nowrap;
+}
+html.tv-mode .app :is(.hero-actions, .detail-actions) button.icon {
+  width: 3.72vw;
+  padding: 0;
+  background: #ffffff1a;
+}
+html.tv-mode .app :is(.hero-actions, .detail-actions) button svg {
+  height: 1.25rem;
+  width: 1.25rem;
+}
+html.tv-mode .app .shelf {
+  position: relative;
+  padding-block: 0.5vh 2vh;
+}
+html.tv-mode .app .section-head {
+  margin: 0 0 1.1vh;
+  align-items: center;
+  min-height: 2rem;
+}
+html.tv-mode .app .section-head button {
+  font-size: 0.94rem;
+  min-height: 2rem;
+}
+html.tv-mode .app :is(.poster-rail, .continue-grid, .episode-list, .related-titles) {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 1.35vw;
+  overflow: auto hidden;
+  padding: 0.58vw;
+  margin: 0 -0.58vw;
+  width: auto;
+}
+html.tv-mode .app .continue-grid > .continue-entry,
+html.tv-mode .app .episode-list > * {
+  flex: 0 0 26.95vw;
+  width: 26.95vw;
+  min-width: 0;
+}
+html.tv-mode .app .continue-entry :is(.continue-card, .continue-art) {
+  width: 100%;
+  border-radius: 1vw;
+}
+html.tv-mode .app :is(.continue-entry, .episode-list, .poster) strong {
+  font-size: 1.03rem;
+}
+html.tv-mode .app :is(.poster-rail, .related-titles) > * {
+  flex: 0 0 13.04vw;
+  width: 13.04vw;
+  min-width: 0;
+}
+html.tv-mode .app.cinema main .poster-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  gap: 1.9vw 1.2vw;
+}
+html.tv-mode .app .poster {
+  border-radius: 0.7vw;
+}
+html.tv-mode .app :is(.poster, .continue-entry, .episode-list) small {
+  font-size: 0.88rem;
+}
+html.tv-mode .app .poster-grid .poster {
+  width: 100%;
+  min-width: 0;
+}
+html.tv-mode .app :is(.detail.feature-detail) {
+  width: 100%;
+  padding: 0;
+  max-width: none;
+}
+html.tv-mode .app .feature-detail .detail-art {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 82vh;
+}
+html.tv-mode .app .feature-detail .detail-copy {
+  position: relative;
+  width: 100%;
+  margin: 0;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  min-height: 44vh;
+  padding: 8vh var(--tv-pad) 2vh var(--tv-edge);
+  text-align: left;
+}
+html.tv-mode .app .feature-detail .detail-copy :is(h1, .copy-title) {
+  font-size: 4vw;
+  max-width: 55vw;
+}
+html.tv-mode .app .feature-detail .detail-copy p {
+  max-width: 52vw;
+  line-height: 1.4;
+  font-size: 1.06rem;
+}
+html.tv-mode .app .feature-detail .detail-toolbar {
+  top: 5vh;
+  right: 12vw;
+  left: auto;
+}
+html.tv-mode .app .feature-detail :is(.detail-body, .detail-sections) {
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  padding-inline: var(--tv-edge) var(--tv-pad);
+}
+html.tv-mode .profile-picker main {
+  width: 88vw;
+  margin: auto;
+}
+html.tv-mode .profile-picker .profile-grid {
+  max-width: 82vw;
+  align-items: start;
+  gap: 2vw;
+}
+html.tv-mode .profile-grid .profile-card {
+  width: 12vw;
+  font-size: 1.05rem;
+  border-radius: 1vw;
+}
+html.tv-mode .profile-card .profile-avatar {
+  width: 8vw;
+  height: 8vw;
+}
+html.tv-mode dialog[open] {
+  max-width: 88vw;
+  max-height: 86vh;
+  border-radius: 1.65vw;
+  scroll-padding: 2.2vh;
+}
+html.tv-mode dialog[open]:not(.quick-search, .trailer-dialog, .home-dock, .choice-sheet) {
+  width: clamp(460px, 57vw, 1220px);
+  padding: 1.55rem;
+}
+html.tv-mode dialog[open] :is(button, input, select, label) {
+  font-size: 1rem;
+}
+html.tv-mode dialog[open] :is(button, input, select) {
+  min-height: 2.55rem;
+}
+html.tv-mode dialog[open] :is(.dialog-head h2, .dialog-head strong) {
+  font-size: 1.4rem;
+}
+html.tv-mode dialog.quick-search[open] {
+  position: fixed;
+  inset: 9vh auto auto 50%;
+  transform: translateX(-50%);
+  width: 68vw;
+  max-width: none;
+  margin: 0;
+  max-height: 82vh;
+  padding: 1.25rem;
+  border-radius: 1.6rem;
+  overflow: auto;
+  background: #11151bf2;
+}
+html.tv-mode .quick-input {
+  font-size: 1.15rem;
+  gap: 0.68rem;
+}
+html.tv-mode .quick-search #quick-results {
+  max-height: 54vh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+  overflow: auto;
+  padding: 0.45rem;
+  scroll-padding: 0.8rem;
+}
+html.tv-mode .quick-search #quick-results button {
+  height: auto;
+  min-height: 0;
+  width: auto;
+  border-radius: 0.68rem;
+  padding: 0.38em;
+}
+html.tv-mode .quick-search #quick-results button .media-image {
+  width: 3.6rem;
+  height: 5.4rem;
+}
+html.tv-mode .quick-search #quick-results button :is(strong, small) {
+  font-size: 0.95rem;
+}
+html.tv-mode .quick-search #quick-results button small {
+  font-size: 0.82rem;
+}
+html.tv-mode .preferences-page .settings-link {
+  min-height: 3.65rem;
+  gap: 0.9rem;
+}
+html.tv-mode
+  .app
+  :is(.settings-link, .preference, .row, .chips, .filters, .card)
+  :is(strong, label, button) {
+  font-size: 1rem;
+}
+html.tv-mode .app .settings-link small {
+  font-size: 0.87rem;
+}
+html.tv-mode .app .preferences-page .preferences-list {
+  gap: 1vw;
+}
+html.tv-mode .app .calendar {
+  font-size: 1rem;
+}
+html.tv-mode
+  :is(.home-dock, .choice-sheet, .source-dialog, .profile-menu, .detail-options, .season-dialog)
+  button {
+  border-radius: 0.75rem;
+}
+html.tv-mode dialog.home-dock[open] {
+  inset: 4vh auto 4vh 2vw;
+  margin: 0;
+  width: 48vw;
+  height: 92vh;
+  max-height: 92vh;
+  transform: none;
+}
+html.tv-mode .app .search-suggestions,
+html.tv-mode .app .source-list {
+  scroll-padding: 1rem;
+}
+html.tv-mode .app .poster-rail button:focus-visible {
+  transform: none;
+}
+
+html.tv-mode .app .continue-entry .continue-card .continue-cover {
+  width: 100%;
+  height: 15.15vw;
+  aspect-ratio: 16/9;
+  display: block;
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.9vw;
+}
+html.tv-mode .app .continue-entry .continue-card .continue-cover .media-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 16/9;
+}
+html.tv-mode .app .continue-cover .media-image img {
+  object-fit: cover;
+}
+html.tv-mode .quick-search #quick-results button {
+  grid-template-columns: 3.6rem minmax(0, 1fr) 1rem;
+  gap: 0.7rem;
+  align-items: center;
+}
+html.tv-mode .quick-search #quick-results button strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html.tv-mode body .app .search-box input:focus,
+html.tv-mode body dialog.quick-search .quick-input input:focus {
+  outline: 0 !important;
+  box-shadow: none;
+}
+html.tv-mode .quick-input:focus-within,
+html.tv-mode .app .search-box:focus-within {
+  outline: 0.16vw solid var(--tv-gold);
+  outline-offset: 0.15vw;
+}
+html.tv-mode .quick-input .icon svg {
+  display: block;
+}
+html.tv-mode .app .section-head button {
+  border-radius: 1vw;
+}
+
+html.tv-mode .app .feature-detail .detail-copy .detail-actions .detail-group,
+html.tv-mode .app .feature-detail .detail-copy .detail-actions .detail-trailer {
+  width: auto;
+  padding-inline: 1.55vw;
+  max-width: none;
+  gap: 0.45em;
+}
+html.tv-mode .app .feature-detail .detail-copy .detail-actions .detail-group span {
+  display: inline;
+}
+html.tv-mode .app .feature-detail .detail-copy .detail-sections {
+  padding-inline: 0;
+  margin-top: 1.4vw;
+}
+html.tv-mode .app .detail-sections nav {
+  padding: 0.52vw;
+  margin: -0.52vw;
+  gap: 0.65vw;
+}
+html.tv-mode .detail-sections nav button {
+  border-radius: 1.8rem;
+  border: 0;
+  padding: 0 1.15vw;
+  min-height: 3vw;
+  line-height: 1.4;
+}
+html.tv-mode .detail-sections nav button[aria-pressed='true'] {
+  color: var(--tv-gold);
+  background: color-mix(in srgb, var(--tv-gold) 16%, transparent);
+}
+html.tv-mode body .app .page-slide main .detail-copy .detail-actions .detail-save {
+  width: 3.72vw;
+  padding: 0;
+}
+html.tv-mode .app .feature-detail .detail-body .detail-about {
+  padding-inline: 0;
+}
+
+html.tv-mode .app .page-head {
+  padding-right: 11.5vw;
+}
+html.tv-mode .profile-picker .profile-grid {
+  display: flex;
+  justify-content: center;
+  flex-direction: row;
+  flex-wrap: wrap;
+  width: 86vw;
+  gap: 1.75vw;
+}
+html.tv-mode .app .universes > .poster-rail > button {
+  flex-basis: 22vw;
+  width: 22vw;
+  min-width: 0;
+}
+html.tv-mode .app .universes > .poster-rail > button span {
+  padding: 1vw;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  line-height: 1.2;
+}
+html.tv-mode .app .universes > .poster-rail > button span small {
+  width: 100%;
+  margin-left: 2.1rem;
+}
+html.tv-mode .app .preferences-page .settings-directory {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem 1.5rem;
+}
+html.tv-mode .app .preferences-page .settings-intro {
+  grid-column: 1/-1;
+}
+html.tv-mode .app .preferences-page .settings-directory .settings-link {
+  background: #ffffff08;
+  border-radius: 1vw;
+}
+@media (min-width: 1100px) {
+  html.tv-mode .app .preferences-page .settings-directory {
+    grid-template-columns: 1fr;
+  }
+}

@@ -100,7 +100,7 @@ try {
 
   await goTo(page, 'My list')
   await expect(page.locator('main:visible .poster-grid .poster')).toHaveCount(10)
-  await page.locator('.library-subhead button').click()
+  await page.locator('.library-subhead').getByRole('button', { name: 'Filters', exact: true }).click()
   await page.getByRole('switch', { name: 'Hide watched titles' }).click()
   await expect(page.locator('main:visible .poster-grid .poster')).toHaveCount(9)
   await page.getByRole('button', { name: 'Releases', exact: true }).click()
@@ -120,15 +120,15 @@ try {
   await expect(page.locator('.search-section').nth(2).locator('.poster')).toHaveCount(6)
   await goTo(page, 'Settings')
   await page.getByRole('button', { name: 'Options Appearance and navigation' }).click()
-  await page.getByRole('button', { name: 'Content columns', exact: true }).click()
-  await page.getByRole('button', { name: '5', exact: true }).click()
+  // Android uses the same three columns across the library and Explore.
+  await expect(page.getByRole('button', { name: 'Content columns', exact: true })).toHaveCount(0)
   await page.getByRole('switch', { name: 'Show titles and dates' }).click()
   await goTo(page, 'My list')
   expect(
     await page
       .locator('main:visible .poster-grid')
       .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length),
-  ).toBe(5)
+  ).toBe(3)
   await expect(page.locator('main:visible .poster > strong').first()).toBeHidden()
   await expect(page.getByRole('button', { name: 'QA Movie 0', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'QA Movie 0', exact: true }).click()
@@ -265,10 +265,11 @@ try {
   await expect(page.locator('.explorer-sort > button')).toContainText('Ascending')
   await goTo(page, 'Settings')
   await page.getByRole('button', { name: /^Addons/ }).click()
-  await expect(page.locator('.addon-actions')).toHaveCount(2)
+  await expect(page.locator('.extension-roster .addon-card')).toHaveCount(2)
+  await expect(page.locator('.extension-roster .addon-card [role=switch]')).toHaveCount(2)
   for (const width of [320, 390, 900]) {
     await page.setViewportSize({ width, height: 844 })
-    for (const action of await page.locator('.addon-actions button').all()) {
+    for (const action of await page.locator('.extension-roster .addon-card button:visible').all()) {
       const box = await action.boundingBox()
       expect(box.x).toBeGreaterThanOrEqual(0)
       expect(box.x + box.width).toBeLessThanOrEqual(width)

@@ -154,6 +154,7 @@ export function ImportCollectionDialog({
   )
 }
 export function Collections({
+  onRemove,
   state,
   setState,
   selected,
@@ -169,12 +170,14 @@ export function Collections({
   onSelect: (id: string) => void
   metas: import('./types').Meta[]
   addons: Addon[]
+  onRemove?: (collection: Collection) => Promise<boolean>
   onShare?: (collection: Collection) => void
   onNotify?: (message: string) => void
 }) {
   const [editing, setEditing] = useState<string | null>(null),
     [name, setName] = useState(''),
     [items, setItems] = useState<string[]>([])
+  const [removing,setRemoving]=useState(false)
   const [icon, setIcon] = useState('')
   const [automatic, setAutomatic] = useState(false)
   const [rules, setRules] = useState<CollectionRules>(newRules)
@@ -443,8 +446,16 @@ export function Collections({
                 <button
                   type="button"
                   className="danger"
-                  onClick={() => {
-                    setState((s) => ({
+                  disabled={removing}
+                  onClick={async() => {
+                    const removed=state.collections?.find(c=>c.id===editing)
+                    if(!removed||removing)return
+                    setRemoving(true)
+                    try{
+                      if(onRemove&&!await onRemove(removed))return
+                    }catch{onNotify?.(t('Impossible de déplacer cet élément dans la corbeille.'));return}
+                    finally{setRemoving(false)}
+                    setState((s) => s.activeProfileId!==state.activeProfileId?s:({
                       ...s,
                       collections: (s.collections ?? []).filter((c) => c.id !== editing),
                     }))

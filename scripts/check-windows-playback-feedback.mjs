@@ -39,7 +39,7 @@ const base = { locale: 'en', title: 'QA Show · Episode 20', currentVideoId: 's1
   autoSkipIntro: true, autoNextEpisode: true, reduceMotion: true,
   theme: { material: 'glass', accent: '#FFD15A', background: '#000000', surface: '#121212', text: '#FFFFFF', muted: '#C4C4C4' } }
 const cases = []
-async function player(name, extra, inspect) {
+async function player(name, extra, inspect, media=video, geometry='1280x720') {
   if (process.env.PRIMIO_PLAYER_CASES && !process.env.PRIMIO_PLAYER_CASES.split(',').includes(name)) return
   const directory = path.join(output, name)
   await mkdir(directory, { recursive: true })
@@ -53,8 +53,8 @@ async function player(name, extra, inspect) {
   const child = spawn(binary, [`--config-dir=${path.join(root, 'apps/client/src-tauri/resources/windows/player')}`,
     '--load-scripts=no', `--script=${path.join(root, 'apps/client/src-tauri/resources/windows/player/scripts/primio.lua')}`,
     `--script=${path.join(root, 'apps/client/src-tauri/resources/windows/player/scripts/primio-ui.lua')}`,
-    `--input-ipc-server=${pipe}`, '--fullscreen=no', '--geometry=1280x720', '--keepaspect-window=no', '--border=no',
-    '--title=Primio playback regression', '--input-cursor=no', '--osc=no', '--osd-level=0', '--pause=yes', '--volume=0', '--keep-open=yes', `--log-file=${log}`, video],
+    `--input-ipc-server=${pipe}`, '--fullscreen=no', '--geometry='+geometry, '--keepaspect-window=no', '--border=no',
+    '--title=Primio playback regression', '--input-cursor=no', '--osc=no', '--osd-level=0', '--pause=yes', '--volume=0', '--keep-open=yes', `--log-file=${log}`, media],
     { windowsHide: true, env: { ...process.env, PRIMIO_PLAYER_CONFIG: config }, stdio: 'ignore' })
   let socket
   try {
@@ -100,6 +100,87 @@ async function player(name, extra, inspect) {
     assert(!/Lua error|stack traceback|\[e\]\[primio(?:_ui)?\]/.test(text), 'No Lua errors')
     cases.push(name)
   } finally { socket?.destroy(); if (child.exitCode === null) child.kill() }
+}
+await player('pip-search',{},async({command,get,capture})=>{
+  await command('set_property','window-minimized',true)
+  const frame=await until(()=>get('user-data/primio/window'),value=>value?.pip&&value.w>320&&value.h>180,'PiP window')
+  console.log('PiP sizing',frame.w,frame.h,'owned handle available',!!frame.hwnd)
+  assert.ok(frame.hwnd>0,'mpv Windows handle')
+  await command('keypress','Ctrl+f')
+  await until(()=>get('user-data/primio/search'),value=>Number.isFinite(value),'PiP search event')
+  assert.equal((await get('user-data/primio/ui')).pip,true)
+  const size=await until(()=>get('osd-dimensions'),d=>Math.abs(d.w/d.h-4/3)<0.025,'PiP final layout')
+  await command('mouse',Math.round(size.w/2),Math.round(size.h/2))
+  await delay(240)
+  await capture('controls')
+  await command('keypress','MBTN_LEFT')
+  await until(()=>get('pause'),v=>v===false,'PiP center play button')
+})
+await player('learning',{canLearn:true,locale:'fr'},async({command,get,click,seek,capture})=>{
+  const paths=['one','two'].map(name=>path.join(output,'learning',name+'.srt'))
+  for(const [index,file] of paths.entries()){
+    await writeFile(file,'1\n00:00:10,000 --> 00:00:18,000\n'+(index?'A morning walk':'Une balade matinale')+'\n')
+    await command('sub-add',file,index?'auto':'select',index?'English':'Français',index?'eng':'fra')
+  }
+  await seek(12)
+  await until(()=>get('sub-text'),v=>v?.includes('balade'),'learning subtitle')
+  await command('keypress','l')
+  await until(()=>get('user-data/primio/ui'),v=>v?.panel==='lesson','learning panel')
+  await delay(150);await capture('learning')
+  await click(830,235)
+  await until(()=>get('user-data/primio/lesson-sid'),v=>v===2,'second subtitle choice')
+  await command('keypress','l')
+  await delay(180)
+  await click(830,310)
+  await until(()=>get('user-data/primio/ui'),v=>v?.panel==='lesson-line','choose line')
+  await capture('words')
+  await click(735,367)
+  await capture('selected-word')
+  await click(858,388)
+  await until(()=>get('user-data/primio/lesson-word'),v=>v?.word==='balade'&&v.translate===false,'vocabulary event')
+  await click(858,255)
+  await until(()=>get('pause'),v=>!v,'replay line')
+  const replay=await get('time-pos')
+  assert.ok(replay>=9.6&&replay<11)
+})
+await player('headphones',{},async({command,get})=>{
+  const id='bcf3c21d-bdcc-4a64-a5bb-5ffeadf1b3cd'
+  const pulse=mode=>command('script-message','primio-listener',mode,id)
+  await command('set_property','mute',false)
+  await pulse('renew')
+  await until(()=>get('mute'),Boolean,'muted on listener acknowledgement')
+  assert.equal(await get('user-data/primio/listener'),id)
+  await pulse('stop')
+  await until(()=>get('mute'),v=>v===false,'previous audio state')
+  await command('set_property','mute',true)
+  await pulse('renew');await delay(60);await pulse('stop');await delay(60)
+  assert.equal(await get('mute'),true)
+  await command('set_property','mute',false)
+  await command('set_property','pause',false)
+  await pulse('renew')
+  await until(()=>get('mute'),Boolean,'renew')
+  await until(()=>get('pause'),Boolean,'pause protects against accidental unmuting on lease expiry',7500)
+  assert.equal(await get('mute'),false)
+})
+for(const bars of [true,false]){
+  const name=bars?'ultrawide':'full-frame'
+  if(process.env.PRIMIO_PLAYER_CASES&&!process.env.PRIMIO_PLAYER_CASES.split(',').includes(name))continue
+  const fixture=path.join(output,name+'.mp4')
+  execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i',
+    bars?'testsrc2=size=1280x536:rate=15,pad=1280:720:0:92':'testsrc2=size=1280x720:rate=15',
+    '-t','18','-c:v','libx264','-preset','ultrafast','-crf','38','-y',fixture],{windowsHide:true})
+  await player(name,{ultrawide:true},async({get,command,capture})=>{
+    await command('set_property','pause',false)
+    await until(()=>get('vf'),vf=>vf?.some(f=>f.label==='primioscope'),'temporary black band detector')
+    await until(()=>get('vf'),vf=>!vf?.some(f=>f.label==='primioscope'),'detector removed after sampling',9500)
+    await delay(200)
+    assert.equal(await get('video-crop'),bars?'1280x540+0+90':'')
+    await capture('result')
+    if(bars){
+      await command('keypress','z')
+      await until(()=>get('video-crop'),v=>v==='','manual framing takes priority')
+    }
+  },fixture,'1152x480')
 }
 await player('drag-and-double', {theme:{material:'glass'}}, async ({command,get,capture})=>{
   const ui=()=>get('user-data/primio/ui')

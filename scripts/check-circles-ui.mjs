@@ -43,8 +43,11 @@ try {
         if(path==='/account/reviews')return {votes:1,average:7}
         if(path==='/account/party'){
           if(body.action==='create') window.screening={...body,code:'b'.repeat(24),host:true,count:1,capacity:8,
-            me:'one',participants:[{id:'one',name:'Ava',host:true,control:true,state:'choosing'}],messages:[],readyCount:0,
+            me:'one',participants:[{id:'one',name:'Ava',host:true,control:true,state:'choosing',rtt:93}],messages:[],readyCount:0,
             epoch:0,revision:1,started:false,private:!!body.circleId}
+          if(body.action==='create' && body.permanent){
+            window.screening={...window.screening,...room.resume.media,position:room.resume.position}
+          }
           if(body.action==='prepare'||body.action==='unprepare')window.screening.participants[0].prepared=body.action==='prepare'
           if(body.action==='launch')window.screening.started=true
           if(body.action==='leave') window.left=true
@@ -61,8 +64,11 @@ try {
               room.items.push({id:'i',media:body.media})
               room.history.push({id:'h',startedAt:Date.now()-3_600_000,media:body.media})
               break
+            case 'follow':
+              room.resume={media:body.media,position:142,updatedAt:Date.now()}
+              break
             case 'schedule':
-              room.events.push({id:'eve',media:body.media,startsAt:body.startsAt,going:1,attending:true,organizer:true})
+              room.events.push({id:'eve'+room.events.length,media:body.media,startsAt:body.startsAt,going:1,attending:true,organizer:true})
               break
             case 'rsvp':
               room.events[0].attending=body.attending
@@ -140,6 +146,30 @@ try {
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(modal).toHaveCount(0)
+  await page.locator('.detail-more').click()
+  await page.locator('.detail-action').filter({hasText:'Watch Party'}).click()
+  await page.locator('.party-schedule').click()
+  await modal.locator('.circle-row').filter({hasText:'Les amis du jeudi'}).click()
+  await expect(modal.locator('input[type=datetime-local]')).toBeVisible()
+  await press('Planifier une soirée')
+  await expect.poll(()=>page.evaluate(()=>window.schedules.at(-1)?.length)).toBe(2)
+  await press('Historique')
+  await modal.locator('.circle-row button[aria-label^="Séance permanente"]').click()
+  await press('Confirmer')
+  await expect(modal.locator('.circle-resume')).toContainText('2:22')
+  await snap('permanent')
+  await press('Reprendre ensemble')
+  await expect(page.locator('.party-lobby')).toBeVisible()
+  expect(await page.evaluate(()=>window.screening)).toMatchObject({circleId:'circle',permanent:true,position:142})
+  await page.locator('.source-confirm .primary').click()
+  const presence=page.locator('.waiting')
+  await expect(presence.locator('.party-ping')).toContainText('93 ms')
+  await expect(presence.locator('.party-ping')).toHaveAttribute('data-rating','good')
+  await capture('quality')
+  await page.keyboard.press('Escape')
+  await expect(presence).toHaveCount(0)
+  await expect.poll(()=>page.evaluate(()=>window.left)).toBe(true)
+  await page.evaluate(()=>{window.left=false})
   if(width>800){
     const rail=page.locator('.nav-party')
     await rail.click()

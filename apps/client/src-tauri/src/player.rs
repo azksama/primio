@@ -9,7 +9,113 @@ use std::sync::OnceLock;
 use tauri::Emitter;
 pub static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 static CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
+#[derive(Default)]
+struct Wide {
+    started: Option<std::time::Instant>,
+    rect: Option<String>,
+    last: f64,
+    count: u8,
+    applied: bool,
+    done: bool,
+}
+impl Wide {
+    fn stop(&mut self, mpv: &Mpv) {
+        if self.started.take().is_some() {
+            let _ = mpv.command("vf", &["remove", "@primioscope"]);
+        }
+        self.done = true;
+    }
+    fn tick(&mut self, mpv: &Mpv, pos: f64) {
+        if self.done && self.rect.is_none() {
+            return;
+        }
+        let num = |key: &str| mpv.get_property::<i64>(key).unwrap_or_default();
+        let aspect = num("osd-width") as f64 / num("osd-height").max(1) as f64;
+        let allowed =
+            aspect >= 1.94 && mpv.get_property::<f64>("panscan").unwrap_or_default() == 0.;
+        if self.done || !allowed {
+            if !allowed && self.started.is_some() {
+                self.stop(mpv);
+                self.rect = None
+            }
+            if self.done && self.applied != allowed {
+                if let Some(rect) = &self.rect {
+                    let _ =
+                        mpv.set_property("video-crop", if allowed { rect.as_str() } else { "" });
+                    self.applied = allowed;
+                }
+            }
+            return;
+        }
+        if self.started.is_some_and(|s| s.elapsed().as_secs() >= 6) {
+            self.stop(mpv);
+            self.rect = None;
+            return;
+        }
+        if mpv.get_property::<bool>("pause").unwrap_or(true)
+            || mpv
+                .get_property::<bool>("paused-for-cache")
+                .unwrap_or(false)
+        {
+            return;
+        }
+        if self.started.is_none() {
+            if mpv
+                .get_property::<f64>("video-params/aspect")
+                .unwrap_or(10.)
+                >= aspect
+                || num("video-params/rotate") != 0
+            {
+                return;
+            }
+            if mpv
+                .command(
+                    "vf",
+                    &[
+                        "add",
+                        "@primioscope:lavfi=[cropdetect=limit=18:round=2:reset=0]",
+                    ],
+                )
+                .is_err()
+            {
+                self.done = true
+            } else {
+                self.started = Some(std::time::Instant::now())
+            }
+            return;
+        }
+        let field = |key: &str| {
+            mpv.get_property::<String>(&format!("vf-metadata/primioscope/lavfi.cropdetect.{key}"))
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(-1)
+        };
+        let rect = crate::media_tools::scope_rect(
+            num("video-params/w"),
+            num("video-params/h"),
+            field("x"),
+            field("y"),
+            field("w"),
+            field("h"),
+        );
+        if rect != self.rect || (pos - self.last).abs() > 1. {
+            self.count = 0;
+            self.rect = rect
+        }
+        if self.rect.is_some() && pos - self.last > 0.12 {
+            self.count += 1
+        }
+        self.last = pos;
+        if self.count >= 9 {
+            self.stop(mpv);
+            if let Some(rect) = &self.rect {
+                self.applied = mpv.set_property("video-crop", rect.as_str()).is_ok()
+            }
+        }
+    }
+}
 struct Player {
+    wide: Option<Wide>,
     mpv: Mpv,
     _surface: GlobalRef,
     last_error: Option<String>,
@@ -73,17 +179,25 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
         let mpv = Mpv::with_initializer(|m| {
             m.set_option("config", false)?;
             m.set_option("load-scripts", false)?;
-            m.set_option("vo", "gpu")?;
-            m.set_option("gpu-context", "android")?;
-            m.set_option("wid", wid)?;
-            m.set_option(
-                "hwdec",
-                if o["hardwareDecoding"].as_bool().unwrap_or(true) {
-                    "mediacodec-copy"
-                } else {
-                    "no"
-                },
-            )?;
+            if o["privateAudio"] == true {
+                m.set_option("vid", "no")?;
+                m.set_option("sid", "no")?;
+                m.set_option("pause", true)?;
+                m.set_option("audio-display", "no")?;
+                m.set_option("access-references", false)?;
+            } else {
+                m.set_option("vo", "gpu")?;
+                m.set_option("gpu-context", "android")?;
+                m.set_option("wid", wid)?;
+                m.set_option(
+                    "hwdec",
+                    if o["hardwareDecoding"].as_bool().unwrap_or(true) {
+                        "mediacodec-copy"
+                    } else {
+                        "no"
+                    },
+                )?;
+            }
             m.set_option("ao", "audiotrack")?;
             if let Some(id) = o["audioSession"].as_i64().filter(|id| *id > 0) {
                 let _ = m.set_option("audiotrack-session-id", id);
@@ -213,6 +327,7 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
         mpv.command("loadfile", &[url]).map_err(|e| e.to_string())?;
         // Subtitles are added on file-loaded, when libmpv has an active file.
         let player = Box::new(Player {
+            wide: (o["ultrawide"] == true).then(Wide::default),
             mpv,
             _surface: surface,
             last_error: None,
@@ -224,7 +339,7 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
             position,
             duration: 0.0,
             sync: (o["syncCues"] == true).then(crate::media_tools::Alignment::default),
-            features: json!({"chapterIntros":o["chapterIntros"],"chapterRecaps":o["chapterRecaps"]}),
+            features: json!({"syncCues":o["syncCues"],"chapterIntros":o["chapterIntros"],"chapterRecaps":o["chapterRecaps"]}),
             chapters_read: false,
             info: Value::Null,
             next_info: std::time::Instant::now(),
@@ -253,6 +368,29 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCommand(
         let raw: String = env.get_string(&command).map_err(|e| e.to_string())?.into();
         let args: Vec<String> = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
         let name = args.first().ok_or("Commande vide")?;
+        if name == "primio-lesson" {
+            let p = unsafe { &mut *(handle as *mut Player) };
+            let n = args
+                .get(1)
+                .and_then(|v| v.parse::<i64>().ok())
+                .unwrap_or_default();
+            if n > 0 {
+                p.sync = None;
+            } else if p.features["syncCues"] == true {
+                p.sync = Some(crate::media_tools::Alignment::default());
+                p.tracks_due = std::time::Instant::now();
+            }
+            let _ = p.mpv.set_property("secondary-sub-visibility", n > 0);
+            let _ = p.mpv.set_property(
+                "secondary-sid",
+                if n > 0 {
+                    n.to_string()
+                } else {
+                    "no".to_owned()
+                },
+            );
+            return Ok(());
+        }
         if name == "primio-party" {
             let p = unsafe { &mut *(handle as *mut Player) };
             if let (Some(party), Some(raw)) = (&mut p.party, args.get(1)) {
@@ -373,6 +511,11 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
             }
         }
         // Some demuxers update metadata without changing a track ID.
+        if p.loaded {
+            if let Some(wide) = &mut p.wide {
+                wide.tick(&p.mpv, p.position);
+            }
+        }
         let tracks = if refresh_tracks || (!was_loaded && p.loaded) {
             p.tracks_due = std::time::Instant::now() + std::time::Duration::from_secs(2);
             let count = p
@@ -443,7 +586,7 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
             .unwrap_or(16.0 / 9.0);
         let party = p.party.as_mut().and_then(|p| p.take_view());
         let transition = p.party.as_mut().and_then(|p| p.take_transition());
-        json!({"party":party,"cueStart":p.mpv.get_property::<f64>("sub-start").ok(),"cue":p.mpv.get_property::<String>("sub-text").unwrap_or_default().chars().take(180).collect::<String>(),"cueId":p.mpv.get_property::<i64>("sid").unwrap_or(0),"chapterSkips":segments,"alignment":delay,"info":p.info,"speed":p.mpv.get_property::<f64>("speed").unwrap_or(1.0),"videoAspect":aspect,"subtitleFont":p.mpv.get_property::<String>("sub-font").unwrap_or_default(),"subtitleStyle":p.mpv.get_property::<String>("sub-ass-override").unwrap_or_default(),"cacheBytes":p.mpv.get_property::<i64>("demuxer-cache-state/file-cache-bytes").unwrap_or(0),"bufferedUntil":p.mpv.get_property::<f64>("demuxer-cache-time").unwrap_or(0.0),"position":p.position,"duration":p.duration,"paused":p.mpv.get_property::<bool>("pause").unwrap_or(false),"buffering":p.mpv.get_property::<bool>("paused-for-cache").unwrap_or(false),"eof":eof,"partyTransition":transition,"loaded":p.loaded,"tracks":tracks,"error":p.last_error})
+        json!({"hasAudio":p.mpv.get_property::<i64>("current-tracks/audio/id").is_ok_and(|v|v>0)||p.mpv.get_property::<i64>("audio-params/samplerate").is_ok_and(|v|v>0),"party":party,"cueStart":p.mpv.get_property::<f64>("sub-start").ok(),"cue":p.mpv.get_property::<String>("sub-text").unwrap_or_default().chars().take(180).collect::<String>(),"cueId":p.mpv.get_property::<i64>("sid").unwrap_or(0),"chapterSkips":segments,"alignment":delay,"info":p.info,"speed":p.mpv.get_property::<f64>("speed").unwrap_or(1.0),"videoAspect":aspect,"subtitleFont":p.mpv.get_property::<String>("sub-font").unwrap_or_default(),"subtitleStyle":p.mpv.get_property::<String>("sub-ass-override").unwrap_or_default(),"cacheBytes":p.mpv.get_property::<i64>("demuxer-cache-state/file-cache-bytes").unwrap_or(0),"bufferedUntil":p.mpv.get_property::<f64>("demuxer-cache-time").unwrap_or(0.0),"position":p.position,"duration":p.duration,"paused":p.mpv.get_property::<bool>("pause").unwrap_or(false),"buffering":p.mpv.get_property::<bool>("paused-for-cache").unwrap_or(false),"eof":eof,"partyTransition":transition,"loaded":p.loaded,"tracks":tracks,"error":p.last_error})
     };
     env.new_string(result.to_string())
         .map(|s| s.into_raw())
@@ -459,7 +602,16 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeProgress(
         let raw: String = raw.into();
         if let Ok(value) = serde_json::from_str::<Value>(&raw) {
             if let Some(app) = APP.get() {
-                crate::playback_sync::publish(app, &value);
+                if let Some(word) = value.get("lesson") {
+                    let _ = app.emit("primio-lesson", word);
+                    return;
+                }
+                if value["closed"] == true {
+                    crate::stream_warmup::close(value["context"]["playbackSession"].as_str());
+                }
+                if value["context"]["guest"] != true {
+                    crate::playback_sync::publish(app, &value);
+                }
                 let _ = app.emit("player-progress", value);
             }
         }
@@ -495,4 +647,41 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeDestroy(
             drop(Box::from_raw(handle as *mut Player));
         }
     }
+}
+
+// The audio-only controller uses the same mpv lifecycle and looper discipline.
+#[no_mangle]
+pub extern "system" fn Java_fr_azks_primio_PrivateAudio_nativeCreate(
+    env: JNIEnv,
+    this: JObject,
+    owner: JObject,
+    context: JObject,
+    options: JString,
+) -> jlong {
+    Java_fr_azks_primio_PlayerActivity_nativeCreate(env, this, owner, context, options)
+}
+#[no_mangle]
+pub extern "system" fn Java_fr_azks_primio_PrivateAudio_nativeCommand(
+    env: JNIEnv,
+    this: JObject,
+    handle: jlong,
+    command: JString,
+) {
+    Java_fr_azks_primio_PlayerActivity_nativeCommand(env, this, handle, command)
+}
+#[no_mangle]
+pub extern "system" fn Java_fr_azks_primio_PrivateAudio_nativeState(
+    env: JNIEnv,
+    this: JObject,
+    handle: jlong,
+) -> jstring {
+    Java_fr_azks_primio_PlayerActivity_nativeState(env, this, handle)
+}
+#[no_mangle]
+pub extern "system" fn Java_fr_azks_primio_PrivateAudio_nativeDestroy(
+    env: JNIEnv,
+    this: JObject,
+    handle: jlong,
+) {
+    Java_fr_azks_primio_PlayerActivity_nativeDestroy(env, this, handle)
 }

@@ -1,3 +1,4 @@
+import { useTravel } from './travel'
 import { Pin } from 'lucide-react'
 import type { Policy } from './smart-downloads'
 import { MediaImage } from './media-image'
@@ -18,6 +19,7 @@ export interface OfflineItem {
 export async function playerOptions(s: Settings) {
   return {
     locale: s.uiLanguage,
+    ultrawide: !!s.ultrawide,
     syncCues: s.syncCues !== false,
     nightAudio: !!s.nightAudio,
     chapterIntros: s.skipIntro,
@@ -45,12 +47,13 @@ export async function playerOptions(s: Settings) {
   }
 }
 export function Downloads({
-  policy,update,
+  policy,update,settings,
   accountId,
   profileId,
   onPlay,
   onError,
 }: {
+  settings:Settings
   policy:Policy;update:(p:Partial<Policy>)=>void
   accountId: string
   profileId: string
@@ -84,10 +87,12 @@ export function Downloads({
   const visible = items.filter(
     (i) => i.meta.profileId === profileId && i.meta.accountId === accountId,
   )
+  const travel=useTravel(visible,settings)
   const size = (n: number) =>
     n >= 1e9 ? (n / 1e9).toFixed(1) + ' Go' : Math.round(n / 1e6) + ' Mo'
   return (
     <section className="downloads">
+      {travel.header}
 
       {!isTauri() ? (
         <p className="muted">
@@ -121,7 +126,7 @@ export function Downloads({
                   {item.total > 0 ? ' / ' + size(item.total) : ''}
                 </small>
               </div>
-              {item.meta.automatic&&<button className="icon" aria-label={t('Épingler')+' · '+item.title} aria-pressed={policy.pinned.includes(item.id)}
+              {item.status==="complete"&&<button className="icon" aria-label={t('Épingler')+' · '+item.title} aria-pressed={policy.pinned.includes(item.id)}
                 onClick={()=>update({pinned:policy.pinned.includes(item.id)?policy.pinned.filter(id=>id!==item.id):[...policy.pinned,item.id]})}><Pin size={18}/></button>}
               <button
                 className="icon"
@@ -139,6 +144,7 @@ export function Downloads({
                 <Trash2 />
               </button>
             </div>
+            {travel.info(item)}
             {item.status !== 'complete' && item.total > 0 && (
               <progress max={item.total} value={item.bytes} />
             )}{' '}

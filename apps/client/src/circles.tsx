@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { circleCode, partyCode, JoinField, InviteCode } from './invitation'
 export { circleCode } from './invitation'
-import { ArrowLeft, CalendarPlus, Check, ChevronRight, History, ListVideo, Play, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react'
+import { Repeat2,ArrowLeft, CalendarPlus, Check, ChevronRight, History, ListVideo, Play, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react'
 import { episodeOrigin } from './anime-seasons'
 import { DialogShell } from './dialog-shell'
 import { locale, t } from './i18n'
@@ -17,6 +17,7 @@ type Circle = {
   items: {id:string; media:Media}[]
   events: {id:string; media:Media; startsAt:number; organizer:boolean; attending:boolean|null; going:number}[]
   history: {id:string; media:Media; startedAt:number}[]
+  resume?:{media:Media;position:number;updatedAt:number}
   active?:{code:string;media:Media}
 }
 type Reply = {circles:Circle[]; circleId?:string}
@@ -58,7 +59,8 @@ type Confirm = {label:string; action:string; fields?:object}
 type Props = {
   token:string; seed?:PartySeed; invite?:string; initialId?:string; onClose:()=>void
   bound?:BoundCircle; onBind:(circle?:BoundCircle)=>void
-  onStart:(id:string, media:Media)=>Promise<void>; onJoin:(code:string)=>void
+  planning?:boolean
+  onStart:(id:string, media:Media,permanent?:boolean)=>Promise<void>; onJoin:(code:string)=>void
 }
 
 function selectedMedia(seed?:PartySeed):Media|undefined {
@@ -80,7 +82,7 @@ export function eventTime(input:string,now:number) {
   if (ms>now && ms<=now+366*86400_000 && localDate(date)===input) return ms
 }
 
-export function Circles({token,seed,invite,initialId,bound,onBind,onClose,onJoin,onStart}:Props) {
+export function Circles({token,seed,planning,invite,initialId,bound,onBind,onClose,onJoin,onStart}:Props) {
   const [rooms,setRooms]=useState<Circle[]>()
   const [id,setId]=useState(initialId ?? (!seed && !invite ? bound?.id : undefined))
   const [section,setSection]=useState<Section>(initialId?'events':'overview')
@@ -141,14 +143,17 @@ export function Circles({token,seed,invite,initialId,bound,onBind,onClose,onJoin
       setRooms(result.circles);setConfirm(undefined)
       if(action==='create'||action==='join') {
         setName('');setInput('');select(result.circleId,!seed?'overview':'items')
+        if(planning&&media)schedule(media)
       }
       if(action==='schedule') select(id,'events')
+      if(action==='follow'||action==='unfollow')select(id,'overview')
       if(action==='leave'||action==='delete') select()
     } catch (e) {
       if(gen!==revision.current) return
       const status=(e as {status?:number}).status
       setError(status===404||status===403?t('Ce salon ou ce lien n’est plus disponible.'):
-        status===409?t('Limite du salon atteinte.'):status===400?t('Vérifiez les informations saisies.'):
+        status===409&&(action==='follow'||action==='unfollow')?t('La série a changé. Actualisez le salon.'):
+        status===409?t('Limite du salon atteinte.'): status===400?t('Vérifiez les informations saisies.'):
         t('Vérifiez votre connexion et actualisez le salon.'))
       setConfirm(undefined)
     } finally {locked.current=false;setBusy(false)}
@@ -159,6 +164,18 @@ export function Circles({token,seed,invite,initialId,bound,onBind,onClose,onJoin
     if(next.getTime()<=Date.now()) next.setDate(next.getDate()+1)
     setWhen(localDate(next));setPlan(item);setError('')
   }
+  async function resume(){
+    if(!room?.resume||room.active||locked.current)return
+    locked.current=true;setBusy(true)
+    try{await onStart(room.id,room.resume.media,true)}
+    finally{locked.current=false;setBusy(false)}
+  }
+  const follow=(item:Media,extended=false)=>room?.owner&&item.type!=='movie'&&!room.active&&
+    !(room.resume?.media.id===item.id&&room.resume.media.type===item.type&&room.resume.media.videoId===item.videoId)&&
+    <button className={extended?'secondary':'icon'} title={t('Séance permanente')} aria-label={t('Séance permanente')+' · '+display(item)}
+      onClick={()=>setConfirm({label:(room.resume?t('Remplacer la série du salon ?'):t('Mémoriser la progression du salon ?'))+' · '+display(item),
+        action:'follow',fields:{media:item,expected:room.resume?.updatedAt}})}>
+      <Repeat2/>{extended&&t('Séance permanente')}</button>
   const start=(item:Media)=>room && !room.active && <button className="icon" aria-label={t('Lancer la séance')+' · '+display(item)}
     title={t('Lancer la séance')} onClick={async()=>{
       if(locked.current)return
@@ -182,8 +199,8 @@ export function Circles({token,seed,invite,initialId,bound,onBind,onClose,onJoin
     <div ref={scroll} className="circle-scroll">
     <fieldset disabled={busy} aria-busy={busy}>
       {!rooms ? !error&&<p role="status">{t('Chargement…')}</p> : !room ? <>
-        {media&&<div className="circle-feature"><small>{t('Ajouter au salon')}</small><strong>{display(media)}</strong></div>}
-        {rooms.map(c=><button key={c.id} className="circle-row" onClick={()=>select(c.id)}>
+        {media&&<div className="circle-feature"><small>{t(planning?'Programmer une séance':'Ajouter au salon')}</small><strong>{display(media)}</strong></div>}
+        {rooms.map(c=><button key={c.id} className="circle-row" onClick={()=>{select(c.id);if(planning&&media)schedule(media)}}>
           <Users/><span><strong>{c.name}</strong><small>{c.members.length}/8 · {c.active?t('En cours de lecture'):c.events.length?t('Soirées')+' · '+dateLabel(c.events[0].startsAt):t('Liste commune')+' · '+c.items.length}</small></span><ChevronRight/>
         </button>)}
         <div className="circle-nav">
@@ -200,6 +217,7 @@ export function Circles({token,seed,invite,initialId,bound,onBind,onClose,onJoin
         </form>}
       </>:confirm?<>
         <h3>{confirm.label}</h3>
+        {confirm.action==='follow'&&<p className="muted">{t('Tous les membres verront l’épisode et le point de reprise communs. La progression personnelle reste indépendante.')}</p>}
         <button className="primary" onClick={()=>void send(confirm.action,confirm.fields)}>{t('Confirmer')}</button>
         <button className="secondary" onClick={goBack}>{t('Annuler')}</button>
       </>:plan?<form onSubmit={e=>{
@@ -220,8 +238,19 @@ export function Circles({token,seed,invite,initialId,bound,onBind,onClose,onJoin
           <div className="circle-tools">
             <button className="secondary" onClick={()=>{setSection('items');void send('add',{media})}}>
               <Plus/>{t('Ajouter au salon')}
-            </button>{calendar(media)}{start(media)}
+            </button>{calendar(media)}{start(media)}{follow(media,true)}
           </div></div>}
+        {room.resume&&(section==='overview'||section==='items')&&<article className="circle-resume">
+          <small><Repeat2 size={17}/>{t('Séance permanente')}</small>
+          <strong>{display(room.resume.media)}</strong>
+          <p>{t('Point de reprise commun')} · {Math.floor(room.resume.position/60)}:{String(Math.floor(room.resume.position%60)).padStart(2,'0')}</p>
+          <div className="circle-tools">
+            {room.owner&&!room.active&&<button className="primary" onClick={()=>void resume()}><Play/>{t('Reprendre ensemble')}</button>}
+            {calendar(room.resume.media)}
+            {room.owner&&<button className="icon" aria-label={t('Arrêter le suivi du salon')}
+              onClick={()=>setConfirm({label:t('Effacer le point de reprise commun ?'),action:'unfollow',fields:{expected:room.resume!.updatedAt}})}><X/></button>}
+          </div>
+        </article>}
         {section==='overview'&&<>
           {!seed && <div className="circle-feature">
             <strong>{room.owner?t('Hôte'):t('Membres')} · Watch Party</strong>
@@ -251,7 +280,7 @@ export function Circles({token,seed,invite,initialId,bound,onBind,onClose,onJoin
         {section==='items'&&<>
           {!room.items.length&&<p className="muted">{t('Sur une fiche, ouvrez le menu puis choisissez « Salons entre amis ».')}</p>}
           {room.items.map(item=><div className="circle-row" key={item.id}>
-            <strong>{display(item.media)}</strong>{start(item.media)}{calendar(item.media)}
+            <strong>{display(item.media)}</strong>{start(item.media)}{calendar(item.media)}{follow(item.media)}
             <button className="icon" aria-label={t('Supprimer')+' · '+display(item.media)} onClick={()=>setConfirm({label:t('Supprimer')+' · '+display(item.media)+' ?',action:'remove',fields:{itemId:item.id}})}><Trash2/></button>
           </div>)}
         </>}
@@ -269,7 +298,7 @@ export function Circles({token,seed,invite,initialId,bound,onBind,onClose,onJoin
         </>}
         {section==='history'&&<>
           {!room.history.length&&<p className="muted">{t('Aucune séance pour le moment.')}</p>}
-          {room.history.map(entry=><div key={entry.id} className="circle-row"><span><strong>{display(entry.media)}</strong><small>{dateLabel(entry.startedAt)}</small></span>{start(entry.media)}{calendar(entry.media)}</div>)}
+          {room.history.map(entry=><div key={entry.id} className="circle-row"><span><strong>{display(entry.media)}</strong><small>{dateLabel(entry.startedAt)}</small></span>{start(entry.media)}{calendar(entry.media)}{follow(entry.media)}</div>)}
         </>}
         {section==='members'&&<>
           {link&&<InviteCode key={link} code={room.joinCode} link={link} circle

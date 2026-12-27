@@ -89,7 +89,7 @@ export async function expandSeasons(addons: Addon[], seed: Meta, detail: Meta, k
   const recent = cached?.base === p.base && cached.until > Date.now()
   let complete = false
   const search = refs ?? (recent ? known : await discoveryPool(
-    addons, p.base, known, 'anime', 'all', false, undefined, () => { complete = true },
+    addons, p.base, known, 'anime', 'all', false, undefined, () => { complete = true }, undefined, 'prefetch',
   ))
   const entries = series([...search, { ...detail, name: source.name }])
     .find(g => g.some(m => m.id === detail.id && m.type === detail.type))

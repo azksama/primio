@@ -1,3 +1,5 @@
+import { purgeCatalogBuffer } from './catalog-cache'
+import { clearSnapshots,localOwner,type Owner } from './local-scope'
 import { parseAddonMeta } from './addon-responses'
 import { clearMetadataCache, metadataKey, usableDetail } from './addons'
 import { detailMembers, mergeSeasons } from './anime-seasons'
@@ -14,8 +16,9 @@ let clearing: Promise<void> | undefined
 export async function detailCacheSize() {
   await clearing
   await Promise.all(pending.values())
-  if (isTauri()) return invoke<number>('detail_cache', { clear: false })
   let size = 0
+  for(const key of ['catalogPages','homeSnapshot'])size+=encoder.encode(await readSecure(key)??'').length
+  if (isTauri()) return size+await invoke<number>('detail_cache', { clear: false })
   for (const suffix of '0123456789abcdef') {
     size += encoder.encode(await readSecure('detailCache_' + suffix) ?? '').length
   }
@@ -26,15 +29,38 @@ export function clearDetailCache() {
   if (clearing) return clearing
   generation++
   clearMetadataCache({ keepCatalogSubscribers: true })
+  purgeCatalogBuffer()
   clearing = (async () => {
     await Promise.all(pending.values())
+    await clearSnapshots()
     if (isTauri()) await invoke('detail_cache', { clear: true })
     else for (const suffix of '0123456789abcdef') await writeSecure('detailCache_' + suffix, '')
   })().finally(() => { clearing = undefined })
   return clearing
 }
 
-type Page = { key: string; at: number; members: Meta[] }
+type Page = Owner & { key: string; at: number; members: Meta[] }
+
+// Leave other profiles, earlier untagged cache entries and unrecognised data
+// untouched. A slot acquired before deletion may not repopulate these pages.
+export async function removeDetailPages(keep:(page:Owner)=>boolean,read=readSecure,write=writeSecure) {
+  while(clearing) await clearing
+  generation++
+  clearing=(async()=>{
+    await Promise.all(pending.values())
+    for(const suffix of '0123456789abcdef'){
+      const name='detailCache_'+suffix
+      const raw=await read(name)
+      if(!raw)continue
+      let pages:unknown
+      try{pages=JSON.parse(raw)}catch{continue}
+      if(!Array.isArray(pages))continue
+      const next=pages.filter(item=>!item||keep(item))
+      if(next.length!==pages.length)await write(name,JSON.stringify(next))
+    }
+  })().finally(()=>{clearing=undefined})
+  return clearing
+}
 
 // Native storage is encrypted and limited to 2 MB per value. Split by key to
 // avoid rewriting the entire cache whenever one title is opened.
@@ -90,7 +116,7 @@ export async function detailSlot(addons: Addon[], seed: Meta, scope: string) {
         return parsed && usableDetail(parsed) ? [parsed] : []
       })
       if (members.length !== originals.length) return
-      const snapshot: Page = { key, at: Date.now(), members }
+      const snapshot: Page = { key, ...localOwner(scope), at: Date.now(), members }
       // Serialize read-modify-write per file, including simultaneous selections.
       const job = (pending.get(file) ?? Promise.resolve())
         .then(async () => {

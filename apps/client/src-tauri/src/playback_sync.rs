@@ -183,15 +183,31 @@ pub async fn poll_remote_commands(app: &tauri::AppHandle, context: &Value) -> Ve
     else {
         return Vec::new();
     };
-    let body = json!({
+    let mut body = json!({
         "profileId": profile_id,
         "session": playback_session,
         "pollCommands": true,
     });
+    if context["clock"].is_object() {
+        body["clock"] = context["clock"].clone()
+    }
     crate::network::api_request("/account/presence", "POST", body, Some(token.into()))
         .await
         .ok()
-        .and_then(|response| response["commands"].as_array().cloned())
+        .map(|response| {
+            let mut rows = response["commands"].as_array().cloned().unwrap_or_default();
+            if let Some(id) = response["headphones"]["id"]
+                .as_str()
+                .filter(|v| v.len() == 36 && v.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-'))
+            {
+                if let Some(mode @ ("renew" | "lost" | "stop")) =
+                    response["headphones"]["mode"].as_str()
+                {
+                    rows.push(json!({"type":"private_listening","id":id,"mode":mode}));
+                }
+            }
+            rows
+        })
         .unwrap_or_default()
 }
 

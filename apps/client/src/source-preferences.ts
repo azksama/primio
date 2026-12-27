@@ -1,3 +1,4 @@
+import {matchesProvider,opaqueId,providerId} from './source-identity'
 import type { Meta, Settings, Stream } from './types'
 import { sourceInfo, sourceLanguages } from './sources'
 export interface SourcePreference {
@@ -24,8 +25,8 @@ export async function rememberSource(
     fingerprint: await sourceFingerprint(stream),
     contentId: meta.type + ':' + meta.id,
     videoId,
-    provider: stream.addonKey ?? stream.addonName ?? '',
-    bingeGroup: stream.behaviorHints?.bingeGroup,
+    provider: providerId(stream.addonKey ?? stream.addonName ?? ''),
+    bingeGroup: stream.behaviorHints?.bingeGroup?opaqueId(stream.behaviorHints.bingeGroup):undefined,
     quality,
     format,
     audio,
@@ -50,11 +51,11 @@ export function equivalentSources(items: Stream[], settings: Settings, meta: Met
     .map((stream, index) => {
       const info = sourceInfo(stream),
         languages = sourceLanguages(stream)
-      const sameProvider = (stream.addonKey ?? stream.addonName ?? '') === preference.provider
+      const sameProvider=matchesProvider(stream.addonKey??stream.addonName??'',preference.provider)
       const binge =
         sameProvider &&
         !!preference.bingeGroup &&
-        preference.bingeGroup === stream.behaviorHints?.bingeGroup
+        !!stream.behaviorHints?.bingeGroup && (preference.bingeGroup===opaqueId(stream.behaviorHints.bingeGroup)||preference.bingeGroup===stream.behaviorHints.bingeGroup)
       const quality = !preference.quality || info.quality === preference.quality
       const format = !preference.format || info.format === preference.format
       const audio = preference.audio.every((lang) => languages.audio.includes(lang))
@@ -80,7 +81,7 @@ export function equivalentSources(items: Stream[], settings: Settings, meta: Met
   }
 }
 
-export async function sourceFingerprint(stream: Stream) {
+async function legacyFingerprint(stream: Stream) {
   // Provider URLs may expire; file metadata identifies the refreshed source.
   const file = stream.behaviorHints?.filename
   if (stream.infoHash) return JSON.stringify(['torrent', stream.infoHash, stream.fileIdx ?? 0])
@@ -89,6 +90,9 @@ export async function sourceFingerprint(stream: Stream) {
     return JSON.stringify(['title', stream.name ?? '', stream.title ?? stream.description])
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(stream.url ?? ''))
   return 'url:' + [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+export async function sourceFingerprint(stream:Stream){
+  return opaqueId(await legacyFingerprint(stream))
 }
 export async function previouslyUsedSource(
   items: Stream[],
@@ -102,7 +106,7 @@ export async function previouslyUsedSource(
   if (!saved?.fingerprint || saved.failedAt) return undefined
   const candidates = await Promise.all(
     items
-      .filter((s) => !!s.url && (s.addonKey ?? s.addonName ?? '') === saved.provider)
+      .filter((s) => !!s.url && matchesProvider(s.addonKey??s.addonName??'',saved.provider))
       .map(async (stream) => ({ stream, fingerprint: await sourceFingerprint(stream) })),
   )
   const matches = candidates.filter((c) => c.fingerprint === saved.fingerprint).map((c) => c.stream)

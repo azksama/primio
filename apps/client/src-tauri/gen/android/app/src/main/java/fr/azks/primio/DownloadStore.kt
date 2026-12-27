@@ -141,6 +141,41 @@ class DownloadStore(private val context:Context) {
   return file
  }
 
+ fun inspect(id:String,accountId:String,profileId:String):JSONObject {
+  val file=synchronized(lock){
+   val item=records().getJSONObject(id)
+   val meta=item.getJSONObject("meta")
+   check(meta.getString("profileId")==profileId&&meta.getString("accountId")==accountId)
+   val file=ownedFile(id)
+   val n=file.length()
+   check(file.isFile&&file.canonicalFile==file&&n>0&&item.optString("status")=="complete"&&item.optLong("bytes")==n&&item.optLong("total")==n)
+   file
+  }
+  val extractor=android.media.MediaExtractor()
+  try {
+   file.inputStream().use{extractor.setDataSource(it.fd)}
+   val audio=JSONArray();val subs=JSONArray()
+   var video=-1;var duration=0L
+   for(i in 0 until minOf(extractor.trackCount,128)){
+    val format=extractor.getTrackFormat(i)
+    val mime=format.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+    val lang=format.getString(android.media.MediaFormat.KEY_LANGUAGE)?.lowercase(java.util.Locale.ROOT)?.takeIf{it.matches(Regex("[a-z][a-z0-9-]{1,15}"))}?:"und"
+    when {
+     mime.startsWith("video/")&&video<0 -> {
+      video=i
+      if(format.containsKey(android.media.MediaFormat.KEY_DURATION))duration=format.getLong(android.media.MediaFormat.KEY_DURATION)/1000000L
+     }
+     mime.startsWith("audio/")->audio.put(lang)
+     mime.startsWith("text/")||mime.contains("subrip")||mime.contains("vtt")||mime.contains("ttml")||mime.contains("subtitle")||mime.contains("ssa")->subs.put(lang)
+    }
+   }
+   check(video>=0&&audio.length()>0)
+   extractor.selectTrack(video)
+   check(extractor.sampleTime>=0)
+   if(duration>15){extractor.seekTo((duration-5)*1000000L,android.media.MediaExtractor.SEEK_TO_PREVIOUS_SYNC);check(extractor.sampleTime>0)}
+   return JSONObject().put("audio",audio).put("subtitles",subs).put("duration",duration)
+  } finally { extractor.release() }
+ }
  fun readyFile(id:String):File=synchronized(lock){
   val items=records()
   val item=items.optJSONObject(id)?:error("Téléchargement introuvable")

@@ -1,3 +1,4 @@
+import { upgradeSources } from './source-identity'
 import { t } from './i18n'
 import { canonicalGenre } from './genres'
 import type { Meta, Profile, Settings, UserState } from './types'
@@ -102,15 +103,15 @@ export function createState(): UserState {
 }
 export function normalizeState(raw: Partial<UserState>): UserState {
   const base = createState()
-  const settings = {
+  const settings = upgradeSources({
     ...defaults,
     ...raw.settings,
     audioLanguage: raw.settings?.audioLanguage ?? raw.settings?.language ?? 'fra',
     subtitleLanguage: raw.settings?.subtitleLanguage ?? raw.settings?.language ?? 'fra',
-  }
+  })
   const state = { ...base, ...raw, settings }
   state.profiles = raw.profiles?.length
-    ? raw.profiles.map((p) => ({ ...p, settings: { ...defaults, ...p.settings } }))
+    ? raw.profiles.map((p) => ({ ...p, settings: upgradeSources({ ...defaults, ...p.settings }) }))
     : [{ ...base.profiles[0], library: state.library, progress: state.progress, settings }]
   const reserved = new Set(state.profiles.map(p => p.avatar).filter(a => a && avatars.includes(a)))
   const used = new Set<string>()

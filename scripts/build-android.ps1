@@ -7,6 +7,12 @@ if (!$env:ANDROID_HOME) { $env:ANDROID_HOME=Join-Path $env:LOCALAPPDATA 'Android
 $env:NDK_HOME=Join-Path $env:ANDROID_HOME 'ndk/29.0.14206865'
 $env:PATH="$env:JAVA_HOME\bin;$env:PATH"
 $ndkBin=Join-Path $env:NDK_HOME 'toolchains/llvm/prebuilt/windows-x86_64/bin'
+# Some Android TV boxes run a 32-bit ARM userspace, even on a 64-bit SoC.
+# Generate libmpv's ABI layouts against the NDK instead of using host pointers.
+$env:LIBCLANG_PATH=$ndkBin
+$env:PATH="$ndkBin;$env:PATH"
+$sysroot=([IO.Path]::GetFullPath("$ndkBin/../sysroot")).Replace([char]92,[char]47)
+$env:BINDGEN_EXTRA_CLANG_ARGS_armv7_linux_androideabi='--target=armv7a-linux-androideabi26 --sysroot="'+$sysroot+'"'
 $rust=Join-Path $root 'apps/client/src-tauri'
 $android=Join-Path $rust 'gen/android'
 $primioConfig=Get-Content -LiteralPath (Join-Path $rust 'tauri.conf.json') -Raw | ConvertFrom-Json
@@ -28,7 +34,7 @@ try {
  if($LASTEXITCODE -ne 0){throw 'Cannot determine Cargo target directory'}
  $targetDirectory=($metadata | ConvertFrom-Json).target_directory
  if(!$targetDirectory){throw 'Missing Cargo target directory'}
- foreach($target in @(@{triple='aarch64-linux-android';abi='arm64-v8a';clang='aarch64-linux-android26-clang.cmd'},@{triple='x86_64-linux-android';abi='x86_64';clang='x86_64-linux-android26-clang.cmd'})) {
+ foreach($target in @(@{triple='aarch64-linux-android';abi='arm64-v8a';clang='aarch64-linux-android26-clang.cmd'},@{triple='armv7-linux-androideabi';abi='armeabi-v7a';clang='armv7a-linux-androideabi26-clang.cmd'},@{triple='x86_64-linux-android';abi='x86_64';clang='x86_64-linux-android26-clang.cmd'})) {
   $key=$target.triple.Replace('-','_')
   [Environment]::SetEnvironmentVariable("CARGO_TARGET_$($key.ToUpper())_LINKER",(Join-Path $ndkBin $target.clang),'Process')
   [Environment]::SetEnvironmentVariable("CC_$key",(Join-Path $ndkBin $target.clang),'Process')
@@ -43,6 +49,6 @@ try {
 Push-Location $android
 try {
  $cap=(Get-Culture).TextInfo.ToTitleCase($Profile)
- & ./gradlew.bat "assembleUniversal$cap" '-PabiList=arm64-v8a,x86_64' '-ParchList=arm64,x86_64' '-PtargetList=aarch64,x86_64' '-x' "rustBuildArm64$cap" '-x' "rustBuildX86_64$cap" '--console=plain'
+ & ./gradlew.bat "assembleUniversal$cap" '-PabiList=arm64-v8a,armeabi-v7a,x86_64' '-ParchList=arm64,arm,x86_64' '-PtargetList=aarch64,armv7,x86_64' '-x' "rustBuildArm64$cap" '-x' "rustBuildArm$cap" '-x' "rustBuildX86_64$cap" '--console=plain'
  if($LASTEXITCODE -ne 0){throw 'APK packaging failed'}
 } finally {Pop-Location}

@@ -20,6 +20,7 @@ export function episodeQueue(
   now = Date.now(),
   hideSpoilers = false,
   progress: Progress[] = [],
+  skip?: ReadonlySet<string>,
 ) {
   const episodes = (meta.type === 'movie' ? [] : (meta.videos ?? []))
     .slice()
@@ -31,7 +32,7 @@ export function episodeQueue(
     index >= 0
       ? episodes
           .slice(index + 1)
-          .find((v) => isEpisodeAvailable(v, now))
+          .find((v) => isEpisodeAvailable(v, now) && !skip?.has(v.id))
       : undefined
   return {
     episodes: episodes.map((v) => {
@@ -71,6 +72,7 @@ export function playbackMeta(meta: Meta, videoId: string): Meta {
   const playing = videos?.find(v => v.id === videoId)
   return {
     id, type, name, poster, category, shuffleEpisode,
+    ...(meta.ageRating||meta.certification?{ageRating:meta.ageRating??meta.certification}:{}),
     seasonCount: meta.seasonCount ?? (videos
       ? new Set(videos.filter(v => (v.season ?? 1) > 0).map(v => v.season ?? 1)).size
       : undefined),
@@ -91,7 +93,7 @@ export function playbackTitle(meta: Meta, id: string) {
   )
 }
 
-export function watchVideoId(meta: Meta, progress: Progress[], now = Date.now()) {
+export function watchVideoId(meta: Meta, progress: Progress[], now = Date.now(), skip?:ReadonlySet<string>) {
   if (meta.type === 'movie' || (meta.type !== 'series' && meta.type !== 'anime' && !meta.videos?.length)) return meta.id
   const videos = [...(meta.videos ?? [])].sort(compareEpisodes)
   const saved = episodeProgressIndex(progress, meta.type)
@@ -106,10 +108,10 @@ export function watchVideoId(meta: Meta, progress: Progress[], now = Date.now())
       latest.season !== undefined && latest.episode !== undefined &&
       ((v.season ?? 1) > latest.season || ((v.season ?? 1) === latest.season && (v.episode ?? 0) > latest.episode)),
     )
-    const next = following.find(v => isEpisodeAvailable(v, now) && !isWatched(saved.get(v.id)))
+    const next = following.find(v => isEpisodeAvailable(v, now) && !skip?.has(v.id) && !isWatched(saved.get(v.id)))
     if (next) return next.id
     return latest.videoId
   }
   if (!videos.length) return undefined
-  return videos.find(v => isEpisodeAvailable(v, now) && !isWatched(saved.get(v.id)))?.id
+  return videos.find(v => isEpisodeAvailable(v, now) && !skip?.has(v.id) && !isWatched(saved.get(v.id)))?.id
 }

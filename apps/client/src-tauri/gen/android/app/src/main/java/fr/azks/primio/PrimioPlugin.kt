@@ -26,6 +26,7 @@ import app.tauri.plugin.Invoke
  var subtitleSize:Int=40;var playbackSpeed:Double=1.0;var hardwareDecoding:Boolean=true;var cacheSizeGb:Double=1.0
 }
 @InvokeArg class DownloadArgs {var url:String="";var title:String="";var metadata:String="{}";var headers:Map<String,String> = emptyMap();var wifiOnly:Boolean=true}
+@InvokeArg class InspectArgs{ var id:String="";var profileId:String="";var accountId:String="" }
 @InvokeArg class IdArgs {var id:String="";var options:String="{}"}
 @InvokeArg class UpdateArgs {var path:String=""}
 @InvokeArg class TextArgs {var text:String=""}
@@ -34,13 +35,22 @@ import app.tauri.plugin.Invoke
 @TauriPlugin
 class PrimioPlugin(private val activity:Activity):Plugin(activity) {
  @Command fun setTheme(invoke:Invoke){val args=invoke.parseArgs(StoreArgs::class.java);activity.runOnUiThread{try{require(args.value.length<=4096);(activity as? MainActivity)?.applyTheme(org.json.JSONObject(args.value));invoke.resolve()}catch(_:Exception){invoke.reject("Invalid theme")}}}
+ @Command fun privateAudio(invoke:Invoke){
+  val input=org.json.JSONObject(invoke.parseArgs(TextArgs::class.java).text)
+  activity.runOnUiThread{(activity as? MainActivity)?.headphones?.handle(input,invoke)?:invoke.reject("No audio output")}
+ }
  @Command fun voiceReply(invoke:Invoke){
   val a=org.json.JSONObject(invoke.parseArgs(TextArgs::class.java).text)
   (activity as? MainActivity)?.say(invoke,a.optString("text"),a.optString("language"))?:invoke.reject("Voice unavailable")
  }
  @Command fun voiceSearch(invoke:Invoke){val a=invoke.parseArgs(TextArgs::class.java);(activity as? MainActivity)?.recognizeSpeech(invoke,a.text)?:invoke.reject("Voice recognition unavailable")}
  @Command fun googleCast(invoke:Invoke){val args=invoke.parseArgs(CastArgs::class.java);PrimioCast.execute(activity,args.action,org.json.JSONObject(args.data),invoke)}
- @Command fun tvDevice(invoke:Invoke){val tv=(activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK)==android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;invoke.resolve(JSObject().put("tv",tv) as JSObject)}
+ @Command fun unmetered(invoke:Invoke){
+  val connection=activity.getSystemService(android.net.ConnectivityManager::class.java)
+  val allowed=runCatching{connection.activeNetwork!=null&&!connection.isActiveNetworkMetered}.getOrDefault(false)
+  invoke.resolve(JSObject().put("ok",allowed) as JSObject)
+ }
+ @Command fun tvDevice(invoke:Invoke){val tv=PrimioStyle.television(activity);invoke.resolve(JSObject().put("tv",tv) as JSObject)}
  @Command fun crashReport(invoke:Invoke){try{invoke.resolve(JSObject().put("report",PrimioDiagnostics.report(activity)) as JSObject)}catch(_:Exception){invoke.reject("Diagnostic unavailable")}}
  private fun tr(s:String)=PrimioI18n.text(activity,s)
  private var auth:PrimioAuth?=null
@@ -97,7 +107,7 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
       .put("headers",org.json.JSONObject(args.headers)).put("subtitles",org.json.JSONArray(args.subtitles))
     val extra=org.json.JSONObject(args.playerExtra)
     PlayerActivity.openingSession(extra.optString("mediaSession"))
-    for(key in listOf("mediaSession","sourceChanged","displayTitle","episodeLabel","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
+    for(key in listOf("mediaSession","canLearn","stopAt","ultrawide","sourceChanged","displayTitle","episodeLabel","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
     PlayerLaunch.start(activity,options)
    }
    invoke.resolve()
@@ -106,6 +116,17 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
 
  @Command fun copyText(invoke:Invoke){val args=invoke.parseArgs(TextArgs::class.java);(activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Manifeste Primio",args.text));invoke.resolve()}
  @Command fun downloadStart(invoke:Invoke){try{val a=invoke.parseArgs(DownloadArgs::class.java);require(!Uri.parse(a.url).path.orEmpty().matches(Regex(".*\\.(m3u8|mpd)$",RegexOption.IGNORE_CASE))){"Téléchargez une source fichier MP4, MKV ou WebM. Les playlists HLS/DASH ne sont pas des fichiers hors connexion."};val id=DownloadStore(activity).start(a.url,a.title,a.metadata,a.headers,a.wifiOnly);invoke.resolve(JSObject().put("id",id) as JSObject)}catch(e:Exception){invoke.reject(e.message?:"Téléchargement impossible.")}}
+ @Command fun inspectDownload(invoke:Invoke) {
+  val args=invoke.parseArgs(InspectArgs::class.java)
+  Thread({
+   try{
+    val info=DownloadStore(activity.applicationContext).inspect(args.id,args.accountId,args.profileId)
+    val result=JSObject()
+    for(k in listOf("duration","audio","subtitles"))result.put(k,info.get(k))
+    invoke.resolve(result)
+   }catch(_:Exception){invoke.reject("Download unavailable")}
+  },"primio-travel").start()
+ }
  @Command fun downloadList(invoke:Invoke){try{invoke.resolve(JSObject().put("items",DownloadStore(activity).list()) as JSObject)}catch(e:Exception){invoke.reject(tr("Téléchargements indisponibles."))}}
  @Command fun downloadRemove(invoke:Invoke){try{DownloadStore(activity).remove(invoke.parseArgs(IdArgs::class.java).id);invoke.resolve()}catch(e:Exception){invoke.reject("Suppression impossible.")}}
  @Command fun playDownload(invoke:Invoke){val a=invoke.parseArgs(IdArgs::class.java);activity.runOnUiThread{try{val file=DownloadStore(activity).readyFile(a.id);val options=org.json.JSONObject(a.options).put("url",file.absolutePath).put("offline",true).put("downloadId",a.id).put("headers",org.json.JSONObject()).put("subtitles",org.json.JSONArray());PlayerLaunch.start(activity,options);invoke.resolve()}catch(e:Exception){invoke.reject(e.message?:"Fichier indisponible.")}}}

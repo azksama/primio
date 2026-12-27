@@ -10,15 +10,8 @@ import { indexTitles,preferredVoice,spokenReply } from './conversation-replies'
 import { ConversationReply } from './conversation-reply'
 import type {Meta,UserState} from './types'
 
-type Props={state:UserState;scope:string;enriched:Meta[];items:Meta[];configure:()=>void;open:(m:Meta)=>void;search:(title:string)=>void}
-export function ChatButton(props:Props){
-  const [open,toggle]=useState(false)
-  return <>
-    <button className="conversation-launch" aria-label="ChatGPT" title="ChatGPT" aria-haspopup="dialog" onClick={()=>toggle(true)}><img alt="" src="/brand/openai-blossom.svg"/></button>
-    {open&&<Conversation {...props} close={()=>toggle(false)}/>}
-  </>
-}
-function Conversation({state,scope,enriched,items,open,search,configure,close}:Props&{close:()=>void}){
+export type ChatProps={state:UserState;scope:string;enriched:Meta[];items:Meta[];configure:()=>void;open:(m:Meta)=>void;search:(title:string)=>void}
+export function Conversation({state,scope,enriched,items,open,search,configure,close}:ChatProps&{close:()=>void}){
   const [profile]=useState(()=>profileContext(state,enriched))
   const index=useMemo(()=>indexTitles(items),[items])
   const selectTitle=useCallback((title:string,meta?:Meta)=>{

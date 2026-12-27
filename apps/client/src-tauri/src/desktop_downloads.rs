@@ -138,7 +138,7 @@ fn content_length(
     Err("Incomplete download".into())
 }
 
-fn wifi() -> bool {
+pub(crate) fn wifi() -> bool {
     use windows::Networking::Connectivity::NetworkInformation;
     NetworkInformation::GetInternetConnectionProfile()
         .and_then(|p| p.IsWlanConnectionProfile())
@@ -413,6 +413,117 @@ pub fn remove_watched(app: &tauri::AppHandle, context: &Value) -> Result<(), Str
         }
     }
     Ok(())
+}
+fn correct_size(item: &Value, actual: u64) -> bool {
+    actual > 0
+        && item["bytes"].as_u64() == Some(actual)
+        && item["total"].as_u64().unwrap_or(0) == actual
+}
+pub fn inspect(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
+    let id = args["id"].as_str().ok_or("Download unavailable")?;
+    let item = records(app)?
+        .into_iter()
+        .find(|row| {
+            row["id"] == id
+                && row["status"] == "complete"
+                && row["meta"]["profileId"] == args["profileId"]
+                && row["meta"]["accountId"] == args["accountId"]
+        })
+        .ok_or("Download unavailable")?;
+    let file = path(app, id)?;
+    let stat = std::fs::symlink_metadata(&file).map_err(|_| "Download unavailable")?;
+    if !stat.is_file() || !correct_size(&item, stat.len()) {
+        return Err("Incomplete file".into());
+    }
+    inspect_file(
+        &desktop::resource(app, "mpv/primio-player.exe")?,
+        &desktop::resource(app, "player/primio-travel.lua")?,
+        &file,
+    )
+}
+fn inspect_file(
+    executable: &std::path::Path,
+    script: &std::path::Path,
+    file: &std::path::Path,
+) -> Result<Value, String> {
+    use std::{
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
+    let mut child = Command::new(executable)
+        .creation_flags(0x08000000)
+        .args([
+            "--no-config",
+            "--load-scripts=no",
+            "--no-terminal",
+            "--vo=null",
+            "--ao=null",
+            "--hwdec=no",
+            "--sub-auto=no",
+            "--audio-file-auto=no",
+            "--ytdl=no",
+            "--resume-playback=no",
+            "--access-references=no",
+            "--demuxer=lavf",
+            "--demuxer-lavf-o=protocol_whitelist=none",
+            "--frames=3",
+            "--pause=no",
+        ])
+        .arg(format!("--script={}", script.display()))
+        .arg("--")
+        .arg(file)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|_| "Player unavailable")?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(40))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Offline check interrupted".into());
+            }
+        }
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|_| "Offline check failed")?;
+    let result = std::str::from_utf8(&output.stdout)
+        .ok()
+        .and_then(|v| v.lines().find_map(|s| s.strip_prefix("PRIMIO_TRAVEL ")))
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .ok_or("Unreadable download")?;
+    if !output.status.success() || !result["audio"].is_array() || !result["subtitles"].is_array() {
+        return Err("Missing tracks".into());
+    }
+    Ok(result)
+}
+#[test]
+fn travel_rejects_truncated_file() {
+    let item = json!({"bytes":1500,"total":1500});
+    assert!(correct_size(&item, 1500));
+    assert!(!correct_size(&item, 1499));
+    assert!(!correct_size(&item, 0));
+}
+#[test]
+fn travel_reads_test_tracks_when_fixture_is_available() {
+    let Some(fixture) = std::env::var_os("PRIMIO_TRAVEL_FIXTURE") else {
+        return;
+    };
+    let value = inspect_file(
+        "resources/windows/mpv/primio-player.exe".as_ref(),
+        "resources/windows/player/primio-travel.lua".as_ref(),
+        fixture.as_ref(),
+    )
+    .unwrap();
+    assert_eq!(value["audio"][0], "fra");
+    assert_eq!(value["subtitles"], json!([]));
 }
 pub fn play(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
     let id = args["id"].as_str().ok_or("Missing download")?;

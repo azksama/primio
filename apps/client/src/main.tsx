@@ -29,6 +29,10 @@ document.addEventListener('contextmenu', event => {
   if (event.button === 2 && (event as PointerEvent).pointerType !== 'touch') event.stopPropagation()
 }, true)
 import { androidBuild, isAndroid } from './platform'
+import { loadLocale } from './i18n'
+// Start the likely dictionary while the platform restores the active profile.
+// Only the profile may select a language. French needs no dictionary.
+if (navigator.language.startsWith('en')) void loadLocale('en').catch(()=>{})
 const Shell = androidBuild ? React.Fragment : DesktopShell
 if (isAndroid()) {
   document.documentElement.classList.add('native-android')

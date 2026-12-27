@@ -147,9 +147,10 @@ return function(ui)
             local status=p.state=='ready' and tr('Ready','Prêt') or p.state=='loading' and tr('Loading','Chargement') or tr('Choosing a source','Choix de la source')
             local role=p.host and tr('Host','Hôte') or ''
             if p.control then role=role..(p.host and ' · ' or '')..tr('In control','Contrôle') end
+            if p.rtt then status=status..' · '..p.rtt..' ms' end
             local can_give=view.host and p.eligible and not p.control and (p.host or p.state=='ready')
             avatar(a,x+22,y+35,p.name,43)
-            rect(a,x+33,y+46,11,11,5.5,p.state=='ready' and 'BED762' or muted,'00')
+            rect(a,x+33,y+46,11,11,5.5,p.rtt and (p.rtt<120 and '92DCBB' or p.rtt<300 and accent or 'FF9882') or muted,'00')
             label(a,x+58,y+24,ui.shorten(p.name..(view.me==p.id and ' · '..tr('You','Vous') or ''),math.floor((w-124)/10)),19,4,nil,nil,true)
             label(a,x+58,y+47,ui.shorten((role~='' and role..' · ' or '')..status,math.floor((w-126)/8)),15,4,color and accent or muted)
             if can_give or (view.host and not p.host)then

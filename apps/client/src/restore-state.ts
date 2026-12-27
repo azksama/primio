@@ -1,4 +1,6 @@
 import { api, readSecure, writeSecure } from './platform'
+import { removeProfileEntries } from './local-scope'
+import { removeDetailPages } from './detail-cache'
 import { createState, snapshotState } from './preferences'
 import { appLanguages } from './i18n'
 import { readRevision, readSnapshot } from './state-validation'
@@ -30,13 +32,19 @@ export async function finishLogin(session: Session, state: UserState, write = wr
   await write('session', JSON.stringify(session))
 }
 
-export function markLogout(uiLanguage: string, write = writeSecure) {
-  return write('session', JSON.stringify({ ...signedOut, pendingLogout: true, uiLanguage }))
+export async function removeLocalData(owner:string,profile?:string,read=readSecure,write=writeSecure){
+  const keep=await removeProfileEntries(owner,profile,read,write)
+  await removeDetailPages(keep,read,write)
+}
+
+export function markLogout(uiLanguage: string, write = writeSecure, removedOwner?:string) {
+  return write('session', JSON.stringify({ ...signedOut, pendingLogout: true, uiLanguage, removedOwner }))
 }
 
 // An interrupted sign-out only repeats local cleanup. Keep the empty session
 // marker durable until the last write succeeds, including across restarts.
-export async function finishLogout(uiLanguage: string, write = writeSecure) {
+export async function finishLogout(uiLanguage: string, write = writeSecure, removedOwner?:string,read=readSecure) {
+  if(removedOwner!==undefined)await removeLocalData(removedOwner,undefined,read,write)
   const next = createState()
   next.settings.uiLanguage = appLanguages.find(([id]) => id === uiLanguage)?.[0] ?? 'en'
   await write('accountSync', '')
@@ -68,7 +76,7 @@ export async function restoreLocalState(read = readSecure, write = writeSecure, 
     if (parsedSession.token !== '' || parsedSession.email !== '' || parsedSession.version !== 0 ||
         typeof parsedSession.uiLanguage !== 'string')
       throw Error('Invalid local session')
-    await finishLogout(parsedSession.uiLanguage, write)
+    await finishLogout(parsedSession.uiLanguage, write,parsedSession.removedOwner,read)
   }
   const [saved, installed, onboarded] = await Promise.all(
     ['state', 'plugins', 'onboarding'].map(key => read(key)),

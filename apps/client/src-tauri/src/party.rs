@@ -62,7 +62,8 @@ pub struct Party {
     history: Option<u64>,
     next: Instant,
     last_was_command: bool,
-    pending: Option<oneshot::Receiver<(Value, Instant)>>,
+    pending: Option<oneshot::Receiver<(Value, Instant, u64)>>,
+    round_trip: Option<u64>,
     commands: std::collections::VecDeque<Value>,
     view: Option<Value>,
     roster: Value,
@@ -105,6 +106,7 @@ impl Party {
             next: Instant::now(),
             last_was_command: false,
             pending: None,
+            round_trip: None,
             commands: Default::default(),
             view: None,
             roster: Value::Null,
@@ -301,10 +303,11 @@ impl Party {
             let response = match rx.try_recv() {
                 Ok(pair) => pair,
                 Err(oneshot::error::TryRecvError::Empty) => return hold,
-                Err(_) => (Value::Null, Instant::now()),
+                Err(_) => (Value::Null, Instant::now(), 0),
             };
             self.pending = None;
-            let (data, at) = response;
+            let (data, at, ms) = response;
+            self.round_trip = (ms > 0).then_some(ms);
             if data["closed"] == true {
                 self.closed = true;
                 self.view = Some(json!({"closed":true}));
@@ -312,7 +315,11 @@ impl Party {
                 return None;
             }
             // Let mpv apply the correction before sampling another tick.
-            return self.receive(local, &data, at.elapsed().as_secs_f64());
+            return self.receive(
+                local,
+                &data,
+                at.elapsed().as_secs_f64() + ms.min(1000) as f64 / 2000.,
+            );
         }
         let mut body = if Instant::now() >= self.next
             && (self.last_was_command || self.commands.is_empty())
@@ -330,6 +337,9 @@ impl Party {
         } else {
             return hold;
         };
+        if let Some(ms) = self.round_trip {
+            body["rtt"] = json!(ms)
+        }
         body["code"] = json!(self.code);
         body["protocol"] = json!(3);
         body["epoch"] = json!(self.epoch);
@@ -342,6 +352,7 @@ impl Party {
         let (mut tx, rx) = oneshot::channel();
         self.pending = Some(rx);
         tauri::async_runtime::spawn(async move {
+            let sent = Instant::now();
             let request = async {
                 // An unavailable vault is transient. A successful read with
                 // no session or an explicitly cleared session ends the party.
@@ -396,7 +407,8 @@ impl Party {
                 _=tx.closed()=>(),
                 response=tokio::time::timeout(Duration::from_secs(4),request)=>{
                     let value=response.ok().flatten().unwrap_or_else(||json!({"error":mutation}));
-                    let _=tx.send((value,Instant::now()));
+                    let elapsed=sent.elapsed().as_millis().clamp(1,10000) as u64;
+                    let _=tx.send((value,Instant::now(),elapsed));
                 }
             }
         });

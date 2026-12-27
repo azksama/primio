@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronRight, Play, RotateCcw, Users } from 'lucide-react'
-import { partyRequest,type Room } from './watch-party'
+import { Connection,partyRequest,type Room } from './watch-party'
 import { InviteCode } from './invitation'
 import { MediaImage } from './media-image'
 import { t } from './i18n'
@@ -61,7 +61,7 @@ export function Waiting({room,token,stream,meta,change,start,exit}:{
       <ChevronRight size={18}/></button>
     <div className="extension-bar"><h3><Users size={18}/> {t('Salle d’attente')}</h3><span>{ready.length} / {people.length} {ready.length===1?t('Prêt').toLowerCase():t('prêts')}</span></div>
     {room.host&&!room.private&&<div className="waiting-invite"><InviteCode link={'https://primio.azks.fr/watch#'+room.code} code={room.joinCode}/></div>}
-    {people.map(p=><div className="waiting-row" key={p.id}><b>{p.name.slice(0,1)}</b><strong>{p.name}{p.id===snapshot.me?' · '+t('Vous'):''}</strong>
+    {people.map(p=><div className="waiting-row" key={p.id}><b>{p.name.slice(0,1)}</b><strong>{p.name}{p.id===snapshot.me?' · '+t('Vous'):''}<Connection rtt={p.rtt}/></strong>
       {p.prepared||p.state==='ready'?<span><Check size={16}/> {t('Prêt')}</span>:<small>{t(p.state==='choosing'?'Choix de la source':'Chargement')}</small>}</div>)}
     {error&&<p role="alert">{error}</p>}
     {offline&&<p role="status"><RotateCcw size={14}/> {t('Reconnexion…')}</p>}

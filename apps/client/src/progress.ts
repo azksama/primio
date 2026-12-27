@@ -134,6 +134,8 @@ export interface NativeProgress {
     sourceFingerprint?: string
     sessionId?: string
     sourceError?: boolean
+    stalled?: boolean
+    depleting?: boolean
   }
   position: number
   duration: number
@@ -217,7 +219,7 @@ export function mergeNativeProgress(state: UserState, event: NativeProgress): Us
   }
   if (c.trackPreferences) {
     const prefs = Object.fromEntries(
-      Object.entries(c.trackPreferences).map(([key, p]) => [
+      Object.entries(c.trackPreferences).filter(([key])=>key==='audio'||key==='subtitle').map(([key, p]) => [
         key,
         { ...p, language: p?.language ?? '', title: p?.title ?? '' },
       ]),
@@ -233,12 +235,13 @@ export function mergeNativeProgress(state: UserState, event: NativeProgress): Us
           p.title.length <= 200 &&
           typeof p.forced === 'boolean',
       )
-    if (valid) {
+    if (valid && (prefs.audio||prefs.subtitle)) {
+      const match=(row:{contentId:string;contentType?:string})=>row.contentId===c.meta.id&&(!row.contentType||row.contentType===c.meta.type)
       const update = (settings: import('./types').Settings) => ({
         ...settings,
         trackPreferences: [
-          ...(settings.trackPreferences ?? []).filter((p) => p.contentId !== c.meta.id),
-          { contentId: c.meta.id, ...prefs },
+          ...(settings.trackPreferences ?? []).filter(p=>!match(p)),
+          { ...settings.trackPreferences?.find(match),contentId:c.meta.id,contentType:c.meta.type,...prefs },
         ].slice(-100),
       })
       state = {

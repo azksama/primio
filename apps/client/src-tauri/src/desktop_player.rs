@@ -16,6 +16,45 @@ use tauri::Manager;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::ClientOptions;
 
+// Accept only the window owned by the active mpv child, never a caller's HWND.
+fn pip_region(child: &Arc<Mutex<Child>>, state: &Value) {
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn},
+        UI::WindowsAndMessaging::{GetWindowRect, GetWindowThreadProcessId},
+    };
+    let Some(hwnd) = state["hwnd"].as_u64().filter(|v| *v != 0) else {
+        return;
+    };
+    let Ok(mut child) = child.lock() else { return };
+    if !matches!(child.try_wait(), Ok(None)) {
+        return;
+    }
+    let handle = hwnd as *mut std::ffi::c_void;
+    let mut pid = 0;
+    let mut rect = RECT::default();
+    // SAFETY: verify window ownership before applying a region. Windows takes
+    // ownership on success only. Restoring fullscreen removes the clipping.
+    unsafe {
+        if GetWindowThreadProcessId(handle, &mut pid) == 0
+            || pid != child.id()
+            || GetWindowRect(handle, &mut rect) == 0
+        {
+            return;
+        }
+        if state["pip"] != true {
+            SetWindowRgn(handle, std::ptr::null_mut(), 1);
+            return;
+        }
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        let radius = (w.min(h) / 12).clamp(10, 24);
+        let region = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
+        if !region.is_null() && SetWindowRgn(handle, region, 1) == 0 {
+            DeleteObject(region);
+        }
+    }
+}
+
 struct ActivePlayer {
     child: Arc<Mutex<Child>>,
     download_id: Option<String>,
@@ -200,7 +239,11 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
         .arg(format!(
             "--hwdec={}",
             if args["hardwareDecoding"].as_bool().unwrap_or(true) {
-                "auto-safe"
+                if args["ultrawide"] == true {
+                    "auto-copy"
+                } else {
+                    "auto-safe"
+                }
             } else {
                 "no"
             }
@@ -381,6 +424,9 @@ pub fn publish(
     closed: bool,
     request: Option<&Value>,
 ) {
+    if closed {
+        crate::stream_warmup::close(context["playbackSession"].as_str());
+    }
     let mut event = json!({"context":context,"position":position,"duration":duration,"updatedAt":desktop::now(),"closed":closed});
     event["sourceFailed"] = json!(context["sourceFailed"].as_bool().unwrap_or(false));
     event["paused"] = json!(context["paused"].as_bool().unwrap_or(false));
@@ -399,8 +445,10 @@ pub fn publish(
         event["autoPlay"] = request["auto"].clone();
         event["actionId"] = json!(format!("windows-{}", desktop::now()));
     }
-    let _ = desktop::write(app, "playerProgress", &event.to_string());
-    crate::playback_sync::publish(app, &event);
+    if context["guest"] != true {
+        let _ = desktop::write(app, "playerProgress", &event.to_string());
+        crate::playback_sync::publish(app, &event);
+    }
     let _ = app.emit("player-progress", event);
 }
 
@@ -486,12 +534,20 @@ async fn run(
         (20, "speed"),
         (21, "user-data/primio/party-command"),
         (22, "eof-reached"),
+        (23, "user-data/primio/window"),
+        (24, "user-data/primio/search"),
+        (25, "user-data/primio/supply"),
+        (26, "user-data/primio/lesson-sid"),
+        (27, "user-data/primio/lesson-word"),
+        (28, "user-data/primio/listener"),
+        (29, "current-tracks/audio/lang"),
     ] {
         send(&mut pipe, json!(["observe_property", id, prop])).await?;
     }
     let options = decoded(&args["playerExtra"])?;
     let auto = options["syncCues"] == true;
     let mut alignment = crate::media_tools::Alignment::default();
+    let mut dual = false;
     let mut tracks = Vec::new();
     let mut sid = 0;
     let mut rows = Vec::new();
@@ -546,6 +602,9 @@ async fn run(
     context["paused"] = json!(false);
     let mut paused = false;
     let mut speed = 1.0;
+    let mut listener = String::new();
+    let mut audio_language = String::new();
+    let mut transit = 0_u64;
     let mut image_jobs = tokio::task::JoinSet::new();
     let image_limit = Arc::new(tokio::sync::Semaphore::new(2));
     let mut requested_images = HashSet::new();
@@ -584,9 +643,26 @@ async fn run(
                 match event["event"].as_str().unwrap_or("") {
                     "property-change"=>match event["name"].as_str().unwrap_or("") {
                         "chapter-list"=>{rows=event["data"].as_array().cloned().unwrap_or_default(); chapter_duration=0.;},
+                        "user-data/primio/listener"=>listener=event["data"].as_str().unwrap_or("").to_owned(),
+                        "current-tracks/audio/lang"=>audio_language=event["data"].as_str().unwrap_or("").to_owned(),
+                        "user-data/primio/lesson-word" if extra["canLearn"]==true && event["data"].is_object()=>{
+                            if let Some(word)=event["data"]["word"].as_str().filter(|w| !w.is_empty() && w.len()<=256){
+                                let _=app.emit("primio-lesson",json!({"word":word,"translate":event["data"]["translate"]==true,
+                                    "profileId":context["profileId"],"accountId":context["accountId"]}));
+                            }
+                        },
+                        "user-data/primio/lesson-sid" if event["data"].is_number()=>{
+                            let index=event["data"].as_i64().unwrap_or(0);
+                            dual=index>0;
+                            alignment=crate::media_tools::Alignment::default();
+                            let mute=if !dual && auto{alignment.select(sid,&tracks).reference.unwrap_or(0)}else{0};
+                            send(&mut writer,json!(["set_property","secondary-sub-visibility",dual])).await?;
+                            send(&mut writer,json!(["set_property","secondary-sid",if dual{json!(index)}else if mute>0{json!(mute)}else{json!("no")}])).await?;
+                        },
                         "track-list"|"sid" if auto=>{
                             if event["name"]=="sid" {sid=event["data"].as_i64().unwrap_or(0)}
                             else {tracks=event["data"].as_array().cloned().unwrap_or_default()}
+                            if dual{continue}
                             let change=alignment.select(sid,&tracks);
                             if let Some(id)=change.reference{
                                 send(&mut writer,json!(["set_property","secondary-sid",if id>0 {json!(id)}else{json!("no")}])).await?;
@@ -594,7 +670,7 @@ async fn run(
                             if let Some(delay)=change.delay{send(&mut writer,json!(["set_property","sub-delay",delay])).await?;}
                         },
                         "user-data/primio/manual-delay" if event["data"].is_number()=>alignment.manual(),
-                        "sub-start"|"secondary-sub-start" if auto=>{
+                        "sub-start"|"secondary-sub-start" if auto&&!dual=>{
                             let time=event["data"].as_f64();
                             let primary=event["name"]=="sub-start";
                             if let Some(delay)=alignment.sample(if primary{time}else{None},if primary{None}else{time}){
@@ -602,6 +678,10 @@ async fn run(
                             }
                         },
                         "user-data/primio/party-command"=>if let Some(p) = party.as_mut() { p.command(&event["data"]); },
+                        "user-data/primio/window" if event["data"].is_object() && generation==GENERATION.load(Ordering::SeqCst)=>pip_region(child,&event["data"]),
+                        "user-data/primio/search" if event["data"].is_number() && generation==GENERATION.load(Ordering::SeqCst)=>{
+                            if let Some(window)=app.get_webview_window("main"){let _=window.unminimize();let _=window.set_focus();let _=window.emit("player-search",());}
+                        },
                         "eof-reached"=>at_end=event["data"]==true,
                         "user-data/primio/display"=>if let Some(name)=event["data"].as_str() {
                             if app.available_monitors().unwrap_or_default().iter().any(|monitor| monitor.name().is_some_and(|current| current == name)) {
@@ -624,7 +704,14 @@ async fn run(
                             publish(app,context,*position,*duration,false,None);
                             last_sent = Some(*position);
                         }},
-                        "paused-for-cache"=>{buffering=event["data"].as_bool().unwrap_or(false);last_advance=std::time::Instant::now();},
+                        "user-data/primio/supply"=>context["depleting"]=json!(event["data"]["risk"]==true),
+                        "paused-for-cache"=>{
+                            buffering=event["data"].as_bool().unwrap_or(false);
+                            if buffering&&loaded&&opened_at.elapsed()>Duration::from_secs(8){
+                                context["stalled"]=json!(true);
+                            }
+                            last_advance=std::time::Instant::now();
+                        },
                         "user-data/primio/episode-images"=>{
                             let w=event["data"]["width"].as_u64().unwrap_or(0);
                             let h=event["data"]["height"].as_u64().unwrap_or(0);
@@ -691,23 +778,31 @@ async fn run(
             _=remote_timer.tick(), if remote_enabled && context["playbackReady"] == true && command_polls.is_empty() =>{
                 if generation != GENERATION.load(Ordering::SeqCst) { break; }
                 let app=app.clone();
-                let poll_context=poll_context.clone();
+                let mut poll_context=poll_context.clone();
+                if let Some(source)=context["sourceId"].as_str(){
+                    poll_context["clock"]=json!({"position":*position,"speed":speed,"paused":paused||buffering,"listener":listener,
+                        "transit":transit,"language":audio_language,"source":source});
+                }
                 // Only one poll may consume commands. Keep reading the player
                 // pipe (especially close/episode) during a slow response.
                 command_polls.spawn(async move {
-                    tokio::time::timeout(
+                    let before=std::time::Instant::now();
+                    let batch=tokio::time::timeout(
                         Duration::from_millis(900),
                         crate::playback_sync::poll_remote_commands(&app, &poll_context),
-                    ).await.unwrap_or_default()
+                    ).await.unwrap_or_default();
+                    (batch,before.elapsed().as_millis() as u64/2)
                 });
             },
             result=command_polls.join_next(), if !command_polls.is_empty() =>{
                 if generation != GENERATION.load(Ordering::SeqCst) { break; }
-                let Some(Ok(commands))=result else {continue};
+                let Some(Ok((commands,ms)))=result else {continue};
+                transit=ms.min(350);
                 let mut stop = false;
                 for command in commands {
                     match command["type"].as_str().unwrap_or("") {
                         "pause" => send(&mut writer, json!(["set_property", "pause", true])).await?,
+                        "private_listening"=>send(&mut writer,json!(["script-message","primio-listener",command["mode"],command["id"]])).await?,
                         "toggle_pause" => send(&mut writer, json!(["cycle", "pause"])).await?,
                         "seek" => if let Some(delta) = command["delta"].as_f64() {
                             send(&mut writer, json!(["seek", delta.clamp(-600.0, 600.0), "relative"])).await?;
@@ -755,6 +850,68 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Run explicitly on a Windows desktop with the packaged player prepared.
+    #[test]
+    #[ignore = "opens a private mpv test window"]
+    fn native_pip_clips_only_the_owned_player_and_restores_the_rectangle() {
+        use windows_sys::Win32::{
+            Graphics::Gdi::{CreateRectRgn, DeleteObject, GetWindowRgn, PtInRegion},
+            UI::WindowsAndMessaging::FindWindowW,
+        };
+        struct Window(Arc<Mutex<Child>>);
+        impl Drop for Window {
+            fn drop(&mut self) {
+                let mut proc = self.0.lock().unwrap();
+                let _ = proc.kill();
+                let _ = proc.wait();
+            }
+        }
+        let title = format!("Primio QA PiP {}", uuid::Uuid::new_v4());
+        let child = Window(Arc::new(Mutex::new(
+            Command::new("resources/windows/mpv/primio-player.exe")
+                .args([
+                    "--no-config",
+                    "--idle=yes",
+                    "--force-window=immediate",
+                    "--no-border",
+                    "--no-audio",
+                    "--no-terminal",
+                    "--geometry=520x300",
+                ])
+                .arg(format!("--title={title}"))
+                .spawn()
+                .unwrap(),
+        )));
+        let name: Vec<_> = title.encode_utf16().chain([0]).collect();
+        let mut hwnd = std::ptr::null_mut();
+        for _ in 0..100 {
+            hwnd = unsafe { FindWindowW(std::ptr::null(), name.as_ptr()) };
+            if !hwnd.is_null() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!hwnd.is_null());
+        std::thread::sleep(Duration::from_millis(180));
+        pip_region(&child.0, &json!({"pip":true, "hwnd":hwnd as usize}));
+        let (kind, corner, middle, reset);
+        // SAFETY: the snapshot region belongs to the test and is never assigned
+        // to the window. We release it before assertions can unwind the test.
+        unsafe {
+            let r = CreateRectRgn(0, 0, 1, 1);
+            assert!(!r.is_null());
+            kind = GetWindowRgn(hwnd, r);
+            corner = PtInRegion(r, 0, 0);
+            middle = PtInRegion(r, 160, 90);
+            pip_region(&child.0, &json!({"pip":false,"hwnd":hwnd as usize}));
+            reset = GetWindowRgn(hwnd, r);
+            DeleteObject(r);
+        }
+        assert_ne!(kind, 0);
+        assert_eq!(corner, 0);
+        assert_ne!(middle, 0);
+        assert_eq!(reset, 0);
+    }
     #[test]
     fn large_inference_reserves_manual_choices_and_nearest_previous_episodes() {
         let mut context = json!({"videoId":"e504","watchedChanges":[

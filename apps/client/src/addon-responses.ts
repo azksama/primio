@@ -60,6 +60,17 @@ export function parseAddonMeta(value: unknown, fallback?: Meta): Meta | null {
   }
   for (const field of ['genres', 'cast', 'director', 'origin_country'] as const)
     if (strings(value[field])) meta[field] = strings(value[field])
+  const credits = Array.isArray(value.cast) ? value.cast.filter(object) : []
+  const extras=object(value.app_extras)&&Array.isArray(value.app_extras.cast)?value.app_extras.cast.filter(object):[]
+  const roles=[...credits,...extras]
+  const names=roles.map(v=>v.name).filter((v):v is string=>typeof v==='string')
+  if(names.length)meta.cast=[...new Set([...(meta.cast??[]),...names])].slice(0,100)
+  const characters=[...(strings(value.characters)??[]),...roles.map(v=>v.character??v.role).filter((v):v is string=>typeof v==='string')]
+  if(characters.length)meta.characters=[...new Set(characters)].slice(0,120)
+  const universe=value.universe??value.franchise??(object(value.belongs_to_collection)?value.belongs_to_collection.name:null)
+  if(typeof universe==='string')meta.universe=universe.slice(0,160)
+  const rating=value.ageRating??value.certification??value.contentRating??value.mpaaRating
+  if(typeof rating==='string'||typeof rating==='number')meta.ageRating=String(rating).slice(0,45)
   if (typeof value.country === 'string') meta.country = value.country
   else if (strings(value.country)) meta.country = strings(value.country)
   if (Array.isArray(value.production_countries))
@@ -70,6 +81,7 @@ export function parseAddonMeta(value: unknown, fallback?: Meta): Meta | null {
       id: v.id, title: typeof v.title === 'string' ? v.title : typeof v.name === 'string' ? v.name : '',
       ...textFields(v, ['name', 'released', 'thumbnail', 'overview', 'description', 'runtime']),
       ...numberFields(v, ['season', 'episode', 'duration']),
+      ...(typeof v.filler==='boolean'?{filler:v.filler}:typeof v.isFiller==='boolean'?{filler:v.isFiller}:{}),
       ...(typeof v.releaseUnconfirmed === 'boolean' ? { releaseUnconfirmed: v.releaseUnconfirmed } : {}),
     }]
   })

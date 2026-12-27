@@ -8,6 +8,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 class MainActivity:TauriActivity(),PrimioThemeOwner {
+ val headphones by lazy {PrivateAudio(this)}
+ override fun onStop(){headphones.stop();super.onStop()}
  private var appWebView:WebView?=null
  override var primioTheme:org.json.JSONObject?=null
  fun applyTheme(value:org.json.JSONObject){
@@ -87,7 +89,12 @@ class MainActivity:TauriActivity(),PrimioThemeOwner {
   PrimioDiagnostics.install(applicationContext)
   enableEdgeToEdge();super.onCreate(savedInstanceState)
   onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
-   override fun handleOnBackPressed(){appWebView?.evaluateJavascript("window.dispatchEvent(new Event('primio:back'))",null)}
+   override fun handleOnBackPressed(){
+    val tv=PrimioStyle.television(this@MainActivity)
+    appWebView?.evaluateJavascript("window.dispatchEvent(new Event('primio:back',{cancelable:true})) && document.documentElement.classList.contains('tv-mode')"){result->
+     if(tv && result=="true" && !isFinishing)moveTaskToBack(true)
+    }
+   }
   })
   PrimioUpdate.cleanup(this)
   WindowInsetsControllerCompat(window,window.decorView).isAppearanceLightStatusBars=false

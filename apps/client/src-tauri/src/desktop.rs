@@ -184,6 +184,7 @@ pub fn call(app: &tauri::AppHandle, command: &str, args: Value) -> Result<Value,
         "play" => crate::desktop_player::start(app, args),
         "updateMedia" => crate::desktop_player::update_media(args),
         "downloadStart" => crate::desktop_downloads::start(app, args),
+        "inspectDownload" => crate::desktop_downloads::inspect(app, args),
         "downloadList" => crate::desktop_downloads::list(app),
         "downloadRemove" => {
             crate::desktop_downloads::remove(app, args["id"].as_str().unwrap_or(""))

@@ -1,5 +1,7 @@
 import { ratedTitles, type PersonalRating } from './profile-media'
 import { rankForProfile,hiddenByProfile } from './taste'
+import { later,readTaste,useExposure,type Signal } from './taste-memory'
+import { Clock3 } from 'lucide-react'
 import { Why } from './taste-controls'
 import { ChatPicks } from './chatgpt'
 import { groupAnimeCards } from './anime-seasons'
@@ -100,7 +102,10 @@ export function useAnimePool(
   return pool.scope === scope ? pool : { items: [], busy: true, scope }
 }
 type Props = {
+  scope:string
   animePool?: ReturnType<typeof useAnimePool>
+  movies?: Meta[]
+  moviesLoading?: boolean
   ratings?: PersonalRating[]
   heading?: string
   chatScope?: string
@@ -123,12 +128,12 @@ export function Recommendations(props: Props) {
   )
 }
 function RecommendationShelf({
-  chatScope,
+  scope,chatScope,
   configureChat,
   category,
   ratings,
   heading,
-  animePool,
+  animePool, movies, moviesLoading,
   addons,
   library,
   progress,
@@ -141,12 +146,26 @@ function RecommendationShelf({
     [seeds, setSeeds] = useState<Meta[]>([]),
     [loading, setBusy] = useState(true),
     [mood, setMood] = useState('similar')
-  const busy = animePool?.busy ?? loading
+  const [signals,remember]=useState<Signal[]>([])
+  const [minutes,setMinutes]=useState(0)
+  const [paused,setPaused]=useState<string>()
+  const [saveError,failed]=useState(false)
+  useEffect(()=>{
+    let active=true
+    void readTaste(scope).then(v=>{if(active)remember(v)})
+    return()=>{active=false}
+  },[scope])
+  function postpone(key:string,delay:number){
+    failed(false)
+    void later(scope,key,delay).then(()=>readTaste(scope)).then(rows=>{remember(rows);setPaused(delay?key:undefined)}).catch(()=>failed(true))
+  }
+  const busy = animePool?.busy ?? (loading || !!moviesLoading)
   const historyKey = JSON.stringify(progress.map((p) => [p.id, p.type, p.position > 0, p.watched]))
   const libraryKey = JSON.stringify(library.map((m) => [m.type, m.id, m.name, m.category]))
   const addonKey = JSON.stringify(addons.map((a) => [a.url, a.enabled, a.manifest.version]))
   useEffect(() => {
     let active = true
+    const request = new AbortController()
     setBusy(true)
     void (async () => {
       const history = [
@@ -169,11 +188,11 @@ function RecommendationShelf({
         : library.filter((m) => matchesCategory(m, category)).slice(0, 4)
       const selected = [
         ...new Map(
-          [...(opinions??[]).filter(o=>o.like&&matchesCategory(o,category)), ...favorites, ...usual]
+          [...usual.slice(0,2), ...(opinions??[]).filter(o=>o.like&&matchesCategory(o,category)).slice(-3), ...favorites.slice(0,3), ...usual]
             .filter(m=>!low.has(collectionKey(m))&&!opinions?.some(o=>!o.like&&collectionKey(o)===collectionKey(m)))
             .map((m) => [collectionKey(m), m]),
         ).values(),
-      ].slice(0, 4)
+      ].slice(0, 8)
       const display = (pool: Meta[]) => {
         if (!active) return
         const seen = new Set(
@@ -201,7 +220,9 @@ function RecommendationShelf({
         },
       )
       if (category === 'anime') return seedDetails
-      const candidates = await discoveryPool(addons, '', [], category, 'all', true, display)
+      // A deferred shelf may mount long after the home read completed. Reuse it
+      // instead of starting another pass through the same movie providers.
+      const candidates = movies ?? await discoveryPool(addons, '', [], category, 'all', true, display, undefined, request.signal)
       if (!active) return
       display(candidates)
       const enriched = await enrichDiscovery(addons, candidates, 24, () => active)
@@ -214,8 +235,9 @@ function RecommendationShelf({
       })
     return () => {
       active = false
+      request.abort()
     }
-  }, [category, addonKey, libraryKey, historyKey, ratings, opinions])
+  }, [category, addonKey, libraryKey, historyKey, ratings, opinions, movies])
   const ignored = new Set(
     [...library, ...seeds, ...ratedTitles(ratings).map((r) => r.meta)].map(collectionKey),
   )
@@ -229,8 +251,9 @@ function RecommendationShelf({
     m.cast?.some((actor) => seeds.some((s) => s.cast?.includes(actor))),
   )
   const currentMood = mood === 'cast' && !sharedCast ? 'similar' : mood
-  const ranked = rankForProfile(available,seeds,currentMood,progress,{ratings,opinions}).slice(0,12)
-  if (!busy && !ranked.length) return null
+  const ranked = rankForProfile(available,seeds,currentMood,progress,{ratings,opinions},{signals,minutes}).slice(0,12)
+  const railRef=useExposure(scope,ranked.map(v=>collectionKey(v.meta)).join('|'))
+  if (!busy && !ranked.length&&!paused&&!minutes) return null
   return (
     <section className="shelf">
       <div className="section-head">
@@ -263,22 +286,31 @@ function RecommendationShelf({
           ['darker', 'Plus sombre'],
           ['funnier', 'Plus drôle'],
           ['shorter', 'Plus court'],
+          ['explore', 'Hors de mes habitudes'],
           ...(sharedCast ? [['cast', 'Acteurs en commun']] : []),
         ].map(([v, l]) => (
           <button key={v} aria-pressed={v === currentMood} onClick={() => setMood(v)}>
             {t(l)}
           </button>
         ))}
+        <select className="time-budget" aria-label={t('Temps disponible')} value={minutes} onChange={e=>setMinutes(Number(e.target.value))}>
+          <option value="0">{t('Temps disponible')}</option>
+          {[25,45,60,90,120,150].map(n=><option key={n} value={n}>{n} min</option>)}
+        </select>
       </div>
+      {paused&&<div className="paused-pick" role="status">{t('Masqué pendant 7 jours')} <button onClick={()=>postpone(paused,0)}>{t('Annuler')}</button></div>}
+      {saveError&&<span role="alert">{t('Enregistrement impossible')}</span>}
       {busy && !ranked.length ? (
         <p role="status">{t('Recherche…')}</p>
       ) : ranked.length ? (
-        <div className="poster-rail" aria-busy={busy}>
-          {ranked.map(({ meta, reasons, evidence }) => (
-            <div className="recommendation-item" key={meta.type + meta.id}>
+        <div ref={railRef} className="poster-rail" aria-busy={busy}>
+          {ranked.map(({ meta, reasons, evidence,match }) => (
+            <div className="recommendation-item" data-taste-key={collectionKey(meta)} key={collectionKey(meta)}>
               <Why meta={meta} evidence={evidence} reasons={reasons} dismiss={key=>onDismiss(meta,key)}>
                 {why=>renderItem(meta,why)}
               </Why>
+              {match!=null&&<small className="taste-match">{t('{value} % d’affinité',{value:match})}</small>}
+              <button className="not-now" title={t('Masquer pendant 7 jours')} onClick={()=>postpone(collectionKey(meta),7*86400000)}><Clock3 size={15}/>{t('Pas maintenant')}</button>
               {reasons.includes('Acteurs en commun') && <small>{t('Acteurs en commun')}</small>}
               <div className="recommendation-poster-actions">
                 <button

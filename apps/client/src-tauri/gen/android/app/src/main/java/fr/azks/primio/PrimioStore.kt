@@ -21,7 +21,7 @@ object PrimioStore {
 
  // Keep cached pages out of the preferences file rewritten by playback and account sync.
  private fun preferences(context:Context,name:String) =
-  context.getSharedPreferences(if(name.startsWith("detailCache_")) "primio-$name" else "primio-vault",0)
+  context.getSharedPreferences(if(name.startsWith("detailCache_") || name in listOf("homeSnapshot","catalogPages","libraryBin","tasteMemory","sourceHealth","profileTools")) "primio-$name" else "primio-vault",0)
 
  @Synchronized fun detailCache(context:Context,clear:Boolean):Long {
   var size=0L

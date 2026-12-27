@@ -185,6 +185,9 @@ export function Preferences({
               <small>{t('5 s — 60 s · boutons et double toucher')}</small>
             </label>
           ))}
+          <Toggle label={t('Écran ultralarge')} checked={!!settings.ultrawide}
+            onChange={v=>update('ultrawide',v)}/>
+          <p className="muted">{t('Détecter les bandes noires intégrées sur les écrans larges et conserver les sous-titres.')}</p>
           <Choice
             label={t('Vitesse de lecture')}
             value={String(settings.playbackSpeed)}
@@ -218,6 +221,9 @@ export function Preferences({
             checked={settings.autoNextEpisode}
             onChange={(v) => update('autoNextEpisode', v)}
           />
+          <Toggle label={t('Précharger le prochain épisode')} checked={settings.smartPreload!==false}
+            onChange={v=>update('smartPreload',v)}/>
+          <p className="muted">{t('Jusqu’à 1 Mio sur les sources compatibles, si la lecture automatique est activée.')}</p>
           <Toggle
             label={t('Passer les intros · IntroDB')}
             checked={settings.skipIntro}

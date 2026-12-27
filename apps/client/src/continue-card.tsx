@@ -9,10 +9,12 @@ import { isAndroid } from './platform'
 import type { ContinueItem } from './continue-watching'
 export function ContinueCard({
   item,
+  tv=false,
   onPlay,
   onDetails,
 }: {
   item: ContinueItem
+  tv?:boolean
   onPlay: () => void
   onDetails: () => void
 }) {
@@ -67,9 +69,9 @@ export function ContinueCard({
       >
         <span className="continue-cover">
           <MediaImage
-            src={item.poster ?? item.meta?.poster}
-            fallback={item.meta?.background}
-            poster
+            src={tv ? item.meta?.background ?? item.poster ?? item.meta?.poster : item.poster ?? item.meta?.poster}
+            fallback={tv ? item.poster ?? item.meta?.poster : item.meta?.background}
+            poster={!tv}
           />
           <span className="play-disc">
             <Play />

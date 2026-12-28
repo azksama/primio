@@ -15,7 +15,6 @@ import { episodeOrigin, forShuffle, expandSeasons, groupAnimeCards, isGrouped } 
 import { TasteButtons, ManageExclusions, PosterPreview } from './taste-controls'
 import { negatives } from './taste'
 import { ChatSettings } from './chatgpt'
-import { Captcha } from './Captcha'
 import { useDiscord, DiscordSettings } from './discord'
 import { useSmartDownloads,SmartControls,smartDownload } from './smart-downloads'
 import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room, type PartySeed } from './watch-party'
@@ -36,7 +35,7 @@ import { installPlugin, enableInstalledPlugin } from './plugin-actions'
 import { finishLogin, stageLogin, finishLogout, markLogout, restoreLocalState,removeLocalData } from './restore-state'
 import { readRevision } from './state-validation'
 import { defaultWatchOrder, importWatchCollection, watchCollectionId } from './watch-collections'
-import { viewingStatus, progressSignature, statusLabel, StatusChoice } from './library-status'
+import { historyByTitle, viewingStatus, progressSignature, statusLabel, StatusChoice } from './library-status'
 import { useFamily,FamilySettings,DuoButton,endTime,alsoRecord,restricted } from './family'
 import { archive,LibraryBin } from './library-bin'
 import { removeProgress } from './progress-deletions'
@@ -55,6 +54,7 @@ import { accountOwner,scopeId } from './local-scope'
 import { useGuides } from './fillers'
 import { useLearning, Vocabulary } from './learning'
 import { useTvMode, useTvFocus } from './tv'
+import { revealOpening } from './opening'
 import type { CastTarget } from './cast-panel'
 import { useAnimeClassification } from './anime-classification'
 import { sourceRecovery, type Recovery } from './source-recovery'
@@ -150,7 +150,6 @@ import {
   type NativeProgress,
 } from './progress'
 import { CatalogFeed, ProgressiveList, useDebounced } from './progressive'
-import { DetailStorage } from './detail-storage'
 import { sourcePreloader, shouldPrepare } from './source-prefetch'
 import { detailSlot } from './detail-cache'
 import { createDetailPreloader } from './detail-preload'
@@ -199,6 +198,8 @@ function panel<P extends object>(load: () => Promise<ComponentType<P>>, showLoad
   }
 }
 const Episodes = panel(() => import('./episode-section').then(m => m.Episodes))
+const Captcha = panel(() => import('./Captcha').then(m => m.Captcha))
+const DetailStorage = panel(() => import('./detail-storage').then(m => m.DetailStorage))
 const Profiles = panel(() => import('./profile-manager').then(m => m.Profiles))
 const Universes = panel(() => import('./universes').then(m => m.Universes))
 const Waiting = panel(() => import('./waiting').then(m => m.Waiting))
@@ -233,6 +234,7 @@ const PluginCatalog = panel(() => import('./plugin-catalog').then(m => m.PluginC
 const TrailerPlayer = panel(() => import('./trailer-player').then(m => m.TrailerPlayer))
 const ViewingHistory = panel(() => import('./history').then(m => m.ViewingHistory))
 const Onboarding = panel(() => import('./onboarding').then(m => m.Onboarding))
+const TvPairing = panel(() => import('./tv-pairing').then(m => m.TvPairing))
 const CreateSession = panel(() => import('./create-session').then(m => m.CreateSession))
 const CastPanel = panel(() => import('./cast-panel').then(m => m.CastPanel))
 const Preferences = panel(() => import('./preference-panel').then(m => m.Preferences))
@@ -421,6 +423,10 @@ export default function App() {
     !state.settings.showSpoilers || plugins.some((p) => p.spoilers?.hideUnwatched)
   const pluginLayout = Object.assign({}, ...plugins.map((p) => p.layout ?? {}))
   const pluginAccessibility = Object.assign({}, ...plugins.map((p) => p.accessibility ?? {}))
+  const reduceMotion = Boolean(state.settings.reduceMotion || pluginAccessibility.reduceMotion)
+  useLayoutEffect(() => {
+    if (ready || restoreError) revealOpening(reduceMotion || restoreError)
+  }, [ready, restoreError, reduceMotion])
   const [playback, setPlayback] = useState<Playback | null>(null),
     [deleteOpen, setDeleteOpen] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null),
@@ -620,10 +626,12 @@ export default function App() {
     if (isTauri() && isAndroid()) void invoke('set_theme', { theme: JSON.stringify(theme) }).catch(() => {})
   }, [plugins, installedPlugins, ready, state.settings.oledAccent])
   useEffect(() => {
-    document.documentElement.dataset.motion =
-      state.settings.reduceMotion || pluginAccessibility.reduceMotion ? 'reduced' : 'full'
-    document.documentElement.style.fontSize = 15 * (pluginAccessibility.fontScale ?? 1) + 'px'
-  }, [state.settings.reduceMotion, pluginAccessibility.reduceMotion, pluginAccessibility.fontScale])
+    document.documentElement.dataset.motion = reduceMotion ? 'reduced' : 'full'
+    const scale = pluginAccessibility.fontScale ?? 1
+    document.documentElement.style.fontSize = tv
+      ? `calc(clamp(13px, 1.35vw, 32px) * ${scale})`
+      : 15 * scale + 'px'
+  }, [reduceMotion, pluginAccessibility.fontScale, tv])
   useEffect(() => {
     const update = () => setOnline(navigator.onLine)
     window.addEventListener('online', update)
@@ -948,7 +956,7 @@ export default function App() {
   )
   const detailPreloader = useMemo(() => createDetailPreloader(), [])
   const knownMetasRef = useRef<Meta[]>([])
-  knownMetasRef.current = [...catalogue, ...state.library]
+  knownMetasRef.current = useMemo(() => [...catalogue, ...state.library], [catalogue, state.library])
   const canPreloadDetails =
     ready && !onboarding && !profileGate && !profileLocked && !playback && online && !addonsLoading && !selected
   useLayoutEffect(() => {
@@ -1989,8 +1997,11 @@ export default function App() {
   }
 
   const nativeAuthActive = useRef(false)
+  const [useRemote, setUseRemote] = useState(false)
+  const pairTv = authOpen && tv && !register && !useRemote
   useEffect(() => {
-    if (!authOpen || !isAndroid() || nativeAuthActive.current) return
+    if (!authOpen) setUseRemote(false)
+    if (!authOpen || pairTv || !isAndroid() || nativeAuthActive.current) return
     nativeAuthActive.current = true
     void invoke<
       (Authenticated | VerificationChallenge) & {
@@ -2012,7 +2023,7 @@ export default function App() {
         nativeAuthActive.current = false
         setAuthOpen(false)
       })
-  }, [authOpen, register])
+  }, [authOpen, register, pairTv])
   async function authenticate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
@@ -2275,19 +2286,21 @@ export default function App() {
     }
   }, [unlocked, state.collections, state.library, libraryMetas, state.progress, state.settings])
   const showingLibrary = tab === 'library' && !selected && !pluginPage
-  const members = showingLibrary && activeCollection
-    ? collectionMembers(activeCollection, state.library, libraryMetas, state.progress, state.settings)
-    : state.library
-  const visibleLibrary = !showingLibrary ? [] : sortCollection(members
-    .filter(
-      (m) =>
-        matchesCategory(m, libraryFilter) &&
-        (libraryStatus === 'all' ||
-          viewingStatus(m, state.progress, state.settings, libraryMetas) === libraryStatus) &&
-        (!state.settings.hideWatched || !titleWatched(m, state.progress, releases.metas)),
-    ), activeCollection?.sortRules?.length ? activeCollection.sortRules :
-      [{ key: librarySort as import('./types').CollectionSortKey, direction: libraryDescending ? 'desc' : 'asc' }],
-    state.library, libraryMetas, state.progress, state.settings, activeCollection?.items)
+  const visibleLibrary = useMemo(() => {
+    if (!showingLibrary) return []
+    const members = activeCollection
+      ? collectionMembers(activeCollection, state.library, libraryMetas, state.progress, state.settings)
+      : state.library
+    const history = libraryStatus === 'all' ? null : historyByTitle(state.progress)
+    const filtered = members.filter(m =>
+      matchesCategory(m, libraryFilter) &&
+      (!history || viewingStatus(m, history.get(collectionKey(m)) ?? [], state.settings, libraryMetas) === libraryStatus) &&
+      (!state.settings.hideWatched || !titleWatched(m, state.progress, releases.metas)))
+    return sortCollection(filtered, activeCollection?.sortRules?.length ? activeCollection.sortRules :
+        [{ key: librarySort as import('./types').CollectionSortKey, direction: libraryDescending ? 'desc' : 'asc' }],
+      state.library, libraryMetas, state.progress, state.settings, activeCollection?.items)
+  }, [showingLibrary, activeCollection, state.library, state.progress, state.settings, libraryMetas,
+    libraryFilter, libraryStatus, librarySort, libraryDescending, releases.metas, releases.now])
   const reconnectNotice = (
     <div className="reconnect-notice" role="status">
       <div><strong>{t('Session expirée')}</strong>
@@ -2864,7 +2877,7 @@ export default function App() {
       style={
         {
           // Keep the synced profile and plugin preferences intact for other devices.
-          '--content-columns': tv ? 6 : isAndroid() ? 3 : pluginLayout.columns ?? state.settings.contentColumns,
+          '--content-columns': tv ? 6 : isAndroid() ? undefined : pluginLayout.columns ?? state.settings.contentColumns,
         } as React.CSSProperties
       }
     >
@@ -3792,6 +3805,7 @@ export default function App() {
       )}
       {ready && onboarding && (
         <Onboarding
+          tv={tv}
           account={email}
           state={state}
           setState={setState}
@@ -4092,7 +4106,18 @@ export default function App() {
           }
         />
       )}
-      {authOpen && !isAndroid() && (
+      {pairTv && (
+        <TvPairing
+          onClose={() => setAuthOpen(false)}
+          onRemote={() => setUseRemote(true)}
+          onConnected={async result => {
+            if (!result.user.email) throw Error()
+            await finishAuthentication(result, result.user.email, false)
+          }}
+          owner={token ? email : undefined}
+        />
+      )}
+      {authOpen && !pairTv && !isAndroid() && (
         <Dialog
           title={register ? t('Créer un compte') : t('Bon retour')}
           error={error}

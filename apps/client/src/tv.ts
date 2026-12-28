@@ -43,7 +43,7 @@ function surface() {
 function primary(scope: HTMLElement) {
   const first = [
     ...scope.querySelectorAll<HTMLElement>(
-      '.profile-grid .profile-card,.detail-play,.hero .primary,.quick-input input',
+      '.profile-grid .profile-card,.welcome .primary,.detail-play,.hero .primary,.quick-input input',
     ),
   ].find(visible)
   if (first && !first.matches(':disabled')) return first
@@ -79,9 +79,13 @@ export function useTvFocus(enabled: boolean, screen: string) {
   useLayoutEffect(() => {
     if (!enabled) return
     const saved = positions.current
+    const waitingForPanel = (scope: HTMLElement) =>
+      scope === document.body && (screen === 'welcome' || screen === 'profiles')
     const restore = () => {
       const scope = surface(),
         old = saved.get(screen)
+      // The welcome and profile surfaces can arrive after the underlying home.
+      if (waitingForPanel(scope)) return
       if (
         scope !== document.body &&
         document.activeElement !== scope &&
@@ -94,18 +98,19 @@ export function useTvFocus(enabled: boolean, screen: string) {
           : primary(scope),
       )
     }
-    const frame = requestAnimationFrame(restore)
-    // The primary action may be disabled until the first catalogue arrives.
-    const observer = new MutationObserver(() => {
-      if (document.activeElement !== document.body) {
-        observer.disconnect()
-        return
-      }
-      if (surface() === document.body && primary(document.body)) {
+    // Resolve lazy surfaces once, without walking the catalogue for each mutation.
+    let frame = 0
+    function scheduleRestore() {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        if (waitingForPanel(surface())) return
         restore()
-        observer.disconnect()
-      }
-    })
+        if (document.activeElement !== document.body) observer.disconnect()
+      })
+    }
+    const observer = new MutationObserver(scheduleRestore)
+    scheduleRestore()
     observer.observe(document.body, {
       subtree: true,
       attributes: true,

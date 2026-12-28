@@ -2,7 +2,7 @@
     android:width="160dp" android:height="90dp"
     android:viewportWidth="320" android:viewportHeight="180">
     <path android:fillColor="#0B0E12" android:pathData="M0,0H320V180H0Z" />
-    <!-- The Primio mark and DM Sans 900 wordmark match the in-app header. -->
+    <!-- Rasterized for TV launchers by scripts/generate-tv-banner.mjs. -->
     <group android:translateX="45.5" android:translateY="62.96"
         android:scaleX="1.50210" android:scaleY="1.50210">
         <path android:fillColor="#FFCE58" android:pathData="M2 5.5C2 1.7 5.4 0 8.6 1.7L30.7 13C34.1 14.7 34.1 19.2 30.7 21L14 29.8V21.8L23.1 17L9 9.75V32.3L2 36Z" />

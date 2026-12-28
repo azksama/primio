@@ -1221,5 +1221,18 @@
   "Épinglez un titre pour le protéger du nettoyage automatique.": "固定影片可防止自动清理。",
   "Épisodes à la suite": "连续观看集数",
   "Début de la plage horaire": "允许观看的开始时间",
-  "Fin de la plage horaire": "允许观看的结束时间"
+  "Fin de la plage horaire": "允许观看的结束时间",
+  "Se connecter avec le téléphone": "用手机登录",
+  "Expire dans {time}": "{time} 后过期",
+  "Connectez votre TV": "连接电视",
+  "Scanner avec le téléphone": "用手机扫码",
+  "Scannez ce QR code avec votre téléphone et confirmez la connexion.": "用手机扫描此二维码并确认登录。",
+  "Ou saisissez ce code sur": "或前往以下网站输入此代码",
+  "En attente du réseau…": "正在等待网络连接…",
+  "Connexion refusée sur le téléphone.": "已在手机上拒绝登录。",
+  "Ce code a expiré.": "此代码已过期。",
+  "Connexion impossible. Réessayez.": "登录失败，请重试。",
+  "Connexion en cours…": "正在登录…",
+  "Nouveau code": "新代码",
+  "Utiliser la télécommande": "用遥控器输入"
 }

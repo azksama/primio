@@ -208,11 +208,19 @@ export function DialogShell({
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
+    const previous = document.activeElement
     if (!isDesktop()) {
       dialog.showModal()
-      return () => dialog.close()
+      return () => {
+        dialog.close()
+        // A detached modal no longer restores the remote's focus automatically.
+        if (document.documentElement.classList.contains('tv-mode') &&
+          document.activeElement === document.body && previous instanceof HTMLElement &&
+          previous.isConnected && !previous.closest('[inert], [hidden]')) {
+          previous.focus({ preventScroll: true })
+        }
+      }
     }
-    const previous = document.activeElement
     const workspace = document.querySelector<HTMLElement>('.desktop-workspace')
     desktopDialogs++
     if (workspace) workspace.inert = true

@@ -37,8 +37,20 @@
  backdrop-filter:blur(20px) saturate(125%);
  mask-image:linear-gradient(#000 30%,#000000f0 38%,#000000c7 46%,#00000091 54%,#0000005e 62%,#00000036 70%,#0000001b 78%,#0000000c 86%,transparent)
 }
-/* Portrait, landscape, compact themes and tablets share the same grid. */
+/* Use the short side so rotating a phone never selects the tablet layout.
+   The TV shell sets its own column count and rail sizes. */
 html.native-android .app.cinema {--tiles:var(--content-columns)}
+html.native-android:not(.tv-mode) .app.cinema {--content-columns:3}
+@media (min-width:600px) and (min-height:600px) {
+  html.native-android:not(.tv-mode) .app.cinema {--content-columns:4}
+}
+@media (min-width:600px) and (min-height:600px) and (orientation:landscape) {
+  html.native-android:not(.tv-mode) .app.cinema {--content-columns:5}
+}
+/* On 600 dp tablets system bars can take the viewport below 600 px. */
+@media (min-width:600px) and (orientation:landscape) {
+  html.native-android.android-tablet:not(.tv-mode) .app.cinema {--content-columns:5}
+}
 @media(max-width:799px){
  .cinema .cinema-nav .nav-back svg,.cinema .detail-toolbar .back-button svg {width:22px;height:22px}
  .cinema .feature-detail .detail-toolbar .back-button.icon,.desktop .cinema-nav.nav-main .nav-back {

@@ -50,6 +50,22 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
   val allowed=runCatching{connection.activeNetwork!=null&&!connection.isActiveNetworkMetered}.getOrDefault(false)
   invoke.resolve(JSObject().put("ok",allowed) as JSObject)
  }
+ @Command fun openingPolicy(invoke: Invoke) {
+  val tv = PrimioStyle.television(activity)
+  val config = activity.resources.configuration
+  val sound = runCatching {
+   val audio = activity.getSystemService(android.media.AudioManager::class.java)
+   !audio.isMusicActive &&
+    (tv || audio.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL) &&
+    audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) > 0
+  }.getOrDefault(false)
+  val policy = JSObject()
+  policy.put("play", android.animation.ValueAnimator.areAnimatorsEnabled() &&
+   activity.intent?.action != Intent.ACTION_VIEW)
+  policy.put("sound", sound)
+  policy.put("tablet", !tv && config.smallestScreenWidthDp >= 600)
+  invoke.resolve(policy)
+ }
  @Command fun tvDevice(invoke:Invoke){val tv=PrimioStyle.television(activity);invoke.resolve(JSObject().put("tv",tv) as JSObject)}
  @Command fun crashReport(invoke:Invoke){try{invoke.resolve(JSObject().put("report",PrimioDiagnostics.report(activity)) as JSObject)}catch(_:Exception){invoke.reject("Diagnostic unavailable")}}
  private fun tr(s:String)=PrimioI18n.text(activity,s)

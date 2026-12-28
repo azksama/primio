@@ -19,25 +19,25 @@ export interface ReleaseEntry {
   episode: number
   unconfirmed?: boolean
 }
+function collectEntries(unique: Map<string, ReleaseEntry>, meta: Meta) {
+  for (const video of meta.videos ?? []) {
+    const at = Date.parse(video.released ?? '')
+    if (!Number.isFinite(at)) continue
+    const id = meta.type + ':' + meta.id + ':' + video.id
+    unique.set(id, {
+      id, meta, videoId: video.id, title: video.title || video.name || '', at,
+      season: video.season ?? 1, episode: video.episode ?? 0,
+      unconfirmed: video.releaseUnconfirmed,
+    })
+  }
+}
+function chronological(unique: Map<string, ReleaseEntry>) {
+  return [...unique.values()].sort((a, b) => a.at - b.at)
+}
 export function releaseEntries(metas: Meta[]): ReleaseEntry[] {
   const unique = new Map<string, ReleaseEntry>()
-  for (const meta of metas)
-    for (const video of meta.videos ?? []) {
-      const at = Date.parse(video.released ?? '')
-      if (!Number.isFinite(at)) continue
-      const id = meta.type + ':' + meta.id + ':' + video.id
-      unique.set(id, {
-        id,
-        meta,
-        videoId: video.id,
-        title: video.title || video.name || '',
-        at,
-        season: video.season ?? 1,
-        episode: video.episode ?? 0,
-        unconfirmed: video.releaseUnconfirmed,
-      })
-    }
-  return [...unique.values()].sort((a, b) => a.at - b.at)
+  for (const meta of metas) collectEntries(unique, meta)
+  return chronological(unique)
 }
 export function releasesByDay(entries: ReleaseEntry[], year: number, month: number) {
   const days = new Date(year, month + 1, 0).getDate()
@@ -81,7 +81,7 @@ interface InboxRecord {
   read: string[]
 }
 export function useReleases(state: UserState, addons: Addon[], ready: boolean, account: string) {
-  const [metas, setMetas] = useState<Meta[]>([]),
+  const [{metas, entries}, setCalendar] = useState<{metas:Meta[]; entries:ReleaseEntry[]}>({metas:[],entries:[]}),
     [loading, setLoading] = useState(false),
     [refresh, setRefresh] = useState(0),
     [now, setNow] = useState(Date.now())
@@ -148,7 +148,7 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
   useEffect(() => {
     if (!ready) return
     let active = true
-    setMetas([])
+    setCalendar(old => old.metas.length ? {metas:[],entries:[]} : old)
     setLoading(true)
     setFailed(false)
     const controller = new AbortController()
@@ -157,16 +157,20 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
     const force = refresh !== appliedRefresh.current
     appliedRefresh.current = refresh
     const found: Meta[] = []
+    // Parse each episode once for this scan. Earlier batches can contain
+    // thousands of episodes and must not be reparsed for each new provider.
+    const byId = new Map<string, ReleaseEntry>()
     // Keep the first result immediate. Publish bursts together, including the
     // last partial batch even if the remaining providers are slow or fail.
     let pending: ReturnType<typeof setTimeout> | undefined
     const publish = () => {
       pending = undefined
-      if (active) setMetas([...found])
+      if (active) setCalendar({metas: [...found], entries: chronological(byId)})
     }
+    let cursor = 0
     async function work() {
-      while (active && current === cache && queue.length) {
-        const m = queue.shift()!
+      while (active && current === cache && cursor < queue.length) {
+        const m = queue[cursor++]
         const key = JSON.stringify([m.type, m.id])
         const stored = cache.get(key)
         try {
@@ -184,6 +188,7 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
               if (cache.size > releaseCacheLimit) cache.delete(cache.keys().next().value!)
             }
             found.push(display)
+            collectEntries(byId, display)
             if (found.length === 1) publish()
             else pending ??= setTimeout(publish, 100)
           } else setFailed(true)
@@ -202,7 +207,18 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
         setLoading(false)
         setCatalogLoadedKey(catalogKey)
       }
+      byId.clear()
     })
+    return () => {
+      active = false
+      controller.abort()
+      clearTimeout(pending)
+    }
+  }, [signature, ready, scope, refresh])
+  // Changing the library should not poll for a new application version.
+  useEffect(() => {
+    if (!ready) return
+    let active = true
     setUpdate(null)
     void readSecure('updateChannel')
       .then(channel => api<{ version: string; url: string }>(
@@ -219,11 +235,8 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
       .catch(() => {})
     return () => {
       active = false
-      controller.abort()
-      clearTimeout(pending)
     }
-  }, [signature, ready, scope, refresh])
-  const entries = useMemo(() => releaseEntries(metas), [metas])
+  }, [ready, scope, refresh])
   useEffect(() => {
     if (!ready || !inboxReady || loading || catalogLoadedKey !== catalogKey || !isTauri()) return
     const future = entries
@@ -272,11 +285,26 @@ export function useReleases(state: UserState, addons: Addon[], ready: boolean, a
   }
 }
 export type Releases = ReturnType<typeof useReleases>
-export function inboxEpisodes(releases: Releases) {
-  return releases.entries
-    .filter((e) => !e.unconfirmed && e.at <= releases.now && e.at >= releases.inbox.since)
-    .sort((a, b) => b.at - a.at)
-    .slice(0, 100)
+export function inboxEpisodes({ entries, now, inbox }: Pick<Releases, 'entries'|'now'|'inbox'>) {
+  // Entries arrive in chronological order. Find the last eligible group then
+  // walk back in time, retaining provider order for simultaneous releases.
+  let low = 0, end = entries.length
+  while (low < end) {
+    const middle = (low + end) >>> 1
+    if (entries[middle].at <= now) low = middle + 1
+    else end = middle
+  }
+  const result: ReleaseEntry[] = []
+  while (end && result.length < 100) {
+    const at = entries[end-1].at
+    if (at < inbox.since) break
+    let start = end - 1
+    while (start && entries[start-1].at === at) start--
+    for (let i=start; i<end && result.length<100; i++)
+      if (!entries[i].unconfirmed) result.push(entries[i])
+    end = start
+  }
+  return result
 }
 function Entry({ entry, onSelect }: { entry: ReleaseEntry; onSelect: (meta: Meta) => void }) {
   const preload = usePreloadTarget<HTMLButtonElement>(entry.meta)

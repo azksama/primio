@@ -1221,5 +1221,18 @@
   "Épinglez un titre pour le protéger du nettoyage automatique.": "Fija un título para evitar que se elimine automáticamente.",
   "Épisodes à la suite": "Episodios seguidos",
   "Début de la plage horaire": "Inicio del horario permitido",
-  "Fin de la plage horaire": "Fin del horario permitido"
+  "Fin de la plage horaire": "Fin del horario permitido",
+  "Se connecter avec le téléphone": "Entrar con el móvil",
+  "Expire dans {time}": "Caduca en {time}",
+  "Connectez votre TV": "Conecta tu TV",
+  "Scanner avec le téléphone": "Escanea con el móvil",
+  "Scannez ce QR code avec votre téléphone et confirmez la connexion.": "Escanea el código QR con el móvil y confirma el inicio de sesión.",
+  "Ou saisissez ce code sur": "O introduce este código en",
+  "En attente du réseau…": "Esperando conexión…",
+  "Connexion refusée sur le téléphone.": "Se rechazó el acceso en el móvil.",
+  "Ce code a expiré.": "El código ha caducado.",
+  "Connexion impossible. Réessayez.": "No se pudo iniciar sesión. Inténtalo de nuevo.",
+  "Connexion en cours…": "Iniciando sesión…",
+  "Nouveau code": "Nuevo código",
+  "Utiliser la télécommande": "Usar el mando"
 }

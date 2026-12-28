@@ -8,6 +8,7 @@ import { languages, avatarUrl } from './preferences'
 import { ImportPanel } from './import-panel'
 import type { UserState } from './types'
 export function Onboarding({
+  tv,
   state,
   setState,
   connected,
@@ -16,6 +17,7 @@ export function Onboarding({
   onAddon,
   onFinish,
 }: {
+  tv?: boolean
   state: UserState
   setState: Dispatch<SetStateAction<UserState>>
   connected: boolean
@@ -128,7 +130,9 @@ export function Onboarding({
             <p>{connected ? t('Votre bibliothèque est prête à vous suivre.') :
               t('Un compte synchronise vos profils, votre liste et votre progression entre vos appareils.')}</p>
             {!connected && <>
-              <button className="primary" onClick={() => onAccount(false)}>{t('Se connecter')}</button>
+              <button className="primary" onClick={() => onAccount(false)}>
+                {tv ? t('Se connecter avec le téléphone') : t('Se connecter')}
+              </button>
               <button className="secondary" onClick={() => onAccount(true)}>{t('Créer un compte')}</button>
             </>}
             <Choice label={t('Langue de l’application')} value={state.settings.uiLanguage}

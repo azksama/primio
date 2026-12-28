@@ -258,6 +258,31 @@ progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
 .episodes .choice {min-width:118px}
 @media(max-width:799px){.library-header-actions {display:none}}
 @media(max-height:730px){.onboarding.welcome {justify-content:flex-start}.welcome .welcome-posters {height:160px;margin:6px 0}.welcome .onboarding-body p{margin-block:2px}.welcome .onboarding-top{padding:14px 0}.welcome .onboarding-body {gap:8px}}
+/* Keep the artwork beside the actions on TVs and wide screens. Auto margins
+   collapse safely when the user has chosen very large text. */
+@media (min-width:760px) and (orientation:landscape) {
+  .onboarding.welcome {
+    background:radial-gradient(ellipse 42% 70% at 24% 48%,#0b0e1299,#0b0e12 92%),url('/brand/orbit.webp') left center/cover no-repeat,#0b0e12;
+    padding:max(var(--inset),5svh) max(6vw,env(safe-area-inset-right)) max(var(--bottom),5svh) 54%;
+    justify-content:flex-start;
+  }
+  .onboarding.welcome .onboarding-top {padding:0 0 3svh;margin-top:auto}
+  .welcome .onboarding-top .cinema-brand {font-size:clamp(23px,2.4vw,48px)}
+  .onboarding.welcome .onboarding-body {width:min(100%,26rem);gap:clamp(8px,1.65svh,22px);flex:none}
+  .onboarding.welcome .onboarding-footer {width:min(100%,26rem);margin-bottom:auto;flex:none;padding:1svh 0 0}
+  .onboarding.welcome .welcome-posters {
+    position:absolute;inset:50% auto auto 27%;transform:translate(-50%,-50%);
+    width:min(43vw,79svh);height:min(25vw,46svh);margin:0;
+  }
+  .welcome-posters img {flex:none;width:auto;aspect-ratio:2/3;height:82%;border-radius:1vw;box-shadow:0 1.3vw 3vw #0008}
+  .welcome-posters img:first-child {transform:rotate(-8deg) translateY(3%)}
+  .welcome-posters img:last-child {transform:rotate(8deg) translateY(3%)}
+  .welcome-posters img:nth-child(2) {height:100%;width:auto;margin-inline:-9%;box-shadow:0 1vw 3vw #0009}
+  .onboarding.welcome .onboarding-body h1 {font-size:clamp(1.55rem,2.9vw,2.25rem);line-height:1.15}
+  .onboarding.welcome .onboarding-body p {margin:0 auto 1.6svh;max-width:34em;line-height:1.45}
+  .onboarding.welcome .onboarding-body :is(.primary,.secondary) {min-height:max(42px,3.15rem);font-size:1rem;border-radius:.85rem}
+  .onboarding.welcome .choice>.row,.onboarding.welcome .onboarding-footer button {font-size:.96rem;min-height:max(38px,2.65rem);padding:.45em 1em;border-radius:.85rem}
+}
 .hero-actions :is(.primary,.secondary),.source-confirm :is(.primary,.secondary) {margin:0;width:auto;flex:none}
 .source-confirm .secondary {min-width:120px}
 .source-confirm {align-items:center}

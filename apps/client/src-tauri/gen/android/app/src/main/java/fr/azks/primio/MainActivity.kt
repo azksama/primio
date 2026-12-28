@@ -79,6 +79,7 @@ class MainActivity:TauriActivity(),PrimioThemeOwner {
  override fun onWebViewCreate(webView:WebView){
   super.onWebViewCreate(webView)
   appWebView=webView
+  webView.setBackgroundColor(getColor(R.color.primio_background))
   WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
   // App chrome is fixed-size; PlayerActivity handles video pinch gestures separately.
   webView.settings.setSupportZoom(false)

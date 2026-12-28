@@ -2,23 +2,23 @@
 
 Depuis la fiche d’un film, d’une série ou d’un anime, choisissez **Ajouter à Primio**. L’application vous montre le profil actif et les titres correspondants. Vérifiez le titre, son année et sa catégorie, puis choisissez **Ma liste**, une collection manuelle ou une nouvelle collection. Vous pouvez fermer la fenêtre sans enregistrer.
 
-## Essayer la préversion
+## Installer les extensions
 
-Installez d’abord [Primio 1.9 pour Windows](https://github.com/azksama/primio/releases/download/v1.9.0-preview.1/Primio-1.9.0-windows-x64-setup.exe). Ouvrez l’application, configurez vos catalogues et sélectionnez le profil qui doit recevoir les titres. L’installation enregistre les liens `primio://`.
+Installez d’abord [Primio 1.9.1 pour Windows](https://github.com/azksama/primio/releases/download/v1.9.1/Primio-1.9.1-windows-x64-setup.exe). Ouvrez l’application, configurez vos catalogues et sélectionnez le profil qui doit recevoir les titres. L’installation enregistre les liens `primio://`.
 
-Les deux archives sont des versions de test à charger manuellement. Vous pouvez vérifier leurs empreintes avec [SHA256SUMS.txt](https://github.com/azksama/primio/releases/download/v1.9.0-preview.1/SHA256SUMS.txt). Conservez le dossier décompressé tant que vous utilisez l’extension.
+Les deux archives s’installent manuellement. Vous pouvez vérifier leurs empreintes avec [SHA256SUMS.txt](https://github.com/azksama/primio/releases/download/v1.9.1/SHA256SUMS.txt). Conservez le dossier décompressé tant que vous utilisez l’extension.
 
 ### Chrome
 
-1. Décompressez [l’archive Chrome](https://github.com/azksama/primio/releases/download/v1.9.0-preview.1/Primio-Collections-1.9.0.1-chrome.zip) dans un nouveau dossier.
+1. Décompressez [l’archive Chrome](https://github.com/azksama/primio/releases/download/v1.9.1/Primio-Collections-1.9.1-chrome.zip) dans un nouveau dossier.
 2. Ouvrez `chrome://extensions` et activez le mode développeur.
 3. Choisissez **Charger l’extension non empaquetée** puis le dossier qui contient `manifest.json`.
 
 ### Firefox
 
-1. Décompressez [l’archive Firefox](https://github.com/azksama/primio/releases/download/v1.9.0-preview.1/Primio-Collections-1.9.0.1-firefox.zip).
+1. Décompressez [l’archive Firefox](https://github.com/azksama/primio/releases/download/v1.9.1/Primio-Collections-1.9.1-firefox.zip).
 2. Dans Firefox 140 ou plus récent, ouvrez `about:debugging#/runtime/this-firefox`.
-3. Choisissez **Charger un module complémentaire temporaire** et ouvrez `manifest.json`. Cette préversion sans signature Mozilla doit être rechargée à chaque redémarrage du navigateur.
+3. Choisissez **Charger un module complémentaire temporaire** et ouvrez `manifest.json`. Cette extension sans signature Mozilla doit être rechargée à chaque redémarrage du navigateur.
 
 Pour supprimer l’extension, utilisez le bouton de suppression de la page des extensions. Les titres déjà ajoutés restent dans Primio.
 

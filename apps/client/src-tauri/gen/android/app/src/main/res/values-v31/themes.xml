@@ -1,1 +1,9 @@
-<resources><style name="Theme.primio" parent="Theme.MaterialComponents.DayNight.NoActionBar"><item name="android:windowSplashScreenBackground">#0B0E12</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/primio_brand</item><item name="android:windowBackground">#0B0E12</item><item name="android:windowLightStatusBar">false</item><item name="android:colorAccent">#FFCE58</item></style></resources>
+<resources>
+    <style name="Theme.primio" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/primio_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/primio_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">#FFCE58</item>
+    </style>
+</resources>

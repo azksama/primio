@@ -187,6 +187,26 @@ async fn crash_report(app: tauri::AppHandle) -> Result<String, String> {
             .collect())
     }
 }
+// A recreated WebView must not start a second opening (or interrupt playback).
+#[tauri::command]
+async fn opening_policy(app: tauri::AppHandle) -> Result<Value, String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static CLAIMED: AtomicBool = AtomicBool::new(false);
+    let first = !CLAIMED.swap(true, Ordering::Relaxed);
+    #[cfg(target_os = "android")]
+    {
+        let mut policy = mobile_call(&app, "openingPolicy", json!({}))?;
+        if !first {
+            policy["play"] = Value::Bool(false);
+        }
+        Ok(policy)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(json!({ "play": first && cfg!(target_os = "windows"), "sound": true }))
+    }
+}
 #[tauri::command]
 async fn tv_device(app: tauri::AppHandle) -> Result<bool, String> {
     #[cfg(target_os = "android")]
@@ -654,6 +674,7 @@ pub fn run() {
             notification_config,
             notification_permission,
             crash_report,
+            opening_policy,
             tv_device,
             google_cast,
             casting::cast_discover,

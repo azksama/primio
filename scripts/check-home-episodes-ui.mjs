@@ -117,7 +117,7 @@ try {
     await goTo(page, 'Explore')
     if (width < 1100) {
       const grid = page.locator('.poster-grid:visible').first()
-      await expect.poll(() => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(3)
+      await expect.poll(() => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(width === 390 ? 3 : 5)
     }
     if(width === 390) await swipeAtEdge(page.locator('.type-chips'))
     await page.locator('.type-chips').getByRole('button', { name: 'Anime', exact: true }).click()
@@ -130,7 +130,7 @@ try {
     await goTo(page, 'My list')
     if (width < 1100) {
       const grid = page.locator('.poster-grid:visible').first()
-      await expect.poll(() => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(3)
+      await expect.poll(() => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(width === 390 ? 3 : 5)
     }
     await page.locator('main:visible').getByRole('button', {name:'QA Series 1', exact:true}).first().click()
     await expect(page.locator('.episode-card .media-image img').first()).toBeVisible()

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newerVersion, releaseEntries, releasesByDay, titleWatched } from './releases'
+import { inboxEpisodes, newerVersion, releaseEntries, releasesByDay, titleWatched } from './releases'
 import { recordProgress } from './progress'
 import type { Meta } from './types'
 
@@ -13,6 +13,17 @@ const series: Meta = {
   ],
 }
 describe('Library releases', () => {
+  it('limits confirmed notifications, keeps ties stable and respects both date bounds', () => {
+    const [base] = releaseEntries([series])
+    const entries = Array.from({length: 240}, (_,i) => ({
+      ...base, at: Math.floor(i/3), videoId: String(i), unconfirmed: i%7 === 0,
+    }))
+    for (const [since, now] of [[0,100],[5,30],[10,10],[80,90],[0,-1],[41,40]]) {
+      const expected = entries.filter(e => !e.unconfirmed && e.at<=now && e.at>=since)
+        .sort((a,b)=>b.at-a.at).slice(0,100)
+      expect(inboxEpisodes({entries, now, inbox:{since,read:[]}})).toEqual(expected)
+    }
+  })
   it('groups the selected local month only and keeps chronological order on leap day', () => {
     const entries = releaseEntries([
       {

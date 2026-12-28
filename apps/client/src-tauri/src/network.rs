@@ -245,7 +245,13 @@ pub async fn api_request(
                 "fr" | "en" | "es" | "de" | "pt" | "ja" | "zh-Hans" | "zh-Hant"
             )
         });
-    if !(fixed_route || captcha_query || marketplace_query || marketplace_item) {
+    let tv_pairing = method == "POST"
+        && token.is_none()
+        && matches!(
+            path,
+            "/auth/tv/start" | "/auth/tv/status" | "/auth/tv/redeem" | "/auth/tv/cancel"
+        );
+    if !(fixed_route || tv_pairing || captcha_query || marketplace_query || marketplace_item) {
         return Err(err("Route invalide", 400));
     }
     let method =
@@ -466,6 +472,25 @@ mod tests {
             validate_headers(&(0..21).map(|i| (format!("x-{i}"), "x".into())).collect()).is_err()
         );
     }
+    #[tokio::test]
+    async fn tv_pairing_accepts_only_anonymous_posts_to_fixed_paths() {
+        for (path, method, token) in [
+            ("/auth/tv/start", "GET", None),
+            ("/auth/tv/status?device=example", "POST", None),
+            ("/auth/tv/approve", "POST", None),
+            ("/auth/tv/cancel", "POST", Some("unexpected".into())),
+            ("/account/tv", "POST", None),
+        ] {
+            assert_eq!(
+                api_request(path, method, Value::Null, token)
+                    .await
+                    .unwrap_err()
+                    .status,
+                400
+            );
+        }
+    }
+
     #[tokio::test]
     async fn malformed_auth_payloads_return_errors_without_panicking_or_using_network() {
         for body in [

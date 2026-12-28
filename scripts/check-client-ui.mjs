@@ -120,7 +120,7 @@ try {
   await expect(page.locator('.search-section').nth(2).locator('.poster')).toHaveCount(6)
   await goTo(page, 'Settings')
   await page.getByRole('button', { name: 'Options Appearance and navigation' }).click()
-  // Android uses the same three columns across the library and Explore.
+  // Android phones use three columns across the library and Explore.
   await expect(page.getByRole('button', { name: 'Content columns', exact: true })).toHaveCount(0)
   await page.getByRole('switch', { name: 'Show titles and dates' }).click()
   await goTo(page, 'My list')

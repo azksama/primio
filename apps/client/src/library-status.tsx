@@ -8,6 +8,18 @@ import { t } from './i18n'
 export type ViewingStatus = 'planned' | 'watching' | 'completed'
 export const statusLabel = (status: ViewingStatus) =>
   t({ planned: 'À voir', watching: 'En cours', completed: 'Terminé' }[status])
+// Build once for a batch of titles, retaining the original order of each
+// title's episodes and keeping identically named ids in different media apart.
+export function historyByTitle(progress: Progress[]) {
+  const index = new Map<string, Progress[]>()
+  for (const item of progress) {
+    const key = collectionKey(item)
+    const history = index.get(key)
+    if (history) history.push(item)
+    else index.set(key, [item])
+  }
+  return index
+}
 export function progressSignature(history: Progress[]) {
   let hash = 2166136261
   for (const c of JSON.stringify(

@@ -1,7 +1,7 @@
 import { CalendarDays } from './icons'
 import { MediaImage } from './media-image'
 import { usePreloadTarget } from './detail-preload-context'
-import { findProgress, isWatched } from './progress'
+import { progressKey, isWatched } from './progress'
 import { t } from './i18n'
 import type { ReleaseEntry } from './releases'
 import type { Meta, Progress } from './types'
@@ -12,17 +12,18 @@ export function todayReleases(
   now = Date.now(),
 ): ReleaseEntry[] {
   const today = new Date(now)
+  const start = today.setHours(0,0,0,0)
+  // Local calendar days may be 23 or 25 hours across a clock change.
+  const end = today.setDate(today.getDate()+1)
+  const history = new Map<string,Progress>()
+  for (const item of progress) {
+    const key = progressKey(item.type,item.videoId)
+    if (!history.has(key)) history.set(key,item)
+  }
   const matching = entries
     .filter((entry) => {
-      if (entry.unconfirmed) return false
-      const date = new Date(entry.at)
-      if (
-        date.getFullYear() !== today.getFullYear() ||
-        date.getMonth() !== today.getMonth() ||
-        date.getDate() !== today.getDate()
-      )
-        return false
-      return !isWatched(findProgress(progress, entry.meta.type, entry.videoId))
+      if (entry.unconfirmed || !(entry.at >= start && entry.at < end)) return false
+      return !isWatched(history.get(progressKey(entry.meta.type,entry.videoId)))
     })
     .sort((a, b) => a.at - b.at)
   const seen = new Set<string>()

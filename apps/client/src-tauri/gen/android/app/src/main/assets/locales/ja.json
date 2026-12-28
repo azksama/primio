@@ -1221,5 +1221,18 @@
   "Épinglez un titre pour le protéger du nettoyage automatique.": "ピン留めした作品は自動削除されません。",
   "Épisodes à la suite": "連続視聴話数",
   "Début de la plage horaire": "視聴可能時間の開始",
-  "Fin de la plage horaire": "視聴可能時間の終了"
+  "Fin de la plage horaire": "視聴可能時間の終了",
+  "Se connecter avec le téléphone": "スマートフォンでログイン",
+  "Expire dans {time}": "有効期限まで {time}",
+  "Connectez votre TV": "テレビを接続",
+  "Scanner avec le téléphone": "スマートフォンでスキャン",
+  "Scannez ce QR code avec votre téléphone et confirmez la connexion.": "スマートフォンでこのQRコードを読み取り、ログインを確認してください。",
+  "Ou saisissez ce code sur": "または、次のサイトでコードを入力してください",
+  "En attente du réseau…": "ネットワーク接続を待っています…",
+  "Connexion refusée sur le téléphone.": "スマートフォンでログインが拒否されました。",
+  "Ce code a expiré.": "このコードの有効期限が切れました。",
+  "Connexion impossible. Réessayez.": "ログインできませんでした。もう一度お試しください。",
+  "Connexion en cours…": "ログイン中…",
+  "Nouveau code": "新しいコード",
+  "Utiliser la télécommande": "リモコンで入力"
 }

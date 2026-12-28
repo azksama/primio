@@ -1415,5 +1415,18 @@
   "Épinglez un titre pour le protéger du nettoyage automatique.": "Pin a title to keep it during automatic cleanup.",
   "Épisodes à la suite": "Consecutive episodes",
   "Début de la plage horaire": "Start of viewing hours",
-  "Fin de la plage horaire": "End of viewing hours"
+  "Fin de la plage horaire": "End of viewing hours",
+  "Se connecter avec le téléphone": "Sign in with your phone",
+  "Expire dans {time}": "Expires in {time}",
+  "Connectez votre TV": "Connect your TV",
+  "Scanner avec le téléphone": "Scan with your phone",
+  "Scannez ce QR code avec votre téléphone et confirmez la connexion.": "Scan this QR code with your phone and confirm sign-in.",
+  "Ou saisissez ce code sur": "Or enter this code at",
+  "En attente du réseau…": "Waiting for a connection…",
+  "Connexion refusée sur le téléphone.": "Sign-in was declined on the phone.",
+  "Ce code a expiré.": "This code has expired.",
+  "Connexion impossible. Réessayez.": "Could not sign in. Try again.",
+  "Connexion en cours…": "Signing in…",
+  "Nouveau code": "New code",
+  "Utiliser la télécommande": "Use the remote"
 }

@@ -1,7 +1,7 @@
 import { collectionKey } from './library-key'
 import { compareTitles } from './catalog-sort'
 import { isAnime } from './preferences'
-import { viewingStatus } from './library-status'
+import { historyByTitle, viewingStatus } from './library-status'
 import { countryCode, durationMinutes } from './discovery'
 import { isEpisodeAvailable } from './episode-order'
 import { findProgress, isWatched } from './progress'
@@ -190,15 +190,19 @@ export function collectionMembers(
 ) {
   const full = new Map(collection.rules ? metas.map((m) => [collectionKey(m), m]) : [])
   const membership = { included: new Set(collection.items), excluded: new Set(collection.excluded) }
-  return library.filter((m) =>
-    matchesCollection(
-      collection.rules ? { ...m, ...full.get(collectionKey(m)) } : m,
+  const history = collection.rules?.groups?.some(g => g.conditions?.some(c => c.field === 'status'))
+    ? historyByTitle(progress) : null
+  return library.filter((m) => {
+    const key = collectionKey(m)
+    if (!collection.rules) return membership.included.has(key) && !membership.excluded.has(key)
+    return matchesCollection(
+      { ...m, ...full.get(key) },
       collection,
-      progress,
+      history ? history.get(key) ?? [] : progress,
       settings,
       membership,
-    ),
-  )
+    )
+  })
 }
 export function sortCollection(
   items: Meta[],
@@ -210,6 +214,7 @@ export function sortCollection(
   manualOrder?: string[],
 ) {
   const rules = sorts.slice(0, ruleLimits.sorts)
+  const history = rules.some(rule => rule.key === 'status') ? historyByTitle(progress) : null
   const needsMeta = rules.some(({ key }) => key === 'status' || numericFields.has(key))
   const full = new Map(needsMeta ? metas.map((m) => [collectionKey(m), m]) : [])
   const index = new Map(library.map((m, i) => [collectionKey(m), i]))
@@ -229,7 +234,7 @@ export function sortCollection(
     const meta = needsMeta ? { ...item, ...full.get(key) } : item
     const values = rules.map((rule) => {
       if (rule.key === 'name') return item.name
-      if (rule.key === 'status') return order[viewingStatus(meta, progress, settings)]
+      if (rule.key === 'status') return order[viewingStatus(meta, history?.get(key) ?? [], settings)]
       if (rule.key === 'recent') return recent.get(key)
       if (numericFields.has(rule.key)) return numericValue(meta, rule.key)
       return manualIndex.get(key) ?? Number.MAX_SAFE_INTEGER

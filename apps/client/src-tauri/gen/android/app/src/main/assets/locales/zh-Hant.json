@@ -1221,5 +1221,18 @@
   "Épinglez un titre pour le protéger du nettoyage automatique.": "釘選影片即可避免自動清除。",
   "Épisodes à la suite": "連續觀看集數",
   "Début de la plage horaire": "允許觀看的開始時間",
-  "Fin de la plage horaire": "允許觀看的結束時間"
+  "Fin de la plage horaire": "允許觀看的結束時間",
+  "Se connecter avec le téléphone": "用手機登入",
+  "Expire dans {time}": "{time} 後到期",
+  "Connectez votre TV": "連接電視",
+  "Scanner avec le téléphone": "用手機掃描",
+  "Scannez ce QR code avec votre téléphone et confirmez la connexion.": "用手機掃描此 QR 碼並確認登入。",
+  "Ou saisissez ce code sur": "或前往以下網站輸入此代碼",
+  "En attente du réseau…": "正在等候網路連線…",
+  "Connexion refusée sur le téléphone.": "已在手機上拒絕登入。",
+  "Ce code a expiré.": "此代碼已到期。",
+  "Connexion impossible. Réessayez.": "登入失敗，請重試。",
+  "Connexion en cours…": "正在登入…",
+  "Nouveau code": "新代碼",
+  "Utiliser la télécommande": "使用遙控器輸入"
 }

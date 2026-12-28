@@ -1,0 +1,115 @@
+html.tv-mode body dialog.tv-pair[open]:not(.choice-sheet) {
+  display: grid;
+  grid-template-columns: min(25vw, 46vh) 1fr;
+  align-items: center;
+  gap: 3.6vw;
+  position: fixed;
+  inset: 0;
+  width: min(74vw, 1740px);
+  height: fit-content;
+  max-height: 88vh;
+  margin: auto;
+  padding: 3vw 4vw 3vw 3vw;
+  border-radius: 2.2vw;
+  background: linear-gradient(120deg, #1d2228, #12161a 75%);
+  border: 1px solid #ffffff24;
+  color: #f7f8fa;
+  text-align: left;
+  box-shadow: 0 2vw 8vw #0007;
+}
+.tv-pair::backdrop {
+  background: rgb(4 6 8 / 78%);
+  backdrop-filter: blur(1vw);
+}
+html.tv-mode body dialog.tv-pair[open] .tv-pair-close {
+  position: absolute;
+  top: 1.2vw;
+  right: 1.2vw;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  width: 2.7rem;
+  height: 2.7rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #ffffff0e;
+}
+.tv-pair .tv-pair-close svg {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+.tv-pair-media {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+.tv-pair-media > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 1.15vw;
+}
+.tv-pair-media > img {
+  width: 42%;
+}
+.tv-pair-copy {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+  min-width: 0;
+}
+html.tv-mode .tv-pair .tv-pair-copy h2 {
+  font-size: 2.15rem;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  margin: 0 1.25rem 0 0;
+}
+.tv-pair .tv-pair-copy p {
+  margin: 0;
+  font-size: 1.21rem;
+  color: #c1c6cd;
+  line-height: 1.42;
+  text-wrap: pretty;
+}
+.tv-pair-copy b {
+  color: white;
+  white-space: nowrap;
+}
+.tv-pair-code {
+  display: block;
+  font-size: 2.64rem;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+  color: var(--tv-gold);
+  line-height: 1;
+  white-space: pre;
+}
+.tv-pair-time, .tv-pair-actions {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  flex-wrap: wrap;
+  color: #b6bfc9;
+  font-size: 1.03rem;
+  font-variant-numeric: tabular-nums;
+}
+.tv-pair-time svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+html.tv-mode dialog.tv-pair[open] .tv-pair-actions button {
+  font-size: 1.08rem;
+  min-height: 3rem;
+  padding: 0.7rem 1.2rem;
+  border-radius: 2rem;
+}
+@media (max-aspect-ratio: 5/4) {
+  html.tv-mode body dialog.tv-pair[open]:not(.choice-sheet) {
+    grid-template-columns: 1fr;
+    width: 88vw;
+    padding: 7vw;
+  }
+  .tv-pair-media { width: min(45vw, 30vh); margin: auto; }
+  .tv-pair-code { font-size: min(6vw, 2.5rem); }
+}

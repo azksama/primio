@@ -30,6 +30,8 @@ document.addEventListener('contextmenu', event => {
 }, true)
 import { androidBuild, isAndroid } from './platform'
 import { loadLocale } from './i18n'
+import { prepareOpening } from './opening'
+prepareOpening()
 // Start the likely dictionary while the platform restores the active profile.
 // Only the profile may select a language. French needs no dictionary.
 if (navigator.language.startsWith('en')) void loadLocale('en').catch(()=>{})

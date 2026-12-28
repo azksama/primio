@@ -6,6 +6,9 @@ export const androidBuild = typeof __PRIMIO_ANDROID__ !== 'undefined' && __PRIMI
 // Android WebViews can request a desktop user agent, particularly on tablets.
 export const isAndroid = () => androidBuild || (isTauri() && /Android/i.test(navigator.userAgent))
 export const isDesktop = () => !androidBuild && isTauri() && !isAndroid()
+export function openingPolicy() {
+  return invoke<{ play: boolean; sound: boolean; tablet?: boolean }>('opening_policy')
+}
 export function scrollToTop() {
   if (isDesktop()) document.querySelector('.page-slide')?.scrollTo(0, 0)
   else window.scrollTo(0, 0)

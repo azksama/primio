@@ -5,22 +5,44 @@ import { withLocalClient } from './fixtures/benchmark.mjs'
 await withLocalClient(async ({ url, newPage }) => {
   if (process.env.PRIMIO_ANDROID_QA_BUNDLE === '1') {
     // The Android build flag takes precedence over a tablet's desktop user agent.
-    for(const width of [360,960,1280]){
-      const {page,errors}=await newPage({viewport:{width,height:800},hasTouch:true})
+    for (const [width, height, portrait, landscape] of [[360,800,3,3],[599,960,3,3],[600,960,4,5],[800,1280,4,5],[1024,1366,4,5]]) {
+      const {page,errors}=await newPage({viewport:{width,height},hasTouch:true})
       page.setDefaultTimeout(5000)
       await page.goto(url)
       await page.locator('html.native-android .hero .primary').waitFor()
       assert.equal(await page.locator('.desktop-window-controls,.desktop-shell,.tv-rail').count(),0)
       await page.locator('nav button:visible').filter({hasText:'Explore'}).first().tap()
       await page.locator('[data-page=explore] .poster:visible').first().waitFor()
-      const cols=await page.locator('.poster-grid:visible').first().evaluate(grid=>getComputedStyle(grid).gridTemplateColumns.split(' ').length)
-      assert.equal(cols,3)
+      const grid = page.locator('.poster-grid:visible').first()
+      for (const [w,h,expected] of [[width,height,portrait],[height,width,landscape],[width,height,portrait]]) {
+        await page.setViewportSize({width:w,height:h})
+        const cols = await grid.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length)
+        assert.equal(cols,expected,`Android ${w} × ${h}`)
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth),false)
+      }
       assert.deepEqual(errors,[])
       await page.close()
       console.log('Android WebView bundle with desktop UA OK',width)
     }
   }
   for (const width of [960, 1920]) {
+    const welcome = await newPage({
+      viewport: { width, height: width * 9 / 16 },
+      userAgent: 'Mozilla/5.0 (Linux; Android 16; Android TV)',
+    }, { tv: true, welcome: true, language: 'fr' })
+    welcome.page.setDefaultTimeout(5000)
+    await welcome.page.goto(url)
+    await welcome.page.locator('.welcome .primary:focus').waitFor()
+    const controls = await welcome.page.locator('.welcome button:visible').evaluateAll(nodes =>
+      nodes.map(el => el.getBoundingClientRect().toJSON()))
+    assert.ok(controls.length >= 4)
+    for (const rect of controls) {
+      assert.ok(rect.top >= 0 && rect.bottom <= width * 9 / 16, 'TV welcome clipped')
+    }
+    for (let i=0; i<3; i++) await welcome.page.keyboard.press('ArrowDown')
+    await welcome.page.locator('.onboarding-footer .text-button:focus').waitFor()
+    assert.deepEqual(welcome.errors, [])
+    await welcome.page.close()
     const { page, errors } = await newPage(
       {
         viewport: { width, height: (width * 9) / 16 },

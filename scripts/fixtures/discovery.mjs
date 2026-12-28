@@ -3,7 +3,7 @@
 // Keep their inputs stable while sharing the bridge and catalog implementation.
 export async function prepareDiscoveryFixtures(
   page,
-  { variant = 'discovery', now = Date.now(), tv = false, link = null } = {},
+  { variant = 'discovery', now = Date.now(), tv = false, link = null, welcome = false, opening = null, language = 'en' } = {},
 ) {
   if (!['client', 'features', 'discovery'].includes(variant))
     throw Error('Unknown discovery fixture variant')
@@ -51,10 +51,10 @@ export async function prepareDiscoveryFixtures(
         : undefined,
   }))
   await page.addInitScript(
-    ({ metas, now, variant, tv, link }) => {
+    ({ metas, now, variant, tv, link, welcome, opening, language }) => {
       const settings = {
-        uiLanguage: 'en',
-        reduceMotion: true,
+        uiLanguage: language,
+        reduceMotion: opening?.reduced ?? true,
         contentColumns: 3,
         showPosterLabels: true,
         episodeNotifications: true,
@@ -100,7 +100,7 @@ export async function prepareDiscoveryFixtures(
       }
       const store = {
         state: JSON.stringify(state),
-        onboarding: 'done',
+        onboarding: welcome ? '' : 'done',
         startupProfile: JSON.stringify({ account: 'local', profileId: 'main' }),
         notifications: JSON.stringify({ 'local:main': { since: now - 2000, read: [] } }),
       }
@@ -130,6 +130,10 @@ export async function prepareDiscoveryFixtures(
         transformCallback: () => 1,
         unregisterCallback: () => {},
         invoke: async (command, args = {}) => {
+          if (command === 'opening_policy') {
+            if (opening?.delay) await new Promise(resolve => setTimeout(resolve, opening.delay))
+            return opening
+          }
           if (command === 'secure_read') return store[args.key] ?? null
           if (command === 'secure_write') {
             store[args.key] = args.value
@@ -208,6 +212,6 @@ export async function prepareDiscoveryFixtures(
         },
       }
     },
-    { metas, now, variant, tv, link },
+    { metas, now, variant, tv, link, welcome, opening, language },
   )
 }

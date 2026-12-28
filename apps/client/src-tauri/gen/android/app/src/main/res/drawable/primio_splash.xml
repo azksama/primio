@@ -1,1 +1,5 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@color/primio_background"/><item><bitmap android:gravity="center" android:src="@drawable/primio_brand"/></item></layer-list>
+<!-- The WebView draws the animated wordmark. Keep one continuous canvas
+     between Android's starting window and the first frame. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/primio_background"/>
+</shape>

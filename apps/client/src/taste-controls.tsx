@@ -22,7 +22,7 @@ export function PosterPreview({meta,open,play,why,render}:{meta:Meta;play:(m:Met
     return ()=>{document.removeEventListener('scroll',hide,true);window.removeEventListener('resize',hide);window.removeEventListener('keydown',esc)}
   },[point])
   const enter=(e:MouseEvent<HTMLButtonElement>)=>{
-    if(!matchMedia('(hover:hover) and (pointer:fine)').matches || innerWidth<640||innerHeight<430)return
+    if(document.documentElement.classList.contains('tv-mode') || !matchMedia('(hover:hover) and (pointer:fine)').matches || innerWidth<640||innerHeight<430)return
     cancel()
     const node=e.currentTarget
     timer.current=window.setTimeout(()=>{

@@ -1252,5 +1252,12 @@
   "Diffusion impossible.": "キャストできません。",
   "Aucun Chromecast détecté.": "Chromecast が見つかりません。",
   "Scannez le QR code affiché sur la TV": "テレビの QR コードをスキャンしてください",
-  "Dans Primio sur votre téléphone, ouvrez votre profil puis « Connecter une TV ».": "スマートフォンの Primio でプロフィールを開き、「テレビを接続」を選びます。"
+  "Dans Primio sur votre téléphone, ouvrez votre profil puis « Connecter une TV ».": "スマートフォンの Primio でプロフィールを開き、「テレビを接続」を選びます。",
+  "Reprendre sur TV": "テレビで再開",
+  "Sur la TV": "テレビで再生中",
+  "Envoi vers la TV…": "テレビに送信中…",
+  "Envoyé à la TV": "テレビに送信しました",
+  "TV indisponible": "テレビに接続できません",
+  "Diffuser": "キャスト",
+  "Ouvrez Primio sur la TV avec le même profil.": "同じプロフィールでテレビのPrimioを開いてください。"
 }

@@ -20,7 +20,7 @@ import { useSmartDownloads,SmartControls,smartDownload } from './smart-downloads
 import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room, type PartySeed } from './watch-party'
 import type { BoundCircle, Media as CircleMedia } from './circles'
 import { useEvenings, EveningInvitations } from './evenings'
-import { Pause, Puzzle as PluginIcon, UsersRound, Layers3, FolderPlus, MessageCircle, BookmarkPlus, BookmarkCheck, Star as RatingStar, Clapperboard as TrailerIcon, Play as TrailerPlay, Share2 } from 'lucide-react'
+import { TvMinimalPlay, Pause, Puzzle as PluginIcon, UsersRound, Layers3, FolderPlus, MessageCircle, BookmarkPlus, BookmarkCheck, Star as RatingStar, Clapperboard as TrailerIcon, Play as TrailerPlay, Share2 } from 'lucide-react'
 import { Captions, ChevronLeft as Previous, ChevronRight as Next, Info as DetailsIcon, Ellipsis } from 'lucide-react'
 import { allowMotion, motionOut, useBannerImage } from './motion'
 import { useFeatured, useFeaturedSwipe, imdbScore } from './featured'
@@ -157,7 +157,7 @@ import { DetailPreloadProvider, usePreloadTarget } from './detail-preload-contex
 import {
   currentDevicePlatform,
   sendRemoteCommand,
-  useRemotePlayback,
+  useRemotePlayback, sendToTv, type TvMedia,
   type RemotePlayback,
 } from './handoff'
 import type { OtherDeviceAction } from './handoff-controls'
@@ -577,7 +577,7 @@ export default function App() {
     (token ? email : 'local') + ':' + state.activeProfileId,
     ready,
     token ? email : 'local',
-    [...catalogue, ...state.library, ...releases.metas],
+    useMemo(() => [...catalogue, ...state.library, ...releases.metas], [catalogue,state.library,releases.metas]),
   )
   currentPlayback.current = playback
   const notify = (text: string) => {
@@ -965,7 +965,7 @@ export default function App() {
   const knownMetasRef = useRef<Meta[]>([])
   knownMetasRef.current = useMemo(() => [...catalogue, ...state.library], [catalogue, state.library])
   const canPreloadDetails =
-    ready && !onboarding && !profileGate && !profileLocked && !playback && online && !addonsLoading && !selected
+    !tv && ready && !onboarding && !profileGate && !profileLocked && !playback && online && !addonsLoading && !selected
   useLayoutEffect(() => {
     // Drop both caches before the next context starts fetching. Opening a
     // detail only empties the short-lived, speculative preloader.
@@ -1110,7 +1110,25 @@ export default function App() {
     })
     return () => { current = false; void off.then(fn => fn()) }
   }, [searchAvailable, playbackScope])
-  const handoff = useRemotePlayback(playbackScope, token, family.loaded && !family.limit && unlocked && !!token && online && !loggingOut && !expired)
+  const [sendingToTv,setSendingToTv]=useState(false)
+  const handoff = useRemotePlayback(playbackScope, token, family.loaded && !family.limit && unlocked && !!token && online && !loggingOut && !expired && !guest, tv,
+    tv && !sourceTarget && !addonsLoading && !boundCircle ? media=>receiveOnTv(media) : undefined)
+  function receiveOnTv(media:TvMedia){
+    if(launchLock.current || document.visibilityState==='hidden')return
+    const known=knownMetasRef.current.find(m=>m.id===media.id && m.type===media.type)
+    sourceResume.current={videoId:media.videoId,position:media.position}
+    handoff.clear()
+    void chooseSources(known ?? {id:media.id,type:media.type,name:media.name},media.videoId,undefined,false,undefined,undefined,false,true)
+  }
+  async function sendTitleToTv(meta:Meta,videoId:string){
+    if(sendingToTv || !handoff.receiver)return
+    setSendingToTv(true)
+    const ok=await sendToTv(state.activeProfileId,token,handoff.receiver,{
+      id:meta.id,type:meta.type,name:meta.name,videoId,position:resumePosition(state.progress,meta.type,videoId)
+    })
+    setSendingToTv(false)
+    notify(t(ok?'Envoyé à la TV':'TV indisponible'))
+  }
   function resumeRemotePlayback(remote: RemotePlayback, otherAction: OtherDeviceAction) {
     if (otherAction === 'pause' || otherAction === 'close')
       void sendRemoteCommand(state.activeProfileId, remote.session, token, { type: otherAction })
@@ -1343,7 +1361,7 @@ export default function App() {
     preferredAddon?: string,
     forcePicker = false,
     party?: Room,
-    partner?:string,soloApproved=false,
+    partner?:string,soloApproved=false,fromDevice=false,
   ) {
     const releaseRoom = () => {
       if (party) void partyRequest(token,'leave',{code:party.code}).catch(()=>{})
@@ -1354,7 +1372,7 @@ export default function App() {
       setSolo({
         name:buddy.name,
         cancel:()=>{setSolo(undefined);releaseRoom()},
-        continue:()=>{setSolo(undefined);void chooseSources(meta,id,preferredAddon,forcePicker,party,undefined,true)}
+        continue:()=>{setSolo(undefined);void chooseSources(meta,id,preferredAddon,forcePicker,party,undefined,true,fromDevice)}
       })
       return
     }
@@ -1362,7 +1380,7 @@ export default function App() {
     if (party?.participants?.some(p => p.id === party?.me && p.state !== "choosing")) {
       void partyRequest(token,"choosing",{code:party.code, epoch:party.epoch}).catch(() => {})
     }
-    const group = !party && !partner && !forcePicker && !preferredAddon && boundCircle?.owner && token && !expired ? boundCircle : undefined
+    const group = !fromDevice && !party && !partner && !forcePicker && !preferredAddon && boundCircle?.owner && token && !expired ? boundCircle : undefined
     if (group && startingCircle.current) return
     setSourceTarget({ meta, id: id ?? meta.id, party,partner })
     setSourceList([])
@@ -1448,7 +1466,8 @@ export default function App() {
       const nextStream = forcePicker || failedSource || party
         ? undefined
         : ((await previouslyUsedSource(ranked, state.settings, meta, id)) ??
-          (preferredAddon ? matching.equivalent : undefined))
+          (preferredAddon || fromDevice ? matching.equivalent : undefined) ??
+          (fromDevice ? ranked.find(stream=>stream.url) : undefined))
       if (seq !== sourceSequence.current) return
       if (nextStream && await health.mayAutoplay(nextStream)) {
         if(seq!==sourceSequence.current||launchLock.current)return
@@ -1731,6 +1750,7 @@ export default function App() {
           playerExtra: JSON.stringify({
             theme: resolveTheme(plugins, state.settings.oledAccent),
             mediaSession,
+            canTransfer: !!token && online && !expired && !tv && !target.party && !target.partner && !access.controlled && !guest,
             canCast: !tv && !target.party && !target.partner && !access.controlled && !guest &&
               !Object.keys(stream.behaviorHints?.proxyHeaders?.request ?? {}).length,
             stopAt:access.stopAt,
@@ -1756,7 +1776,7 @@ export default function App() {
             sessionId: p.sessionId,
             playbackSession: mediaSession,
             sourceId,
-            platform: currentDevicePlatform(),
+            platform: tv ? 'tv' : currentDevicePlatform(),
             discordRelay: discord.relay,
             profileId: state.activeProfileId,
             accountId: token ? email : 'local',
@@ -2253,6 +2273,7 @@ export default function App() {
     const timer = setTimeout(() => preloader.prepare(preload, detailsId), 180)
     return () => { clearTimeout(timer); preloader.clear() }
   }, [preload, detailsId, preloader])
+  const discoverCards=useMemo(()=>groupAnimeCards(catalogue),[catalogue])
   const poster = (m: Meta) => posterWithActions(m)
   const posterWithActions = (m: Meta, why?:()=>void) => (
     <PosterTile
@@ -2496,6 +2517,14 @@ export default function App() {
           {hero && imdbScore(hero)>0 && <span className="hero-rating">IMDb · ★ {imdbScore(hero).toFixed(1)}/10</span>}
           <p>{hero?.description || (!hero && t('Tous vos univers, au même endroit.'))}</p>
           <div className="hero-actions">
+            {tv && handoff.remote && !sourceTarget && !boundCircle && (
+              <button className="tv-resume secondary" onClick={()=>{
+                const remote=handoff.remote
+                if(!remote)return
+                void sendRemoteCommand(state.activeProfileId,remote.session,token,{type:'pause'})
+                receiveOnTv(remote)
+              }}><TvMinimalPlay/><span>{t('Reprendre sur TV')}<small>{handoff.remote.name}</small></span></button>
+            )}
             <button className="primary" disabled={(addonsLoading || busy) && !hero}
               onClick={() => hero ? chooseSources(hero) : navigate('addons')}>
               <TrailerPlay fill="currentColor" />{!hero ? t('Explorer les addons') : t('Regarder')}
@@ -2572,7 +2601,7 @@ export default function App() {
             ))}
           </div>
         ) : catalogue.length ? (
-          <div className="poster-rail">{groupAnimeCards(catalogue).filter(m => !hero || collectionKey(m) !== collectionKey(hero)).slice(0, 12).map(poster)}</div>
+          <div className="poster-rail">{discoverCards.filter(m => !hero || collectionKey(m) !== collectionKey(hero)).slice(0, 12).map(poster)}</div>
         ) : (
           <Empty
             title={t('Votre cinéma commence ici')}
@@ -3015,6 +3044,9 @@ export default function App() {
                     {episodeCode(currentEpisode) && ' · ' + episodeCode(currentEpisode)}
                   </span>
                 </button>
+                {detailsId && handoff.receiver && <button className="secondary detail-tv" disabled={sendingToTv}
+                  onClick={()=>sendTitleToTv(selected,detailsId)}><TvMinimalPlay/>
+                  {sendingToTv?t('Envoi vers la TV…'):t('Reprendre sur TV')}</button>}
                 {detailsId && <button className="icon detail-group" aria-label="Watch Party" title="Watch Party" onClick={()=>setInvitation({seed:{meta:selected,videoId:detailsId,
                   position:resumePosition(state.progress, selected.type, detailsId)}})}><UsersRound/><span>{t('En groupe')}</span></button>}
                 <button className="secondary detail-save" aria-label={saved(selected) ? t('Retirer de ma liste') : t('Ajouter à ma liste')}
@@ -4357,7 +4389,7 @@ export default function App() {
           onClose={() => setPendingCollection(null)}
         />
       )}
-      {unlocked && family.loaded && !family.limit && handoff.remote && (
+      {!tv && unlocked && family.loaded && !family.limit && handoff.remote && (
         <HandoffControls key={handoff.remote.session}
           remote={handoff.remote}
           addons={!playback&&family.loaded&&!family.limit&&!tv?catalogAddons:undefined}

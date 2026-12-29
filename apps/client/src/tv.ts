@@ -51,10 +51,34 @@ function primary(scope: HTMLElement) {
   return [...scope.querySelectorAll<HTMLElement>(focusable)].find(visible)
 }
 function move(el?: HTMLElement | null) {
-  if (!el) return
+  if (!el || el === document.activeElement) return
   el.focus({ preventScroll: true })
-  if (!el.closest('.tv-rail'))
+  if (el.closest('.tv-rail')) return
+  const r = el.getBoundingClientRect()
+  if (
+    r.top < 12 ||
+    r.bottom > innerHeight - 12 ||
+    r.left < innerWidth * 0.1 ||
+    r.right > innerWidth * 0.95
+  )
     el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+}
+
+// Neighbouring cards and rail buttons are ordered. Never measure the catalogue
+// for a move along a row, even when the next item is outside its scrollport.
+const rowSelector = '.poster-rail,.continue-grid,.episode-list,.related-titles,.cast-list'
+const insideCard = '.continue-more,.why-title,.not-now,.recommendation-dismiss'
+function neighbour(active: HTMLElement, row: Element, forward: boolean) {
+  let item: Element | null = active
+  while (item && item.parentElement !== row) item = item.parentElement
+  while (item) {
+    item = forward ? item.nextElementSibling : item.previousElementSibling
+    if (!item) break
+    const node = item.matches(focusable)
+      ? (item as HTMLElement)
+      : item.querySelector<HTMLElement>(focusable)
+    if (node && visible(node)) return node
+  }
 }
 
 export function spatialScore(from: DOMRect, rect: DOMRect, key: string) {
@@ -106,10 +130,15 @@ export function useTvFocus(enabled: boolean, screen: string) {
         frame = 0
         if (waitingForPanel(surface())) return
         restore()
-        if (document.activeElement !== document.body) observer.disconnect()
       })
     }
-    const observer = new MutationObserver(scheduleRestore)
+    const observer = new MutationObserver(() => {
+      if (
+        document.activeElement === document.body ||
+        document.activeElement?.matches(':disabled,[inert]')
+      )
+        scheduleRestore()
+    })
     scheduleRestore()
     observer.observe(document.body, {
       subtree: true,
@@ -134,9 +163,14 @@ export function useTvFocus(enabled: boolean, screen: string) {
         event.isComposing
       )
         return
+      const key = event.key
+      if (event.repeat && (key === 'Enter' || key === ' ')) {
+        event.preventDefault()
+        return
+      }
+      if (!key.startsWith('Arrow') && key !== 'Escape') return
       const scope = surface(),
         active = document.activeElement as HTMLElement
-      const key = event.key
       if (key === 'Escape' && scope.tagName !== 'DIALOG') {
         event.preventDefault()
         window.dispatchEvent(new Event('primio:back', { cancelable: true }))
@@ -161,47 +195,96 @@ export function useTvFocus(enabled: boolean, screen: string) {
         restore()
         return
       }
+      const step = (target?: HTMLElement | null) => {
+        if (!target || target === active) return
+        move(target)
+        if (document.activeElement === target && isTauri())
+          void invoke('tv_navigation_sound', { direction: key }).catch(() => {})
+      }
       const rail = active.closest('.tv-rail')
-      if (rail && key === 'ArrowRight') {
-        restore()
+      if (rail) {
+        if (key === 'ArrowRight') {
+          const old = saved.get(screen)
+          step(
+            old && scope.contains(old) && !old.matches(':disabled') && visible(old)
+              ? old
+              : primary(scope),
+          )
+        } else if (!horizontal) step(neighbour(active, rail, key === 'ArrowDown'))
         return
       }
-      if (rail && key === 'ArrowLeft') return
+      const enterRail = () =>
+        step(
+          document.querySelector<HTMLElement>('.tv-rail [aria-current=page]') ??
+            document.querySelector<HTMLElement>('.tv-rail [data-tv-home]'),
+        )
+      const row = active.closest(rowSelector)
+      if (horizontal && row && !active.matches(insideCard)) {
+        const next = neighbour(active, row, key === 'ArrowRight')
+        if (next) step(next)
+        else if (key === 'ArrowLeft' && scope === document.body) enterRail()
+        return
+      }
       const rect = active.getBoundingClientRect()
       let best: HTMLElement | undefined,
         score = Infinity
-      for (const node of (rail ?? scope).querySelectorAll<HTMLElement>(focusable)) {
-        if (node === active || (!rail && node.closest('.tv-rail')) || !visible(node)) continue
+      // Skip entire distant shelves. Read styles only for viable candidates.
+      const bounds = new Map<Element, DOMRect>()
+      for (const node of scope.querySelectorAll<HTMLElement>(focusable)) {
+        if (node === active || node.closest('.tv-rail')) continue
+        const shelf = node.closest('.shelf')
+        if (shelf) {
+          let box = bounds.get(shelf)
+          if (!box) {
+            box = shelf.getBoundingClientRect()
+            bounds.set(shelf, box)
+          }
+          if (
+            !box.width ||
+            box.top > rect.bottom + innerHeight ||
+            box.bottom < rect.top - innerHeight
+          )
+            continue
+        }
         const r = node.getBoundingClientRect()
-        // A horizontally scrolled row must not capture up/down behind the rail.
+        if (!r.width || !r.height) continue
+        if (!horizontal && (r.right < innerWidth * 0.09 || r.left > innerWidth * 0.97)) continue
         if (
-          !rail &&
-          (key === 'ArrowDown' || key === 'ArrowUp') &&
-          (r.right < innerWidth * 0.09 || r.left > innerWidth * 0.97)
+          node.matches(insideCard) &&
+          !node.closest('.continue-entry,.recommendation-item')?.contains(active)
+        )
+          continue
+        if (
+          !horizontal &&
+          row &&
+          row.contains(node) &&
+          !node.matches(insideCard) &&
+          !active.matches(insideCard)
         )
           continue
         const next = spatialScore(rect, r, key)
-        if (next < score) {
+        if (next < score && visible(node)) {
           score = next
           best = node
         }
       }
       if (
-        !rail &&
         key === 'ArrowLeft' &&
         scope === document.body &&
         (!best || (score > innerWidth * 0.16 && rect.left < innerWidth * 0.16))
       ) {
-        move(
-          document.querySelector<HTMLElement>('.tv-rail [aria-current=page]') ??
-            document.querySelector<HTMLElement>('.tv-rail [data-tv-home]'),
-        )
-      } else move(best)
+        enterRail()
+      } else step(best)
     }
+    const regain = () => {
+      if (document.activeElement === document.body) scheduleRestore()
+    }
+    window.addEventListener('focus', regain)
     document.addEventListener('focusin', focus)
     document.addEventListener('keydown', onKey)
     return () => {
       observer.disconnect()
+      window.removeEventListener('focus', regain)
       cancelAnimationFrame(frame)
       document.removeEventListener('focusin', focus)
       document.removeEventListener('keydown', onKey)

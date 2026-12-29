@@ -451,3 +451,17 @@ dialog.episode-detail-dialog[open] {
  .feature-detail .detail-sections nav button {padding:0 clamp(6px,2vw,14px);font-size:clamp(.79rem,3.55vw,.96rem)}
  .feature-detail .detail-actions :is(.detail-save,.detail-more,.detail-group) {width:44px;min-width:44px;height:44px;min-height:44px}
 }
+
+.feature-detail .detail-actions .detail-tv {
+  border-radius: 40px;
+  min-height: 46px;
+  padding-inline: 18px;
+  gap: 8px;
+  background: #171c23ed;
+  color: var(--accent-ui, #ffce58);
+  border: 1px solid #ffffff24;
+}
+@media (max-width: 960px) {
+  .feature-detail .detail-actions:has(.detail-tv) {flex-wrap:wrap}
+  .feature-detail .detail-actions .detail-tv {order:10; flex-basis:100%}
+}

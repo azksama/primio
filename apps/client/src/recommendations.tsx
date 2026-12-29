@@ -7,7 +7,7 @@ import { ChatPicks } from './chatgpt'
 import { groupAnimeCards } from './anime-seasons'
 import { t } from './i18n'
 import { ThumbsDown } from './icons'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { allowMotion } from './motion'
 import { collectionKey } from './library-key'
@@ -238,20 +238,26 @@ function RecommendationShelf({
       request.abort()
     }
   }, [category, addonKey, libraryKey, historyKey, ratings, opinions, movies])
-  const ignored = new Set(
-    [...library, ...seeds, ...ratedTitles(ratings).map((r) => r.meta)].map(collectionKey),
-  )
-  const blocked=new Set(dismissed)
-  const available = groupAnimeCards(
-    (animePool?.items ?? items).filter(
-      (m) => !ignored.has(collectionKey(m)) && !hiddenByProfile(m,blocked),
-    ),
-  )
-  const sharedCast = available.some((m) =>
-    m.cast?.some((actor) => seeds.some((s) => s.cast?.includes(actor))),
-  )
-  const currentMood = mood === 'cast' && !sharedCast ? 'similar' : mood
-  const ranked = rankForProfile(available,seeds,currentMood,progress,{ratings,opinions},{signals,minutes}).slice(0,12)
+  // Resolving one episode or polling device presence shouldn't re-score every title.
+  // Refresh time-sensitive preferences at most once per minute on unrelated renders.
+  const minute = Math.floor(Date.now()/60000)
+  const { ranked, currentMood, sharedCast } = useMemo(() => {
+    const ignored = new Set(
+      [...library, ...seeds, ...ratedTitles(ratings).map((r) => r.meta)].map(collectionKey),
+    )
+    const blocked=new Set(dismissed)
+    const available = groupAnimeCards(
+      (animePool?.items ?? items).filter(
+        (m) => !ignored.has(collectionKey(m)) && !hiddenByProfile(m,blocked),
+      ),
+    )
+    const sharedCast = available.some((m) =>
+      m.cast?.some((actor) => seeds.some((s) => s.cast?.includes(actor))),
+    )
+    const currentMood = mood === 'cast' && !sharedCast ? 'similar' : mood
+    const ranked = rankForProfile(available,seeds,currentMood,progress,{ratings,opinions},{signals,minutes}).slice(0,12)
+    return { ranked, currentMood, sharedCast }
+  }, [library, seeds, ratings, dismissed, animePool?.items, items, mood, progress, opinions, signals, minutes, minute])
   const railRef=useExposure(scope,ranked.map(v=>collectionKey(v.meta)).join('|'))
   if (!busy && !ranked.length&&!paused&&!minutes) return null
   return (

@@ -210,6 +210,14 @@ async fn opening_policy(app: tauri::AppHandle) -> Result<Value, String> {
     }
 }
 #[tauri::command]
+async fn tv_navigation_sound(app: tauri::AppHandle, direction: String) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    mobile_call(&app, "tvNavigationSound", json!({"text":direction}))?;
+    #[cfg(not(target_os = "android"))]
+    let _ = (app, direction);
+    Ok(())
+}
+#[tauri::command]
 async fn tv_device(app: tauri::AppHandle) -> Result<bool, String> {
     #[cfg(target_os = "android")]
     return Ok(mobile_call(&app, "tvDevice", json!({}))?["tv"]
@@ -688,6 +696,7 @@ pub fn run() {
             crash_report,
             opening_policy,
             tv_device,
+            tv_navigation_sound,
             scan_tv_code,
             google_cast,
             casting::cast_discover,

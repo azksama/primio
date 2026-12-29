@@ -21,6 +21,9 @@ const sample = (overrides: Partial<RemotePlayback> = {}): RemotePlayback => ({
 
 describe('handoff', () => {
   it('accepts active playback from the opposite platform only', () => {
+    expect(isOtherDevicePlayback(sample({ platform: 'android' }), 'tv')).toBe(true)
+    expect(isOtherDevicePlayback(sample({ platform: 'tv' }), 'android')).toBe(true)
+    expect(isOtherDevicePlayback(sample({ platform: 'tv' }), 'tv')).toBe(false)
     expect(isOtherDevicePlayback(sample({ platform: 'windows' }), 'android')).toBe(true)
     expect(isOtherDevicePlayback(sample({ platform: 'android' }), 'windows')).toBe(true)
     expect(isOtherDevicePlayback(sample({ platform: 'windows' }), 'windows')).toBe(false)

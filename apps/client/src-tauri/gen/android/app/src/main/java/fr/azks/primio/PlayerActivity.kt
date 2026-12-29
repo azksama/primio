@@ -119,6 +119,10 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private external fun nativeState(handle:Long):String
  private external fun nativeDestroy(handle:Long)
  private external fun nativeProgress(payload:String)
+ private external fun nativeSendToTv(context:String):Boolean
+ private var receiver=""
+ private var receiverUntil=0L
+ private var transferring=false
  private external fun nativePollRemote(context:String):String
  private lateinit var buffering:TextView
  private var requestedVideoId=""
@@ -394,6 +398,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   val partyActive=options.optJSONObject("party")!=null
   val canCast = options.optBoolean("canCast") && !television && !partyActive &&
    (options.optJSONObject("headers")?.length() ?: 0)==0 && options.optString("url").startsWith("http")
+  val canTransfer = options.optBoolean("canTransfer") && !television && !partyActive
   val episodeMenu=(options.optJSONArray("episodes")?.length()?:0)>0
   val titleBlock=LinearLayout(this).apply{
    orientation=LinearLayout.VERTICAL
@@ -412,9 +417,9 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   top.addView(View(this).apply{setBackgroundColor(PrimioStyle.palette(this@PlayerActivity).accent)},
     FrameLayout.LayoutParams(dp(3),dp(42),Gravity.CENTER_VERTICAL).apply{leftMargin=dp(106)})
   top.addView(titleBlock,FrameLayout.LayoutParams(-1,dp(52),Gravity.CENTER_VERTICAL).apply{
-   leftMargin=dp(106);rightMargin=dp((if(partyActive)128 else 0)+(if(episodeMenu)58 else 0)+(if(canCast)52 else 0))
+   leftMargin=dp(106);rightMargin=dp((if(partyActive)128 else 0)+(if(episodeMenu)58 else 0)+(if(canCast||canTransfer)52 else 0))
   })
-  if(canCast)top.addView(PrimioIconButton(this,"cast","Chromecast"){castFromPlayer()},
+  if(canCast||canTransfer)top.addView(PrimioIconButton(this,"cast",tr("Diffuser")){selectReceiver(canCast,canTransfer)},
     FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END or Gravity.CENTER_VERTICAL).apply{rightMargin=if(episodeMenu)dp(52) else 0})
   if(episodeMenu)top.addView(PrimioIconButton(this,"episodes",tr("Choisir un épisode")){episodes()},
     FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END or Gravity.CENTER_VERTICAL))
@@ -719,6 +724,19 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   seekFeedback.visibility=View.VISIBLE;seekFeedback.alpha=1f
   handler.postDelayed(fadeSeekFeedback,500);handler.postDelayed(clearSeekFeedback,750)
  }
+ override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+  // Focused Android views consume directional events before Activity.onKeyDown.
+  if(television && event.action==KeyEvent.ACTION_DOWN && sheet==null && party?.showing!=true &&
+     ::overlay.isInitialized && event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER){
+   if(overlay.visibility!=View.VISIBLE){
+    showControls()
+    return true
+   }
+   if(event.keyCode==KeyEvent.KEYCODE_DPAD_CENTER && event.repeatCount>0)return true
+   showControls()
+  }
+  return super.dispatchKeyEvent(event)
+ }
  override fun onKeyDown(keyCode:Int,event:KeyEvent):Boolean {
   if(party?.showing==true)return super.onKeyDown(keyCode,event)
   if(sheet==null){when(keyCode){
@@ -790,6 +808,10 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   if(!remotePolling||remoteGeneration!=generation||isFinishing||isDestroyed)return
   val type=listOf("type","command","action","name").map{cmd.optString(it)}.firstOrNull{it.isNotBlank()}?:""
   when(type){
+   "tv_receiver"->{
+    receiver=cmd.optString("id")
+    receiverUntil=SystemClock.elapsedRealtime()+6500
+   }
    "pause"->command("set","pause","yes")
    "toggle_pause"->{command("cycle","pause");showControls()}
    "seek"->{command("seek",cmd.optDouble("delta",0.0).toString(),"relative");showControls()}
@@ -927,6 +949,47 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   }
  }catch(e:Exception){loadingLabel.text=tr("Chargement de la vidéo")}}
  private fun format(seconds:Double):String {val n=seconds.toInt().coerceAtLeast(0);return if(n>=3600)String.format(Locale.ROOT,"%d:%02d:%02d",n/3600,n/60%60,n%60)else String.format(Locale.ROOT,"%02d:%02d",n/60,n%60)}
+ private fun selectReceiver(cast:Boolean,transfer:Boolean){
+  if(!loaded || sheet!=null || transferring || isFinishing || reportedError)return
+  if(!transfer){if(cast)castFromPlayer();return}
+  val dialog=PrimioSheet(this,tr("Diffuser"),true)
+  sheet=dialog
+  dialog.setOnDismissListener{if(sheet===dialog){sheet=null;showControls()}}
+  val target=receiver
+  if(target.isNotBlank() && SystemClock.elapsedRealtime()<receiverUntil){
+   dialog.option(tr("Reprendre sur TV"),false,"cast"){
+    dialog.dismiss()
+    transferToTv(target)
+   }
+  }else dialog.section(tr("Ouvrez Primio sur la TV avec le même profil."))
+  if(cast)dialog.option("Chromecast",false,"chevron"){dialog.dismiss();sheet=null;castFromPlayer()}
+  dialog.show()
+ }
+ private fun transferToTv(target:String){
+  if(transferring || isFinishing || !loaded)return
+  val context=options.optJSONObject("context")?:return
+  val payload=JSONObject(context.toString()).put("receiver",target).put("position",position).toString()
+  val resume=!last.optBoolean("paused")
+  transferring=true
+  command("set","pause","yes")
+  feedback(tr("Envoi vers la TV…"))
+  Thread({
+   val accepted=runCatching{nativeSendToTv(payload)}.getOrDefault(false)
+   handler.post{
+    transferring=false
+    if(!isFinishing && !isDestroyed){
+     if(accepted){
+      emit(true)
+      finish()
+     }else{
+      if(resume && !lifecycleStopped)command("set","pause","no")
+      feedback(tr("TV indisponible"))
+      showControls()
+     }
+    }
+   }
+  },"primio-tv-transfer").start()
+ }
  private fun castFromPlayer() {
   if(!loaded || sheet!=null || isFinishing || reportedError)return
   val resume = !last.optBoolean("paused")

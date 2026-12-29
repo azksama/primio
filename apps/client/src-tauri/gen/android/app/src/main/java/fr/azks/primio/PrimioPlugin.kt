@@ -62,6 +62,19 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
   policy.put("tablet", !tv && config.smallestScreenWidthDp >= 600)
   invoke.resolve(policy)
  }
+ @Command fun tvNavigationSound(invoke:Invoke){
+  val sound=when(invoke.parseArgs(TextArgs::class.java).text){
+   "ArrowLeft" -> android.view.SoundEffectConstants.NAVIGATION_LEFT
+   "ArrowRight" -> android.view.SoundEffectConstants.NAVIGATION_RIGHT
+   "ArrowUp" -> android.view.SoundEffectConstants.NAVIGATION_UP
+   "ArrowDown" -> android.view.SoundEffectConstants.NAVIGATION_DOWN
+   else -> return invoke.reject("Invalid direction")
+  }
+  activity.runOnUiThread{
+   if(activity.hasWindowFocus()) activity.window.decorView.playSoundEffect(sound)
+   invoke.resolve()
+  }
+ }
  @Command fun tvDevice(invoke:Invoke){val tv=PrimioStyle.television(activity);invoke.resolve(JSObject().put("tv",tv) as JSObject)}
  @Command fun crashReport(invoke:Invoke){try{invoke.resolve(JSObject().put("report",PrimioDiagnostics.report(activity)) as JSObject)}catch(_:Exception){invoke.reject("Diagnostic unavailable")}}
  private fun tr(s:String)=PrimioI18n.text(activity,s)
@@ -119,7 +132,7 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
       .put("headers",org.json.JSONObject(args.headers)).put("subtitles",org.json.JSONArray(args.subtitles))
     val extra=org.json.JSONObject(args.playerExtra)
     PlayerActivity.openingSession(extra.optString("mediaSession"))
-    for(key in listOf("mediaSession","canCast","canLearn","stopAt","ultrawide","sourceChanged","displayTitle","episodeLabel","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
+    for(key in listOf("mediaSession","canCast","canTransfer","canLearn","stopAt","ultrawide","sourceChanged","displayTitle","episodeLabel","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
     PlayerLaunch.start(activity,options)
    }
    invoke.resolve()

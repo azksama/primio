@@ -36,7 +36,7 @@ object PrimioStyle {
  }
  fun glass(c:Context,radius:Int=26):android.graphics.drawable.Drawable=if(palette(c).neumorphic)PrimioRelief(palette(c),c.resources.displayMetrics.density,dp(c,radius).toFloat()) else originalGlass(c,radius)
  fun field(c:Context,radius:Int=16):android.graphics.drawable.Drawable=if(palette(c).neumorphic)PrimioRelief(palette(c),c.resources.displayMetrics.density,dp(c,radius).toFloat(),true) else originalGlass(c,radius)
- fun focusGlass(c:Context,radius:Int=26):android.graphics.drawable.Drawable=if(palette(c).neumorphic)glass(c,radius) else android.graphics.drawable.StateListDrawable().apply{addState(intArrayOf(android.R.attr.state_focused),originalGlass(c,radius).apply{setStroke(dp(c,3),ivory)});addState(intArrayOf(android.R.attr.state_pressed),originalGlass(c,radius).apply{setStroke(dp(c,2),ivory)});addState(intArrayOf(),originalGlass(c,radius))}
+ fun focusGlass(c:Context,radius:Int=26):android.graphics.drawable.Drawable=if(palette(c).neumorphic&&!television(c))glass(c,radius) else android.graphics.drawable.StateListDrawable().apply{addState(intArrayOf(android.R.attr.state_focused),originalGlass(c,radius).apply{setStroke(dp(c,3),ivory)});addState(intArrayOf(android.R.attr.state_pressed),originalGlass(c,radius).apply{setStroke(dp(c,2),ivory)});addState(intArrayOf(),originalGlass(c,radius))}
  fun text(c:Context,label:String,size:Float=15f)=TextView(c).apply{text=label;textSize=size;typeface=body(c);setTextColor(palette(c).text);fontFeatureSettings="tnum"}
  fun button(c:Context,label:String,description:String=label,action:()->Unit)=text(c,label,15f).apply{contentDescription=description;gravity=Gravity.CENTER;minHeight=dp(c,48);minWidth=dp(c,48);setPadding(dp(c,16),dp(c,10),dp(c,16),dp(c,10));background=focusGlass(c);isClickable=true;isFocusable=true;setOnClickListener{action()}}
 }
@@ -82,7 +82,15 @@ class PrimioSheet(context:Context,title:String,private val lateral:Boolean=false
   return PrimioStyle.button(context,label,label){action()}.apply{
    gravity=Gravity.CENTER_VERTICAL or Gravity.START
    isSelected=selected
-   background=if(!selected)PrimioStyle.bare(context) else GradientDrawable().apply{
+   background=if(PrimioStyle.television(context)) android.graphics.drawable.StateListDrawable().apply{
+    fun plate(focus:Boolean)=GradientDrawable().apply{
+     cornerRadius=10.dp.toFloat()
+     setColor(if(selected)androidx.core.graphics.ColorUtils.setAlphaComponent(palette.accent,42) else if(focus)0x24ffffff else Color.TRANSPARENT)
+     if(focus)setStroke(2.dp,PrimioStyle.ivory)
+    }
+    addState(intArrayOf(android.R.attr.state_focused),plate(true))
+    addState(intArrayOf(),plate(false))
+   } else if(!selected)PrimioStyle.bare(context) else GradientDrawable().apply{
     setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(palette.accent,42));cornerRadius=10.dp.toFloat()
    }
    setPadding(12.dp,6.dp,12.dp,6.dp)

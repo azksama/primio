@@ -1252,5 +1252,12 @@
   "Diffusion impossible.": "無法投放。",
   "Aucun Chromecast détecté.": "未偵測到 Chromecast。",
   "Scannez le QR code affiché sur la TV": "掃描電視上的 QR 碼",
-  "Dans Primio sur votre téléphone, ouvrez votre profil puis « Connecter une TV ».": "開啟手機上的 Primio，前往個人檔案，然後選擇「連接電視」。"
+  "Dans Primio sur votre téléphone, ouvrez votre profil puis « Connecter une TV ».": "開啟手機上的 Primio，前往個人檔案，然後選擇「連接電視」。",
+  "Reprendre sur TV": "在電視上繼續",
+  "Sur la TV": "正在電視上播放",
+  "Envoi vers la TV…": "正在傳送到電視…",
+  "Envoyé à la TV": "已傳送到電視",
+  "TV indisponible": "電視無法使用",
+  "Diffuser": "投放",
+  "Ouvrez Primio sur la TV avec le même profil.": "請在電視上使用相同的個人檔案開啟 Primio。"
 }

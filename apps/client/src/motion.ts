@@ -5,6 +5,7 @@ export const motionOut = 'cubic-bezier(.23,1,.32,1)'
 export function allowMotion() {
   const { motion, input } = document.documentElement.dataset
   return (
+    !document.documentElement.classList.contains('tv-mode') &&
     motion !== 'reduced' &&
     input !== 'keyboard' &&
     !matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -16,7 +17,7 @@ export function trackInput() {
   window.addEventListener(
     'keydown',
     () => {
-      root.dataset.input = 'keyboard'
+      if (root.dataset.input !== 'keyboard') root.dataset.input = 'keyboard'
     },
     true,
   )

@@ -618,6 +618,19 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeProgress(
     }
 }
 #[no_mangle]
+pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeSendToTv(
+    mut env: JNIEnv,
+    _this: JObject,
+    context: JString,
+) -> jni::sys::jboolean {
+    let mut send = || -> Option<bool> {
+        let raw: String = env.get_string(&context).ok()?.into();
+        let data: Value = serde_json::from_str(&raw).ok()?;
+        tauri::async_runtime::block_on(crate::playback_sync::send_to_tv(APP.get()?, &data)).ok()
+    };
+    u8::from(send().unwrap_or(false))
+}
+#[no_mangle]
 pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativePollRemote(
     mut env: JNIEnv,
     _this: JObject,

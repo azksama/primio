@@ -138,7 +138,7 @@ fn progress_payload(event: &Value, snapshot: Option<&Value>) -> Option<Value> {
     ) {
         body["presence"] = json!({"mode":mode,"session":session,"closed":event["closed"]==true});
     }
-    if let (Some(session), Some(platform @ ("windows" | "android"))) = (
+    if let (Some(session), Some(platform @ ("windows" | "android" | "tv"))) = (
         context["playbackSession"]
             .as_str()
             .filter(|v| !v.is_empty()),
@@ -155,6 +155,35 @@ fn progress_payload(event: &Value, snapshot: Option<&Value>) -> Option<Value> {
         body["playback"] = playback;
     }
     Some(body)
+}
+
+// Only content identifiers cross devices. The TV resolves its own streams.
+#[cfg(target_os = "android")]
+pub async fn send_to_tv(app: &tauri::AppHandle, ctx: &Value) -> Result<bool, String> {
+    let raw = crate::secure_read(app.clone(), "session".into())
+        .await?
+        .ok_or("No session")?;
+    let session: Value = serde_json::from_str(&raw).map_err(|_| "Invalid session")?;
+    if ctx["platform"] != "android" || ctx["accountId"] != session["email"] || ctx["guest"] == true
+    {
+        return Ok(false);
+    }
+    let token = session["token"]
+        .as_str()
+        .filter(|v| !v.is_empty())
+        .ok_or("No session")?;
+    let meta = &ctx["meta"];
+    let body = json!({
+        "profileId": ctx["profileId"],
+        "tv": {"op":"send","receiver":ctx["receiver"],"media":{
+            "id":meta["id"], "name":meta["name"], "type":meta["type"],
+            "videoId":ctx["videoId"], "position":ctx["position"],
+        }}
+    });
+    let reply = crate::network::api_request("/account/presence", "POST", body, Some(token.into()))
+        .await
+        .map_err(|e| e.message)?;
+    Ok(reply["ok"] == true)
 }
 
 // Ephemeral commands sent by another device for the currently active native player.
@@ -196,6 +225,13 @@ pub async fn poll_remote_commands(app: &tauri::AppHandle, context: &Value) -> Ve
         .ok()
         .map(|response| {
             let mut rows = response["commands"].as_array().cloned().unwrap_or_default();
+            if context["platform"] == "android" {
+                let receiver = response["receiver"]
+                    .as_str()
+                    .filter(|v| v.len() == 36)
+                    .unwrap_or("");
+                rows.push(json!({"type":"tv_receiver","id":receiver}));
+            }
             if let Some(id) = response["headphones"]["id"]
                 .as_str()
                 .filter(|v| v.len() == 36 && v.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-'))

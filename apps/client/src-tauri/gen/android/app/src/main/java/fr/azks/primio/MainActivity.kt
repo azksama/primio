@@ -114,6 +114,12 @@ class MainActivity:TauriActivity(),PrimioThemeOwner {
  override fun onWebViewCreate(webView:WebView){
   super.onWebViewCreate(webView)
   appWebView=webView
+  if(PrimioStyle.television(this)){
+   // Hand the first D-pad event to the web app, not Android's default
+   // centre-of-document search across the entire catalogue.
+   webView.isFocusableInTouchMode=true
+   webView.post{if(!isFinishing && !webView.hasFocus())webView.requestFocus()}
+  }
   webView.setBackgroundColor(getColor(R.color.primio_background))
   WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
   // App chrome is fixed-size; PlayerActivity handles video pinch gestures separately.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { resolveNumbering } from './screen-credits'
 import { metadata } from './addons'
 import { expandSeasons } from './anime-seasons'
@@ -16,7 +16,9 @@ export function continueWatching(progress: Progress[], metas: Meta[], now = Date
   for (const item of [...progress].sort((a, b) => b.updatedAt - a.updatedAt)) {
     if (item.position <= 0 && !isWatched(item)) continue
     const key = JSON.stringify([item.type, item.id])
-    groups.set(key, [...(groups.get(key) ?? []), item])
+    const list=groups.get(key)
+    if(list)list.push(item)
+    else groups.set(key,[item])
   }
   return [...groups.values()].flatMap(items => {
     const latest = items[0]
@@ -73,8 +75,8 @@ export function useContinueWatching(
   const [now, setNow] = useState(Date.now())
   const known = useRef(knownMetas)
   known.current = knownMetas
-  const titles = [...new Map(progress.filter(p => p.type !== 'movie' && (p.position > 0 || isWatched(p)))
-    .map(p => [JSON.stringify([p.type, p.id]), p])).values()]
+  const titles = useMemo(() => [...new Map(progress.filter(p => p.type !== 'movie' && (p.position > 0 || isWatched(p)))
+    .map(p => [JSON.stringify([p.type, p.id]), p])).values()], [progress])
   const signature = JSON.stringify([scope, titles.map(p => [p.type, p.id]).sort(), addons.map(a => [a.url, a.enabled])])
   // Recheck while open, on return to the app, and after restart. A future episode
   // is derived from metadata, never written as fabricated playback progress.
@@ -110,9 +112,11 @@ export function useContinueWatching(
     void Promise.all(Array.from({ length: Math.min(3, queue.length) }, work))
     return () => { active = false }
   }, [signature, ready, refresh])
-  const fetched = catalog.key === signature ? catalog.metas : []
-  const merged = new Map<string, Meta>()
-  for (const meta of knownMetas) merged.set(JSON.stringify([meta.type, meta.id]), meta)
-  for (const meta of fetched) merged.set(JSON.stringify([meta.type, meta.id]), meta)
-  return continueWatching(progress, [...merged.values()], now)
+  return useMemo(() => {
+    const fetched = catalog.key === signature ? catalog.metas : []
+    const merged = new Map<string, Meta>()
+    for (const meta of knownMetas) merged.set(JSON.stringify([meta.type, meta.id]), meta)
+    for (const meta of fetched) merged.set(JSON.stringify([meta.type, meta.id]), meta)
+    return continueWatching(progress, [...merged.values()], now)
+  }, [catalog, signature, knownMetas, progress, now])
 }

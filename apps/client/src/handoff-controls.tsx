@@ -52,6 +52,7 @@ function progressPercent(remote: RemotePlayback) {
 }
 
 function platformLabel(platform: RemotePlayback['platform']) {
+  if(platform==='tv')return t('Sur la TV')
   return platform === 'windows' ? t('Sur Windows') : t('Sur Android')
 }
 
@@ -71,7 +72,7 @@ export function HandoffControls({
   const press = useRef<{ id: number; x: number; y: number; offsetX: number; offsetY: number; dragged: boolean } | null>(null)
   const [anchor, setAnchor] = useState({ right: true, height: 1 })
   const [drag, setDrag] = useState<{ left: number; top: number; over: boolean } | null>(null)
-  const canRemote = remote.platform === 'windows' && currentDevicePlatform() === 'android'
+  const canRemote = remote.platform === 'tv' || (remote.platform === 'windows' && currentDevicePlatform() === 'android')
   const episode = episodeLabel(remote)
   const timecode = formatTimecode(remote.position)
   const percent = progressPercent(remote)
@@ -335,7 +336,7 @@ export function HandoffControls({
               </button>
             )}
           </div>
-          {addons&&<PrivateListening addons={addons} token={token} profileId={profileId} remote={remote}/>}
+          {addons&&remote.platform==='windows'&&<PrivateListening addons={addons} token={token} profileId={profileId} remote={remote}/>}
           <div className="remote-volume">
             <button type="button" onClick={() => send({ type: 'mute' })}>
               <VolumeX size={18} aria-hidden="true" />

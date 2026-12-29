@@ -1446,5 +1446,12 @@
   "Diffusion impossible.": "Can’t cast.",
   "Aucun Chromecast détecté.": "No Chromecast found.",
   "Scannez le QR code affiché sur la TV": "Scan the QR code on the TV",
-  "Dans Primio sur votre téléphone, ouvrez votre profil puis « Connecter une TV ».": "In Primio on your phone, open your profile and select “Connect a TV”."
+  "Dans Primio sur votre téléphone, ouvrez votre profil puis « Connecter une TV ».": "In Primio on your phone, open your profile and select “Connect a TV”.",
+  "Reprendre sur TV": "Resume on TV",
+  "Sur la TV": "On TV",
+  "Envoi vers la TV…": "Sending to TV…",
+  "Envoyé à la TV": "Sent to TV",
+  "TV indisponible": "TV unavailable",
+  "Diffuser": "Cast",
+  "Ouvrez Primio sur la TV avec le même profil.": "Open Primio on your TV with the same profile."
 }

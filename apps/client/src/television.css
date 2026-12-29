@@ -73,10 +73,7 @@ html.tv-mode .app h2 {
 }
 html.tv-mode :is(.app, dialog) :is(button, input, select, textarea, a, [tabindex]) {
   scroll-margin: 4vh 1vw;
-  transition:
-    background-color 0.12s,
-    color 0.12s,
-    opacity 0.12s;
+  transition: none;
 }
 html.tv-mode button {
   min-height: 2.5rem;
@@ -105,7 +102,7 @@ html.tv-mode .tv-rail {
   gap: 1.3vh;
   padding: 4.7vh 0;
   background: linear-gradient(90deg, rgba(8, 10, 14, 0.91), rgba(8, 10, 14, 0.72));
-  backdrop-filter: blur(24px);
+  backdrop-filter: none;
   border-right: 1px solid #ffffff0f;
   color: #c5c8cf;
 }
@@ -128,7 +125,11 @@ html.tv-mode .tv-rail button svg {
   height: 1.75vw;
   stroke-width: 1.85;
 }
-html.tv-mode .tv-rail button[aria-current] {
+html.tv-mode .tv-rail button[aria-current]:not(:focus) {
+  color: var(--tv-gold);
+  background: #ffce5814;
+}
+html.tv-mode .tv-rail button:focus:not(.tv-brand, .tv-avatar) {
   background: var(--tv-gold);
   color: #111316;
 }
@@ -630,4 +631,57 @@ html.tv-mode .app .preferences-page .settings-directory .settings-link {
   html.tv-mode .app .preferences-page .settings-directory {
     grid-template-columns: 1fr;
   }
+}
+
+/* TV remotes have a single cursor. Eliminate sticky WebView hover effects
+   and avoid repeatedly compositing translucent surfaces over moving artwork. */
+html.tv-mode .app :is(.media-image, .media-image img, .poster, .continue-card, .play-disc, .episode-card, .hero-actions button, .detail-actions button) {
+  transition: none !important;
+  animation: none !important;
+}
+html.tv-mode .app :is(.poster, .continue-card, .episode-card, .media-image img):is(:hover, :focus, :focus-within),
+html.tv-mode .app :is(.poster, .continue-card, .episode-card):is(:hover, :focus) img {
+  transform: none !important;
+  translate: none !important;
+}
+html.tv-mode .app :is(.glass, .play-disc, .hero-actions button, .detail-actions button),
+html.tv-mode dialog[open], html.tv-mode dialog::backdrop {
+  backdrop-filter: none !important;
+}
+html.tv-mode .app :is(.hero-actions, .detail-actions) button.primary:not(:focus) {
+  background: #24272de6;
+  color: #fff;
+  border: 1px solid #ffffff36;
+}
+html.tv-mode .app :is(.continue-entry,.poster-rail,.poster-grid,.episode-list) :is(button,a):focus {
+  outline-offset: 0.2vw;
+  border-radius: 0.86vw;
+}
+html.tv-mode .app .continue-entry .continue-more:focus {
+  opacity: 1;
+  background: #101318;
+}
+html.tv-mode .app.cinema .hero .hero-actions:has(.tv-resume) {
+  width: max-content;
+  max-width: 81vw;
+}
+html.tv-mode .app .hero-actions button.tv-resume {
+  height: 4.65vw;
+  gap: .75rem;
+  padding-inline: 1.3vw;
+  background: #171b21;
+  border: 1px solid #ffffff40;
+  color: #fff;
+  text-align: left;
+  font-weight: 700;
+}
+html.tv-mode .tv-resume svg { color: var(--tv-gold); }
+html.tv-mode .tv-resume small {
+  display:block;
+  color: #c1c6ce;
+  max-width: 17vw;
+  font-size: .83em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

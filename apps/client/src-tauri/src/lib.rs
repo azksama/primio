@@ -11,9 +11,9 @@ mod desktop_player;
 #[cfg(target_os = "windows")]
 mod discord;
 mod extensions;
+mod lumio;
 mod media_tools;
 mod network;
-mod lumio;
 mod party;
 mod playback_sync;
 #[cfg(target_os = "android")]

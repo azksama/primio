@@ -392,6 +392,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   headerActions.addView(PrimioIconButton(this,"close",tr("Fermer")){finish()},LinearLayout.LayoutParams(dp(48),dp(48)).apply{leftMargin=dp(-4)})
   top.addView(headerActions,FrameLayout.LayoutParams(-2,dp(48),Gravity.START or Gravity.CENTER_VERTICAL))
   val partyActive=options.optJSONObject("party")!=null
+  val canCast = options.optBoolean("canCast") && !television && !partyActive &&
+   (options.optJSONObject("headers")?.length() ?: 0)==0 && options.optString("url").startsWith("http")
   val episodeMenu=(options.optJSONArray("episodes")?.length()?:0)>0
   val titleBlock=LinearLayout(this).apply{
    orientation=LinearLayout.VERTICAL
@@ -410,8 +412,10 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   top.addView(View(this).apply{setBackgroundColor(PrimioStyle.palette(this@PlayerActivity).accent)},
     FrameLayout.LayoutParams(dp(3),dp(42),Gravity.CENTER_VERTICAL).apply{leftMargin=dp(106)})
   top.addView(titleBlock,FrameLayout.LayoutParams(-1,dp(52),Gravity.CENTER_VERTICAL).apply{
-   leftMargin=dp(106);rightMargin=dp((if(partyActive)128 else 0)+(if(episodeMenu)58 else 0))
+   leftMargin=dp(106);rightMargin=dp((if(partyActive)128 else 0)+(if(episodeMenu)58 else 0)+(if(canCast)52 else 0))
   })
+  if(canCast)top.addView(PrimioIconButton(this,"cast","Chromecast"){castFromPlayer()},
+    FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END or Gravity.CENTER_VERTICAL).apply{rightMargin=if(episodeMenu)dp(52) else 0})
   if(episodeMenu)top.addView(PrimioIconButton(this,"episodes",tr("Choisir un épisode")){episodes()},
     FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END or Gravity.CENTER_VERTICAL))
   overlay.background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -923,6 +927,30 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   }
  }catch(e:Exception){loadingLabel.text=tr("Chargement de la vidéo")}}
  private fun format(seconds:Double):String {val n=seconds.toInt().coerceAtLeast(0);return if(n>=3600)String.format(Locale.ROOT,"%d:%02d:%02d",n/3600,n/60%60,n%60)else String.format(Locale.ROOT,"%02d:%02d",n/60,n%60)}
+ private fun castFromPlayer() {
+  if(!loaded || sheet!=null || isFinishing || reportedError)return
+  val resume = !last.optBoolean("paused")
+  command("set","pause","yes")
+  handler.removeCallbacks(hide)
+  val picker = PrimioCast.select(this,options.getString("url"),options.optString("title","Primio"),position) { result ->
+   sheet=null
+   if(!isFinishing && !isDestroyed){
+    if(result==PrimioCast.Result.STARTED){
+     options.optJSONObject("context")?.put("castConnected","google")
+     emit(true)
+     finish()
+    }else{
+     if(resume){
+      if(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))command("set","pause","no")
+      else resumeAfterPause=true
+     }
+     if(result==PrimioCast.Result.FAILED)feedback(tr("Diffusion impossible. Vérifiez le réseau et la compatibilité de la source avec le téléviseur."))
+     showControls()
+    }
+   }
+  }
+  if(picker!=null && picker.isShowing)sheet=picker
+ }
  private fun showControls(){
   if(screenLocked||party?.showing==true||panelVisible||sheet is EpisodeGallery||scrubbing||isInPictureInPictureMode||!loaded||last.optBoolean("buffering")||reportedError)return
   val opening=overlay.visibility!=View.VISIBLE

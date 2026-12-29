@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {withLocalClient} from './fixtures/benchmark.mjs'
 
 // The native bridge owns the once-per-process claim. This check covers the
-// actual bundled artwork, audio decoding, overlay and cancellation in Chromium.
+// actual bundled artwork, silent playback, overlay and cancellation in Chromium.
 await withLocalClient(async ({url, newPage}) => {
   for (const [mode, flags, width, height] of [
     ['landscape', {}, 1280, 720],
@@ -44,9 +44,7 @@ await withLocalClient(async ({url, newPage}) => {
       await home.waitFor()
       assert.equal(await splash.count(),1,'Loading the home screen should overlap the opening')
       if (mode === 'landscape') {
-        await page.waitForFunction(()=>window.sounds[0]?.readyState >= 2)
-        const duration = await page.evaluate(()=>window.sounds[0].duration)
-        assert.ok(Math.abs(duration-1.8) < .05)
+        await splash.waitFor({state:'detached'})
       } else if (mode === 'key') {
         await page.keyboard.press('Enter')
         assert.equal(await splash.count(),0)
@@ -65,7 +63,8 @@ await withLocalClient(async ({url, newPage}) => {
     assert.equal(await splash.count(),0)
     if (['reduced','resume','system','slow'].includes(mode)) assert.deepEqual(requests,[])
     const audio = await page.evaluate(()=>window.sounds.map(el=>el.paused))
-    assert.deepEqual(audio,['landscape','key','background'].includes(mode) ? [true] : [])
+    assert.deepEqual(audio,[])
+    assert.ok(!requests.some(r=>r.includes('ambience')))
     assert.deepEqual(errors,[])
     console.log('Opening OK',mode, requests)
     await page.close()

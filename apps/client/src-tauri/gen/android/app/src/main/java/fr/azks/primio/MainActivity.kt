@@ -19,6 +19,41 @@ class MainActivity:TauriActivity(),PrimioThemeOwner {
   WindowInsetsControllerCompat(window,window.decorView).apply{isAppearanceLightStatusBars=palette.light;isAppearanceLightNavigationBars=palette.light}
   getSharedPreferences("primio-appearance",0).edit().putString("theme",value.toString()).apply()
  }
+ private var tvScan:app.tauri.plugin.Invoke?=null
+ private val scanTv=registerForActivityResult(com.journeyapps.barcodescanner.ScanContract()){ result ->
+  val pending=tvScan ?: return@registerForActivityResult
+  tvScan=null
+  val raw=result.contents
+  // Only release the public TV lookup to the WebView, never a scanned link or text.
+  val reference=raw?.let { PrimioTvCode.reference(it) }
+  val reply=app.tauri.plugin.JSObject()
+  reply.put("status",when {
+   reference!=null -> "ok"
+   raw!=null -> "invalid"
+   checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED -> "denied"
+   else -> "cancelled"
+  })
+  if(reference!=null)reply.put("reference",reference)
+  pending.resolve(reply)
+ }
+ fun scanTvCode(invoke:app.tauri.plugin.Invoke)=runOnUiThread{
+  if(tvScan!=null || isFinishing || isDestroyed || PrimioStyle.television(this) ||
+     !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)){
+   invoke.reject("Scanner unavailable")
+   return@runOnUiThread
+  }
+  tvScan=invoke
+  try {
+   val scan=com.journeyapps.barcodescanner.ScanOptions()
+    .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
+    .setPrompt(PrimioI18n.text(this,"Scannez le QR code affiché sur la TV"))
+    .setBeepEnabled(false).setBarcodeImageEnabled(false).setOrientationLocked(false)
+   scanTv.launch(scan)
+  } catch (_:Exception) {
+   tvScan=null
+   invoke.reject("Scanner unavailable")
+  }
+ }
  private var speech:app.tauri.plugin.Invoke?=null
  private val speechHandler=android.os.Handler(android.os.Looper.getMainLooper())
  private val speechTimeout=Runnable{speech?.reject("Voice recognition timed out");speech=null}
@@ -74,7 +109,7 @@ class MainActivity:TauriActivity(),PrimioThemeOwner {
    }
   }
  }}
- override fun onDestroy(){stopReader();speechHandler.removeCallbacks(speechTimeout);speech?.reject("Activity closed");speech=null;super.onDestroy()}
+ override fun onDestroy(){tvScan?.reject("Activity closed");tvScan=null;stopReader();speechHandler.removeCallbacks(speechTimeout);speech?.reject("Activity closed");speech=null;super.onDestroy()}
 
  override fun onWebViewCreate(webView:WebView){
   super.onWebViewCreate(webView)

@@ -10,6 +10,7 @@ const names={
   "clock": "Clock3",
   "send": "ArrowUp",
   "right": "ArrowRight",
+  "cast": "Cast",
   "episodes": "ListVideo",
   "chat": "MessageCircle",
   "react": "Smile",

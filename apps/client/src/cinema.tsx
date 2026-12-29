@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, Bell, Bookmark, CalendarDays, ChevronDown, ChevronRight, Compass,
-  Blocks, Download, History, House, Puzzle, Search, Settings, Users, X } from 'lucide-react'
+  ScanQrCode, Blocks, Download, History, House, Puzzle, Search, Settings, Users, X } from 'lucide-react'
 import { t } from './i18n'
 import { avatarUrl, durationLabel } from './preferences'
 import { DialogShell } from './dialog-shell'
@@ -22,6 +22,7 @@ export function Brand() {
 type Destination = 'home' | 'explore' | 'library' | 'calendar' | 'settings' | 'notifications' |
   'downloads' | 'history' | 'plugins' | 'addons'
 interface NavigationProps {
+  connectTv?: () => void
   tv?:boolean
   page: string
   tab: string
@@ -35,7 +36,7 @@ interface NavigationProps {
   search: () => void
   quickAccess: () => void
 }
-export function Navigation({ tv, page, tab, profile, navigate, profiles, back, circleName, circles, pendingInvites, search, quickAccess }: NavigationProps) {
+export function Navigation({ tv, connectTv, page, tab, profile, navigate, profiles, back, circleName, circles, pendingInvites, search, quickAccess }: NavigationProps) {
   const [open, setOpen] = useState(false)
   const pill = useSyncExternalStore(observeWidth,()=>isAndroid() || matchMedia(compact).matches)
   const main = !pill || ['home', 'explore', 'library', 'calendar', 'anime'].includes(page)
@@ -70,6 +71,7 @@ export function Navigation({ tv, page, tab, profile, navigate, profiles, back, c
       {open && <DialogShell title={profile.name} className="profile-menu" onClose={() => setOpen(false)}>
         <div className="dialog-head">{avatar}<strong>{profile.name}</strong><button className="icon" aria-label={t('Fermer')} onClick={() => setOpen(false)}><X /></button></div>
         <button className="row" onClick={() => { setOpen(false); profiles() }}><Users />{t('Changer de profil')}<ChevronRight /></button>
+        {connectTv && <button className="row" data-destination="tv" onClick={()=>{setOpen(false);connectTv()}}><ScanQrCode/>{t('Connecter une TV')}<ChevronRight/></button>}
         <button className="row" data-destination="circles" onClick={()=>{setOpen(false);circles()}}><Users/>{t('Salons entre amis')}<ChevronRight/></button>
         {([
           [Puzzle, 'plugins', t('Plugins')], [Blocks, 'addons', t('Addons')],

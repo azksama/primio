@@ -7,7 +7,7 @@ export const androidBuild = typeof __PRIMIO_ANDROID__ !== 'undefined' && __PRIMI
 export const isAndroid = () => androidBuild || (isTauri() && /Android/i.test(navigator.userAgent))
 export const isDesktop = () => !androidBuild && isTauri() && !isAndroid()
 export function openingPolicy() {
-  return invoke<{ play: boolean; sound: boolean; tablet?: boolean }>('opening_policy')
+  return invoke<{ play: boolean; tablet?: boolean }>('opening_policy')
 }
 export function scrollToTop() {
   if (isDesktop()) document.querySelector('.page-slide')?.scrollTo(0, 0)

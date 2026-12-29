@@ -1,0 +1,21 @@
+dialog.phone-tv {
+  width: min(390px, calc(100vw - 32px));
+  padding: 20px;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  border-radius: 24px;
+}
+.phone-tv .dialog-head, .phone-tv form { display:flex; align-items:center; gap:12px; justify-content:space-between }
+.phone-tv .dialog-head strong { font-size: 19px }
+.phone-tv .phone-tv-guide {
+  display:grid; justify-items:center; gap:14px; text-align:center;
+  padding: 12px 4px 22px;
+}
+.phone-tv-guide > svg { color:var(--accent); height:42px; width:42px; stroke-width:1.55 }
+.phone-tv-guide p { line-height:1.5; margin:0; text-wrap:balance }
+.phone-tv-guide small { overflow-wrap:anywhere; min-width:0; max-width:100%; opacity:.82 }
+.phone-tv-guide strong { font-size:clamp(22px,6.6vw,30px); letter-spacing:.09em; color:var(--accent); font-variant-numeric:tabular-nums }
+.phone-tv > button, .phone-tv form { width:100%; margin-top:10px }
+.phone-tv button:not(.icon) { min-height:48px; border-radius:16px; justify-content:center }
+.phone-tv form input { min-width:0; flex:1; font-size:18px; text-align:center; letter-spacing:.06em }
+.phone-tv [role=alert] { font-size:14px; line-height:1.45; margin:0 0 16px }

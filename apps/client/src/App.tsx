@@ -234,6 +234,7 @@ const PluginCatalog = panel(() => import('./plugin-catalog').then(m => m.PluginC
 const TrailerPlayer = panel(() => import('./trailer-player').then(m => m.TrailerPlayer))
 const ViewingHistory = panel(() => import('./history').then(m => m.ViewingHistory))
 const Onboarding = panel(() => import('./onboarding').then(m => m.Onboarding))
+const PhoneTv = panel(() => import('./phone-tv').then(m => m.PhoneTv))
 const TvPairing = panel(() => import('./tv-pairing').then(m => m.TvPairing))
 const CreateSession = panel(() => import('./create-session').then(m => m.CreateSession))
 const CastPanel = panel(() => import('./cast-panel').then(m => m.CastPanel))
@@ -398,6 +399,7 @@ export default function App() {
     [addonInput, setAddonInput] = useState(''),
     [candidate, setCandidate] = useState<Addon | null>(null)
   const [importOpen, setImportOpen] = useState(false)
+  const [phoneTv, setPhoneTv] = useState(false)
   const [authOpen, setAuthOpen] = useState(false),
     [register, setRegister] = useState(false),
     [token, setToken] = useState(''),
@@ -556,6 +558,11 @@ export default function App() {
       }
     }
     setAuthOpen(true)
+  }
+  useEffect(() => { setPhoneTv(false) }, [playbackScope, token, expired, loggingOut, guest, profileGate, profileLocked])
+  async function connectTv() {
+    if (!token || expired) return reconnect()
+    if (await family.authorize()) setPhoneTv(true)
   }
   function reconnect() {
     setError('')
@@ -1537,6 +1544,15 @@ export default function App() {
       return
     }
     current.closed = true
+    // On Android the focus restore may deliver this exact playback's final
+    // snapshot before the live event. The matching session and closed guard above
+    // keep the handoff single-use in either order.
+    if (!event.context.sourceError && event.context.castConnected &&
+        current.profileId === state.activeProfileId && !current.party && !current.partner &&
+        !guest && !family.limit && !Object.keys(current.stream.behaviorHints?.proxyHeaders?.request ?? {}).length) {
+      setCastTarget({meta:current.meta, stream:{...current.stream,url:current.url}, profileId:current.profileId,
+        videoId:current.videoId, position:event.position, connected:event.context.castConnected})
+    }
     if (current.party && !event.context.sourceError) void partyRequest(token, 'leave', {code:current.party.code}).catch(() => {})
     setPlayback(null)
     if (event.context.sourceError && current.recovery) {
@@ -1715,6 +1731,8 @@ export default function App() {
           playerExtra: JSON.stringify({
             theme: resolveTheme(plugins, state.settings.oledAccent),
             mediaSession,
+            canCast: !tv && !target.party && !target.partner && !access.controlled && !guest &&
+              !Object.keys(stream.behaviorHints?.proxyHeaders?.request ?? {}).length,
             stopAt:access.stopAt,
             canLearn:!access.controlled,
             warmKey:cached?.key===extrasKey(target.id)?cached.warmKey:undefined,
@@ -3742,7 +3760,7 @@ export default function App() {
         )}
       </div>
       {ready && !onboarding && !profileGate && !profileLocked && (
-        <Navigation tv={tv} circleName={boundCircle?.name} search={()=>setQuickSearch('')} quickAccess={()=>setDockOpen(true)} circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
+        <Navigation connectTv={!tv && !guest && isAndroid() ? connectTv : undefined} tv={tv} circleName={boundCircle?.name} search={()=>setQuickSearch('')} quickAccess={()=>setDockOpen(true)} circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
       {unlocked && !tv && isTauri() && !dockOpen && quickSearch === null && !sourceTarget && !invitation && !circles && !authOpen &&
         <ChatButton key={'conversation:'+playbackScope} state={state} scope={playbackScope} enriched={libraryMetas}
@@ -4106,6 +4124,8 @@ export default function App() {
           }
         />
       )}
+      {phoneTv && token && !tv && !guest && unlocked && !loggingOut && !expired &&
+        <PhoneTv token={token} onClose={() => setPhoneTv(false)} login={() => {setPhoneTv(false);reconnect()}} />}
       {pairTv && (
         <TvPairing
           onClose={() => setAuthOpen(false)}

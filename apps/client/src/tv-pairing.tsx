@@ -156,7 +156,7 @@ export function TvPairing({ onConnected, onRemote, onClose, owner }: PairingProp
       <div className="tv-pair-copy">
         <h2>{title}</h2>
         {display && <>
-          <p>{t('Scannez ce QR code avec votre téléphone et confirmez la connexion.')}</p>
+          <p>{t('Dans Primio sur votre téléphone, ouvrez votre profil puis « Connecter une TV ».')}</p>
           <p>{t('Ou saisissez ce code sur')} <b dir="ltr">primio.azks.fr/tv</b></p>
           <strong className="tv-pair-code" dir="ltr">{display.code}</strong>
           {phase === 'offline' ? <p role="status">{t('En attente du réseau…')}</p> : <Validity until={display.until} />}

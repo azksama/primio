@@ -146,6 +146,7 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
     ));
     let config = logo_dir.join("settings.json");
     let mut settings = extra.clone();
+    settings["canCast"] = json!(crate::windows_cast::allowed(&args, &extra, &url));
     settings["party"] = json!(extra["party"].is_object());
     let monitors = app.available_monitors().unwrap_or_default();
     settings["displays"] = json!(monitors
@@ -541,6 +542,7 @@ async fn run(
         (27, "user-data/primio/lesson-word"),
         (28, "user-data/primio/listener"),
         (29, "current-tracks/audio/lang"),
+        (30, "user-data/primio/cast"),
     ] {
         send(&mut pipe, json!(["observe_property", id, prop])).await?;
     }
@@ -609,6 +611,10 @@ async fn run(
     let image_limit = Arc::new(tokio::sync::Semaphore::new(2));
     let mut requested_images = HashSet::new();
     let mut updates_open = true;
+    let can_cast = crate::windows_cast::allowed(args, &extra, url);
+    let mut receivers: Vec<oxicast::DeviceInfo> = vec![];
+    let mut cast_discovery = tokio::task::JoinSet::<Vec<oxicast::DeviceInfo>>::new();
+    let mut cast_load = tokio::task::JoinSet::<Option<crate::windows_cast::Session>>::new();
     let mut known_subtitles: HashSet<String> = args["subtitles"]
         .as_array()
         .into_iter()
@@ -618,6 +624,19 @@ async fn run(
     loop {
         while image_jobs.try_join_next().is_some() {}
         tokio::select! {
+            list=cast_discovery.join_next(), if !cast_discovery.is_empty()=>{
+                receivers=list.and_then(Result::ok).unwrap_or_default();
+                let devices:Vec<_>=receivers.iter().map(|d|json!({"name":d.name,"ip":d.ip})).collect();
+                send(&mut writer,json!(["script-message","primio-cast-devices",json!(devices).to_string()])).await?;
+            },
+            result=cast_load.join_next(), if !cast_load.is_empty()=>{
+                if generation!=GENERATION.load(Ordering::SeqCst){break}
+                if let Some(Ok(Some(session)))=result {
+                    context["castConnected"]=json!(crate::windows_cast::attach(session).await);
+                    break;
+                }
+                send(&mut writer,json!(["script-message","primio-cast-error"])).await?;
+            },
             update=updates.recv(), if loaded && updates_open =>{
                 let Some(patch) = update else { updates_open = false; continue };
                 for sub in patch["subtitles"].as_array().into_iter().flatten() {
@@ -678,6 +697,24 @@ async fn run(
                             }
                         },
                         "user-data/primio/party-command"=>if let Some(p) = party.as_mut() { p.command(&event["data"]); },
+                        "user-data/primio/cast" if can_cast && generation==GENERATION.load(Ordering::SeqCst) && cast_load.is_empty() && cast_discovery.is_empty()=> {
+                            match event["data"]["action"].as_str(){
+                                Some("discover")=>{
+                                    receivers.clear();
+                                    cast_discovery.spawn(crate::windows_cast::discover());
+                                }
+                                Some("load")=>{
+                                    let device=event["data"]["index"].as_u64().and_then(|i|i.checked_sub(1)).and_then(|i|receivers.get(i as usize));
+                                    if let Some(device)=device.filter(|_|context["playbackReady"]==true) {
+                                        let title=args["title"].as_str().unwrap_or("Primio").to_owned();
+                                        cast_load.spawn(crate::windows_cast::start(device.clone(),url.to_owned(),title,*position));
+                                    }else{
+                                        send(&mut writer,json!(["script-message","primio-cast-error"])).await?;
+                                    }
+                                }
+                                _=>{}
+                            }
+                        },
                         "user-data/primio/window" if event["data"].is_object() && generation==GENERATION.load(Ordering::SeqCst)=>pip_region(child,&event["data"]),
                         "user-data/primio/search" if event["data"].is_number() && generation==GENERATION.load(Ordering::SeqCst)=>{
                             if let Some(window)=app.get_webview_window("main"){let _=window.unminimize();let _=window.set_focus();let _=window.emit("player-search",());}

@@ -1,0 +1,16 @@
+dialog.cast-panel {
+  width: min(440px, calc(100vw - 32px));
+  border-radius: 24px;
+  padding: clamp(18px, 5vw, 26px);
+}
+.cast-panel .dialog-head { display:flex; align-items:center; gap:12px; margin-bottom:12px }
+.cast-panel .dialog-head > svg { color:var(--accent); flex-shrink:0 }
+.cast-panel .dialog-head strong { flex:1; min-width:0; overflow-wrap:anywhere; font-size:18px }
+.cast-panel [type=range] { width:100%; padding:0; margin:4px 0; cursor:pointer; touch-action:pan-y; accent-color:var(--accent) }
+.cast-panel .cast-time { display:flex; justify-content:space-between; font-size:13px; font-variant-numeric:tabular-nums }
+.cast-panel .collection-actions { display:grid; grid-template-columns:1fr 1fr auto; gap:8px }
+.cast-panel .collection-actions button { min-width:0; padding:0 12px; min-height:48px; display:flex; gap:8px; align-items:center; justify-content:center; border-radius:16px }
+.cast-panel .collection-actions button:not(:first-child) { background:color-mix(in srgb,currentColor 7%,transparent) }
+.cast-panel .collection-actions button:not(:first-child):hover { background:color-mix(in srgb,currentColor 13%,transparent) }
+.cast-panel .collection-actions button:first-child { color:#121212; background:var(--accent) }
+.cast-panel .muted { font-size:14px; line-height:1.55; margin:16px 0 0 }

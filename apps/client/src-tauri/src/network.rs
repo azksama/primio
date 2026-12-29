@@ -251,7 +251,16 @@ pub async fn api_request(
             path,
             "/auth/tv/start" | "/auth/tv/status" | "/auth/tv/redeem" | "/auth/tv/cancel"
         );
-    if !(fixed_route || tv_pairing || captcha_query || marketplace_query || marketplace_item) {
+    let tv_approval = path == "/account/tv"
+        && method == "POST"
+        && token.as_deref().is_some_and(|s| !s.trim().is_empty());
+    if !(fixed_route
+        || tv_pairing
+        || tv_approval
+        || captcha_query
+        || marketplace_query
+        || marketplace_item)
+    {
         return Err(err("Route invalide", 400));
     }
     let method =
@@ -480,6 +489,13 @@ mod tests {
             ("/auth/tv/approve", "POST", None),
             ("/auth/tv/cancel", "POST", Some("unexpected".into())),
             ("/account/tv", "POST", None),
+            ("/account/tv", "GET", Some("unexpected".into())),
+            ("/account/tv", "POST", Some("".into())),
+            (
+                "/account/tv?code=example",
+                "POST",
+                Some("unexpected".into()),
+            ),
         ] {
             assert_eq!(
                 api_request(path, method, Value::Null, token)

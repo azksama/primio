@@ -6,7 +6,7 @@ import { sites } from './sites.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const base = resolve(process.argv[2] || resolve(root, 'dist'))
-const version = process.argv[3] || '1.9.1'
+const version = process.argv[3] || '1.9.2'
 if (!/^\d{1,5}(\.\d{1,5}){2,3}$/.test(version)) throw Error('Invalid version')
 function archive(entries) {
   let offset = 0

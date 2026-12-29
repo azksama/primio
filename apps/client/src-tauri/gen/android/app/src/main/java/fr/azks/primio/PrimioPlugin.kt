@@ -44,6 +44,9 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
   (activity as? MainActivity)?.say(invoke,a.optString("text"),a.optString("language"))?:invoke.reject("Voice unavailable")
  }
  @Command fun voiceSearch(invoke:Invoke){val a=invoke.parseArgs(TextArgs::class.java);(activity as? MainActivity)?.recognizeSpeech(invoke,a.text)?:invoke.reject("Voice recognition unavailable")}
+ @Command fun scanTvCode(invoke:Invoke) {
+  (activity as? MainActivity)?.scanTvCode(invoke) ?: invoke.reject("Scanner unavailable")
+ }
  @Command fun googleCast(invoke:Invoke){val args=invoke.parseArgs(CastArgs::class.java);PrimioCast.execute(activity,args.action,org.json.JSONObject(args.data),invoke)}
  @Command fun unmetered(invoke:Invoke){
   val connection=activity.getSystemService(android.net.ConnectivityManager::class.java)
@@ -53,16 +56,9 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
  @Command fun openingPolicy(invoke: Invoke) {
   val tv = PrimioStyle.television(activity)
   val config = activity.resources.configuration
-  val sound = runCatching {
-   val audio = activity.getSystemService(android.media.AudioManager::class.java)
-   !audio.isMusicActive &&
-    (tv || audio.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL) &&
-    audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) > 0
-  }.getOrDefault(false)
   val policy = JSObject()
   policy.put("play", android.animation.ValueAnimator.areAnimatorsEnabled() &&
    activity.intent?.action != Intent.ACTION_VIEW)
-  policy.put("sound", sound)
   policy.put("tablet", !tv && config.smallestScreenWidthDp >= 600)
   invoke.resolve(policy)
  }
@@ -123,7 +119,7 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
       .put("headers",org.json.JSONObject(args.headers)).put("subtitles",org.json.JSONArray(args.subtitles))
     val extra=org.json.JSONObject(args.playerExtra)
     PlayerActivity.openingSession(extra.optString("mediaSession"))
-    for(key in listOf("mediaSession","canLearn","stopAt","ultrawide","sourceChanged","displayTitle","episodeLabel","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
+    for(key in listOf("mediaSession","canCast","canLearn","stopAt","ultrawide","sourceChanged","displayTitle","episodeLabel","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
     PlayerLaunch.start(activity,options)
    }
    invoke.resolve()

@@ -17,7 +17,6 @@ export function prepareOpening() {
   layer.setAttribute('aria-hidden', 'true')
   const artwork = new Image()
   artwork.alt = ''
-  let audio: HTMLAudioElement | undefined
   let timer = window.setTimeout(close, 1000)
   let ready = false
   let started = false
@@ -38,7 +37,6 @@ export function prepareOpening() {
     window.removeEventListener('pagehide', close)
     reduced.removeEventListener('change', close)
     artwork.onload = artwork.onerror = null
-    audio?.pause()
     layer.remove()
   }
   function onVisibilityChange() {
@@ -54,10 +52,6 @@ export function prepareOpening() {
       clearTimeout(timer)
       timer = window.setTimeout(close, 1800)
       layer.classList.add('playing')
-      if (policy?.sound) {
-        audio = new Audio('/brand/ambience.mp3')
-        void audio.play().catch(() => {})
-      }
     }
     artwork.src = matchMedia('(orientation: portrait)').matches
       ? '/brand/ribbon-portrait.svg'

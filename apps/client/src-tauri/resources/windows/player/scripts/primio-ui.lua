@@ -400,6 +400,31 @@ local function hide_episode_images()
     episode_images={}
 end
 local function open(name) panel=name;scroll=0;scroll_to_current=name=='episodes';if scroll_to_current then season=nil end;last_move=mp.get_time() end
+-- Keep discovery in the native bridge. Lua can only select a row of the last result.
+local cast={devices={},busy=false}
+function cast.discover()
+    if not config.canCast then return end
+    open('cast')
+    if cast.busy then return end
+    cast.devices={};cast.error=false;cast.busy=true
+    mp.set_property_native('user-data/primio/cast',{action='discover',seq=mp.get_time()})
+end
+function cast.choose(index)
+    if cast.busy or not cast.devices[index] then return end
+    cast.busy=true;cast.error=false;cast.loading=true
+    cast.paused=mp.get_property_native('pause')
+    mp.set_property_native('pause',true)
+    mp.set_property_native('user-data/primio/cast',{action='load',index=index,seq=mp.get_time()})
+end
+mp.register_script_message('primio-cast-devices',function(raw)
+    cast.devices=utils.parse_json(raw) or {};cast.busy=false
+end)
+mp.register_script_message('primio-cast-error',function()
+    if not cast.loading then return end
+    cast.busy=false;cast.error=true;cast.loading=false
+    if not cast.paused then mp.set_property_native('pause',false) end
+    open('cast')
+end)
 local function jump(forward)
     local pos=mp.get_property_number('time-pos',0)
     local duration=mp.get_property_number('duration',0)
@@ -695,7 +720,7 @@ local function render_panel(a)
     -- The GPU samples the film. This feathered neutral shade also provides
     -- contrast on renderers where user shaders are not available.
     rect(a,x-18,-340,w+420,height+680,0,'000000','93',0,74)
-    local title=(panel=='lesson' or panel=='lesson-line') and tr('Learning mode','Mode apprentissage') or panel=='info' and tr('Stream information','Informations du flux') or panel=='displays' and tr('Playback screen','Écran de lecture') or panel=='style' and tr('Subtitle style','Style des sous-titres') or panel=='subtitle-delay' and tr('Subtitle delay','Décalage des sous-titres') or panel=='speed' and tr('Playback speed','Vitesse de lecture') or tr('Audio and subtitles','Audio et sous-titres')
+    local title=panel=='cast' and 'Chromecast' or (panel=='lesson' or panel=='lesson-line') and tr('Learning mode','Mode apprentissage') or panel=='info' and tr('Stream information','Informations du flux') or panel=='displays' and tr('Playback screen','Écran de lecture') or panel=='style' and tr('Subtitle style','Style des sous-titres') or panel=='subtitle-delay' and tr('Subtitle delay','Décalage des sous-titres') or panel=='speed' and tr('Playback speed','Vitesse de lecture') or tr('Audio and subtitles','Audio et sous-titres')
     local subpage=panel=='style' or panel=='subtitle-delay' or panel=='lesson' or panel=='lesson-line'
     if subpage then icon_button(a,x+14,y+20,48,'back',function()open(panel=='lesson-line' and 'lesson' or 'tracks')end)end
     local offset=subpage and 72 or 24
@@ -721,7 +746,24 @@ local function render_panel(a)
         label(a,x+w-72,cy+35,value,19,6,muted)
         icon(a,x+w-44,cy+35,'next',foreground,19)
     end
-    if panel=='info' then
+    if panel=='cast' then
+        local message=cast.loading and tr('Connecting…','Connexion en cours…')
+            or cast.busy and tr('Looking for TVs…','Recherche de téléviseurs…')
+            or cast.error and tr('Unable to cast.','Diffusion impossible.')
+            or #cast.devices==0 and tr('No Chromecast found.','Aucun Chromecast détecté.')
+            or tr('Same Wi-Fi network','Même réseau Wi-Fi')
+        label(a,x+26,top+14,message,19,4,cast.error and accent or muted)
+        if not cast.busy then
+            local count=math.max(1,math.floor((h-238)/72))
+            scroll=math.max(0,math.min(scroll,math.max(0,#cast.devices-count)))
+            for i=1,count do
+                local index=i+scroll
+                local d=cast.devices[index]
+                if d then row(x+20,top+46+(i-1)*72,w-40,68,d.name,d.ip,function()cast.choose(index)end,false,'cast')end
+            end
+            link(y+h-74,'cast',tr('Refresh','Actualiser'),'',cast.discover)
+        end
+    elseif panel=='info' then
         local function measure(key,factor,unit)
             local n=mp.get_property_number(key)
             return n and n>=0 and string.format('%.1f %s',n*factor,unit) or '—'
@@ -1205,6 +1247,10 @@ render=function()
                 local series=#(config.episodes or {})>0
                 local full=width>=680
                 local space=series and 114 or 40
+                if config.canCast then
+                    icon_button(a,width-space-48,31,48,'cast',cast.discover)
+                    space=space+56
+                end
                 if party and party.active() then
                     if series then rect(a,width-99,44,1,22,0,foreground,'AB')end
                     icon_button(a,width-space-48,31,48,'chat',party.open)
@@ -1431,7 +1477,7 @@ mp.add_forced_key_binding('WHEEL_DOWN','primio-wheel-down',function()if panel=='
 mp.add_key_binding('i','primio-info',function()if panel=='info' then panel=nil else open('info')end end)
 mp.add_key_binding('a','primio-tracks',function()open('tracks')end)
 mp.register_script_message('close',function()panel=nil end)
-mp.register_script_message('open',function(name)open(name=='info' and 'info' or name=='episodes' and 'episodes' or name=='style' and 'style' or name=='subtitle-delay' and 'subtitle-delay' or name=='speed' and 'speed' or 'tracks')end)
+mp.register_script_message('open',function(name)if name=='cast' then cast.discover();return end;open(name=='info' and 'info' or name=='episodes' and 'episodes' or name=='style' and 'style' or name=='subtitle-delay' and 'subtitle-delay' or name=='speed' and 'speed' or 'tracks')end)
 mp.register_script_message('next-offer',function()next_offer=true end)
 mp.register_script_message('inferred-watched',function(raw)for _,change in ipairs(utils.parse_json(raw) or {})do for _,ep in ipairs(config.episodes or {})do if ep.id==change.videoId then ep.watched=true end end end end)
 mp.register_event('start-file',function()stop_hold();press=nil;dismissed=nil;loaded=false end)

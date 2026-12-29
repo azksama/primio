@@ -21,6 +21,8 @@ mod provider_reads;
 mod stream_warmup;
 mod subtitle_fonts;
 mod updates;
+#[cfg(target_os = "windows")]
+mod windows_cast;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::Manager;
@@ -204,7 +206,7 @@ async fn opening_policy(app: tauri::AppHandle) -> Result<Value, String> {
     #[cfg(not(target_os = "android"))]
     {
         let _ = app;
-        Ok(json!({ "play": first && cfg!(target_os = "windows"), "sound": true }))
+        Ok(json!({ "play": first && cfg!(target_os = "windows") }))
     }
 }
 #[tauri::command]
@@ -220,7 +222,17 @@ async fn tv_device(app: tauri::AppHandle) -> Result<bool, String> {
     }
 }
 #[tauri::command]
+async fn scan_tv_code(app: tauri::AppHandle) -> Result<Value, String> {
+    mobile_call(&app, "scanTvCode", json!({}))
+}
+#[tauri::command]
 async fn google_cast(app: tauri::AppHandle, action: String, data: Value) -> Result<Value, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = app;
+        windows_cast::control(&action, &data).await
+    }
+    #[cfg(not(target_os = "windows"))]
     mobile_call(
         &app,
         "googleCast",
@@ -676,6 +688,7 @@ pub fn run() {
             crash_report,
             opening_policy,
             tv_device,
+            scan_tv_code,
             google_cast,
             casting::cast_discover,
             casting::cast_control,

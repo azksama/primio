@@ -133,6 +133,7 @@ export interface NativeProgress {
     videoId: string
     sourceFingerprint?: string
     sessionId?: string
+    castConnected?: string
     sourceError?: boolean
     stalled?: boolean
     depleting?: boolean

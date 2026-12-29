@@ -3,6 +3,7 @@ import { opaqueId } from './source-identity'
 
 const buckets = [
   'catalogPages',
+  'lumioSessions',
   'profileTools',
   'homeSnapshot',
   'searchHistory',

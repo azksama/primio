@@ -666,6 +666,10 @@ html.tv-mode .app.cinema .hero .hero-actions:has(.tv-resume) {
   max-width: 81vw;
 }
 html.tv-mode .app .hero-actions button.tv-resume {
+  width:fit-content;
+  min-width:0;
+  max-width:19vw;
+  flex:none;
   height: 4.65vw;
   gap: .75rem;
   padding-inline: 1.3vw;
@@ -676,10 +680,11 @@ html.tv-mode .app .hero-actions button.tv-resume {
   font-weight: 700;
 }
 html.tv-mode .tv-resume svg { color: var(--tv-gold); }
+html.tv-mode .tv-resume span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 html.tv-mode .tv-resume small {
   display:block;
   color: #c1c6ce;
-  max-width: 17vw;
+  max-width: 12.5vw;
   font-size: .83em;
   white-space: nowrap;
   overflow: hidden;

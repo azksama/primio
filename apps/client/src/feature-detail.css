@@ -453,15 +453,31 @@ dialog.episode-detail-dialog[open] {
 }
 
 .feature-detail .detail-actions .detail-tv {
-  border-radius: 40px;
-  min-height: 46px;
-  padding-inline: 18px;
-  gap: 8px;
-  background: #171c23ed;
-  color: var(--accent-ui, #ffce58);
-  border: 1px solid #ffffff24;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:0 0 auto;
+  width:fit-content;
+  white-space:nowrap;
+  min-height:52px;
+  padding-inline:16px;
+  border-radius:999px;
+  gap:8px;
+  background:#ffffff14;
+  color:var(--accent-ui, #ffce58);
+  border:1px solid #ffffff24;
 }
-@media (max-width: 960px) {
-  .feature-detail .detail-actions:has(.detail-tv) {flex-wrap:wrap}
-  .feature-detail .detail-actions .detail-tv {order:10; flex-basis:100%}
+@media (max-width: 1100px) {
+  .feature-detail .detail-actions .detail-tv {
+    width:44px;
+    min-width:44px;
+    height:44px;
+    min-height:44px;
+    padding:0;
+    border-radius:50%;
+  }
+  .feature-detail .detail-actions .detail-tv span {display:none}
+}
+@media (max-width: 520px) {
+  .feature-detail .detail-actions:has(.detail-tv) {gap:clamp(4px,1.8vw,9px)}
 }

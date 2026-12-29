@@ -9,6 +9,7 @@ export interface Manifest {
   resources: (string | { name: string; types?: string[]; idPrefixes?: string[] })[]
   idPrefixes?: string[]
   catalogs?: {
+    showInHome?: boolean
     id: string
     name?: string
     type: string

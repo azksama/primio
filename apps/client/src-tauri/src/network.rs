@@ -309,6 +309,12 @@ pub async fn api_request(
 }
 
 pub async fn provider_request(operation: &str, body: Value) -> Result<Value, String> {
+    if operation.starts_with("lumio") {
+        if body.to_string().len() > 16384 {
+            return Err("Lumio request too large".into());
+        }
+        return crate::lumio::request(operation, &body).await;
+    }
     let endpoint = match operation {
         "anilist" => "https://graphql.anilist.co",
         "tmdb" => "https://api.themoviedb.org/3/",

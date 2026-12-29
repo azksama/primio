@@ -16,7 +16,7 @@ export function PosterWindow<T>({ items, renderItem, loading, children }: {
   const [range, setRange] = useState({ start: 0, end: 24, before: 0, after: 0 })
   useLayoutEffect(() => {
     const node = grid.current!
-    const container = node.closest<HTMLElement>('.desktop .page-slide')
+    const container = node.closest<HTMLElement>('dialog, .desktop .page-slide')
     const scroller = container ?? window
     let frame = 0, previous = -Infinity, forward = true, columns = 0, stride = 0
     let observed: Element | null = null

@@ -1,4 +1,5 @@
 import { useState,useEffect,useMemo,type ReactNode } from 'react'
+import { isLumio } from './lumio'
 import { catalog,metadata,mergeMetadata } from './addons'
 import { catalogTargets,type CatalogTarget } from './catalog-pager'
 import { groupAnimeCards } from './anime-seasons'
@@ -35,6 +36,8 @@ export function homeRows(addons: Addon[], saved: Settings['homeRows']): Row[] {
     ['plugins', t('Vos espaces')],
   ])
     choices.set(id, { id, label, hidden: false, banner: false })
+  if (addons.some(isLumio))
+    choices.set('lumio', {id:'lumio',label:t('Collections Lumio'),hidden:false,banner:false})
   for (const source of catalogTargets(addons, 'all', 'all', '')) {
     const id = catalogId(source)
     if (choices.has(id)) continue

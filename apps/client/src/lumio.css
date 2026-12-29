@@ -1,0 +1,50 @@
+.lumio .section-head {gap:12px;flex-wrap:wrap}
+.lumio .section-head button,.lumio-dialog .lumio-up {display:inline-flex;gap:7px;align-items:center;color:var(--caption);background:none;border:0;border-radius:20px;min-height:38px;padding:4px 10px}
+.lumio .lumio-rail {display:flex;gap:14px;padding-block:6px;overflow-x:auto}
+.lumio-rail>.lumio-tile {flex:0 0 clamp(175px,16vw,258px)}
+.lumio-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(176px,100%),1fr));gap:14px}
+.lumio-tile {
+  --tile:#795635;
+  display:grid;grid-template-columns:minmax(0,1fr) 18px;grid-template-rows:1fr auto;
+  align-items:center;gap:5px;text-align:left;isolation:isolate;position:relative;
+  border-radius:17px;border:1px solid #ffffff20;min-width:0;min-height:112px;
+  padding:15px 16px;color:#fff;font-size:1rem;font-weight:650;overflow:hidden;
+  background:radial-gradient(ellipse at 98% -50%,var(--tile),transparent 82%),#161b21;
+}
+.lumio-tile:nth-child(4n+2){--tile:#4d597c}
+.lumio-tile:nth-child(4n+3){--tile:#346b62}
+.lumio-tile:nth-child(4n){--tile:#6b4358}
+.lumio-tile:hover,.lumio-tile:focus-visible {border-color:var(--accent-ui,#ffce58)}
+.lumio-tile svg:first-of-type {grid-column:1/-1;align-self:start;color:#fff0c8}
+.lumio-tile svg:last-child {opacity:.72}
+.lumio-tile>span:not(.lumio-art){overflow-wrap:anywhere;line-height:1.26}
+.lumio-tile .lumio-art,.lumio-tile img,.lumio-tile::after {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:-2}
+.lumio-tile::after {content:"";z-index:-1;background:linear-gradient(175deg,#06091035,transparent 30%,#060910a8 85%)}
+.lumio-tile:has(img)::after {background:linear-gradient(170deg,#05080eab,#05080e23 25%,#05080eea 92%)}
+dialog.lumio-dialog {width:min(980px,94vw);max-width:96vw;max-height:87dvh;overflow-y:auto;overscroll-behavior:contain}
+dialog.lumio-dialog .dialog-head h2 {overflow-wrap:anywhere}
+dialog.lumio-dialog .lumio-up {margin:0 0 12px -8px}
+dialog.lumio-dialog .poster-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(144px,100%),1fr));gap:18px 12px}
+dialog.lumio-dialog .poster-grid .poster {width:100%;min-width:0}
+dialog.lumio-setup {width:min(454px,92vw)}
+.lumio-login,.lumio-login label {display:grid;gap:14px}
+.lumio-login label {gap:6px;font-size:.95rem}
+.lumio-login input{width:100%;min-height:46px;padding:10px;border:1px solid #ffffff26;border-radius:12px;color:inherit;background:#0003}
+.lumio-login p{line-height:1.5;margin:2px 0;color:var(--caption)}
+.lumio-login button {justify-self:start}
+@media (max-width:600px){
+  .lumio .section-head {gap:3px}
+  .lumio .section-head button {padding-inline:0;font-size:.85rem}
+  .lumio .lumio-rail {gap:10px}
+  .lumio .lumio-tile {flex-basis:44vw}
+  .lumio-tile{min-height:98px;padding:12px;font-size:.9rem}
+  .lumio-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  dialog.lumio-dialog .poster-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 8px}
+}
+html.tv-mode .app .lumio-rail .lumio-tile {flex-basis:18vw;min-height:10vw;font-size:1.42vw}
+html.tv-mode dialog.lumio-dialog button.lumio-tile {min-width:0}
+
+html.tv-mode .app.cinema main dialog.lumio-dialog[open]:not(.lumio-setup) {width:86vw;max-width:86vw}
+html.tv-mode .app.cinema main dialog.lumio-dialog .poster-grid {grid-template-columns:repeat(5,minmax(0,1fr)) !important}
+html.tv-mode .lumio-dialog .lumio-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
+html.tv-mode .lumio-dialog .lumio-tile {min-height:10vw}

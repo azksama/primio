@@ -107,9 +107,10 @@ export function ProgressiveList<T>({
       const css = getComputedStyle(grid)
       const columns = css.gridTemplateColumns.split(' ').length
       const stride = first.getBoundingClientRect().height + (parseFloat(css.rowGap) || 0)
-      const container = grid.closest<HTMLElement>('.desktop .page-slide')
+      const container = grid.closest<HTMLElement>('dialog, .desktop .page-slide')
       const toolbar = document.querySelector('.cinema-nav')?.getBoundingClientRect()
-      const inset = innerWidth >= 800 ? (toolbar?.bottom ?? 0) + 12 : 12
+      const inset = container?.tagName==='DIALOG' ? container.getBoundingClientRect().top + 12
+        : innerWidth >= 800 ? (toolbar?.bottom ?? 0) + 12 : 12
       const distance = grid.getBoundingClientRect().top + Math.floor(old / columns) * stride - inset
       ;(container ?? window).scrollBy({ top: distance, behavior: 'instant' })
     })

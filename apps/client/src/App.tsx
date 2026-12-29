@@ -8,6 +8,8 @@ import { applyTheme, resolveTheme } from './themes'
 import { useSwipeNavigation } from './swipe-navigation'
 import { BannerTitle, Brand, Navigation, Remaining, episodeCode, seasonLabel } from './cinema'
 import { resolveNumbering } from './screen-credits'
+import { isLumio } from './lumio'
+import { opaqueId } from './source-identity'
 import { CatalogShelf, useHomeRows } from './home-layout'
 import { RateButton, useTitleVotes } from './profile-actions'
 import { ratingKey, rate } from './profile-media'
@@ -203,6 +205,7 @@ const DetailStorage = panel(() => import('./detail-storage').then(m => m.DetailS
 const Profiles = panel(() => import('./profile-manager').then(m => m.Profiles))
 const Universes = panel(() => import('./universes').then(m => m.Universes))
 const Waiting = panel(() => import('./waiting').then(m => m.Waiting))
+const LumioShelf = panel(() => import('./lumio-shelf').then(m => m.LumioShelf))
 const HomeEditor = panel(() => import('./home-editor').then(m => m.HomeEditor))
 const AddonRoster = panel(() => import('./addon-roster').then(m => m.AddonRoster))
 const Sources = panel(() => import('./source-picker').then(m => m.Sources))
@@ -2188,6 +2191,9 @@ export default function App() {
   }
   const dismissed=useMemo(()=>negatives(state.settings),[state.settings.opinions,state.settings.dismissedRecommendations])
   const animePool=useAnimePool(catalogAddons,ready&&online,playbackScope,state.library,dismissed)
+  const lumioProviders = useMemo(() => addons.filter(isLumio).map(addon => ({
+    addon,scope: JSON.stringify([playbackScope,opaqueId(addon.url)])
+  })),[addons,playbackScope])
   const home=useHomeRows(catalogAddons,state.settings.homeRows,ready&&online,state.settings.uiLanguage,snapshot?.rows)
   useSaveSnapshot(snapshotKey,snapshotAllowed && online && !addonsLoading && !busy,liveCatalogue,home.live)
   const editor=<HomeEditor key={playbackScope} addons={catalogAddons} settings={state.settings}
@@ -2569,6 +2575,13 @@ export default function App() {
       </section>
       {home.rows.filter(row=>row.id==='resume'?state.settings.showContinue:!row.hidden).map(row=>{
         const title=row.title||row.label
+        if(row.id==='lumio')return lumioProviders.map(({addon,scope})=>{
+          const allowPrivate=isTauri() && !guest && family.loaded && !family.limit && profileAvailable
+          return <LumioShelf key={scope+allowPrivate} scope={scope} addon={addon}
+            title={lumioProviders.length>1 ? title+' · '+addon.manifest.name : title}
+            active={tab==='home'&&!selected&&!pluginPage&&unlocked} allowPrivate={allowPrivate}
+            poster={poster} details={m=>void details(m)} />
+        })
         if(row.id==='resume')return state.settings.showContinue && continuing.length>0 && (
           <section key={row.id} className="shelf">
             <div className="section-head">
@@ -3045,8 +3058,9 @@ export default function App() {
                   </span>
                 </button>
                 {detailsId && handoff.receiver && <button className="secondary detail-tv" disabled={sendingToTv}
+                  aria-label={sendingToTv?t('Envoi vers la TV…'):t('Reprendre sur TV')} title={t('Reprendre sur TV')}
                   onClick={()=>sendTitleToTv(selected,detailsId)}><TvMinimalPlay/>
-                  {sendingToTv?t('Envoi vers la TV…'):t('Reprendre sur TV')}</button>}
+                  <span>{sendingToTv?t('Envoi vers la TV…'):t('Reprendre sur TV')}</span></button>}
                 {detailsId && <button className="icon detail-group" aria-label="Watch Party" title="Watch Party" onClick={()=>setInvitation({seed:{meta:selected,videoId:detailsId,
                   position:resumePosition(state.progress, selected.type, detailsId)}})}><UsersRound/><span>{t('En groupe')}</span></button>}
                 <button className="secondary detail-save" aria-label={saved(selected) ? t('Retirer de ma liste') : t('Ajouter à ma liste')}

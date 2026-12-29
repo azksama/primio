@@ -13,6 +13,7 @@ mod discord;
 mod extensions;
 mod media_tools;
 mod network;
+mod lumio;
 mod party;
 mod playback_sync;
 #[cfg(target_os = "android")]
@@ -340,6 +341,7 @@ fn writable_storage_key(key: &str) -> bool {
         "tasteMemory",
         "familyRules",
         "metadataCredentials",
+        "lumioSessions",
         "discordConfig",
         "updateChannel",
     ]

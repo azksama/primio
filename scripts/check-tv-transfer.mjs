@@ -21,7 +21,7 @@ await withLocalClient(async ({ url, newPage }) => {
       const account = 'qa@example.org'
       const media = {
         type: 'movie',
-        name: 'QA Movie 0',
+        name: 'QA Movie 0 — Une très longue histoire de cinéma, saison 4, épisode 21',
         id: 'qa0',
         videoId: 'qa0',
         position: 72.25,
@@ -82,7 +82,21 @@ await withLocalClient(async ({ url, newPage }) => {
       await page.locator('.poster-rail .poster').first().tap()
       const action = page.getByRole('button', { name: 'Reprendre sur TV' })
       await action.waitFor()
-      assert.ok(await action.evaluate((el) => el.getBoundingClientRect().right <= innerWidth))
+      for (const width of [320, 390, 600, 960, 1440]) {
+        await page.setViewportSize({ width, height: 844 })
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        )
+        const box = await action.boundingBox()
+        console.log(width, box)
+        if (process.env.PRIMIO_LUMIO_QA)
+          await page.screenshot({ path: process.env.PRIMIO_LUMIO_QA + '/action-' + width + '.png' })
+        assert.ok(
+          box.width <= (width <= 960 ? 48 : 240) && box.x >= 0 && box.x + box.width <= width,
+        )
+      }
+      await page.setViewportSize({ width: 390, height: 844 })
       await action.tap()
       await page.waitForFunction(() => window.transfer.sent)
       const sent = await page.evaluate(() => window.transfer.sent)
@@ -97,6 +111,11 @@ await withLocalClient(async ({ url, newPage }) => {
     } else {
       if (mode === 'resume') {
         await page.locator('.tv-resume').focus()
+        const box = await page.locator('.tv-resume').boundingBox()
+        console.log('TV', box)
+        if (process.env.PRIMIO_LUMIO_QA)
+          await page.screenshot({ path: process.env.PRIMIO_LUMIO_QA + '/tv-resume.png' })
+        assert.ok(box.width <= 960 * 0.2)
         await page.keyboard.press('Enter')
       }
       await page.waitForFunction(() => window.transfer.play)

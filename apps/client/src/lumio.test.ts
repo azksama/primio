@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { Addon, Meta } from './types'
 import { homeRows } from './home-layout'
-import { lumioFolders, lumioMember, lumioPage, lumioThemes, isLumio } from './lumio'
+import {
+  lumioLibrary,
+  lumioCollection,
+  lumioTitles,
+  publicLumio,
+  lumioFolders,
+  lumioMember,
+  lumioPage,
+  lumioThemes,
+  isLumio,
+} from './lumio'
 
 const provider: Addon = {
   enabled: true,
@@ -98,5 +108,62 @@ describe('Lumio', () => {
     })
     expect(lumioPage({ ...data, Items: [] }, 6).next).toBeUndefined()
     expect(() => lumioPage({ Items: 'error' }, 0)).toThrow()
+  })
+})
+
+describe('Lumio public collections', () => {
+  const img =
+    'https://mylumio.tv/api/moteur/v/abcd/static/assets/plateformes/netflix/signature/vignette.webp'
+  const tile = { id: 'netflix', nom: 'Netflix', cat: 'lc.top.netflix.movie', image: img }
+  it('only uses the anonymous library for the official origin and discards untrusted art', () => {
+    expect(publicLumio(provider)).toBe(true)
+    expect(publicLumio({ ...provider, url: 'https://mylumio.tv.example/manifest.json' })).toBe(
+      false,
+    )
+    const [group] = lumioLibrary({
+      collections: [
+        null,
+        {
+          id: 'plateformes',
+          nom: 'Plateformes',
+          image: img,
+          tuiles: [tile, { ...tile, id: 'another', image: 'https://elsewhere.test/track' }],
+        },
+      ],
+    })
+    expect(group.image).toBe(img)
+    expect(group.children?.[0]).toMatchObject({
+      label: 'Netflix',
+      image: img,
+      lines: [{ body: { cat: tile.cat } }],
+    })
+    expect(group.children?.[1].image).toBeUndefined()
+  })
+  it('retains the declared order and restricts rows to catalogs and fixed lists', () => {
+    const [folder] = lumioCollection({
+      tuiles: [
+        {
+          ...tile,
+          lignes: [
+            { nom: 'Films', d: { src: { cat: tile.cat, addon: { url: 'private' } } } },
+            { nom: 'Séries', d: { src: { cat: 'lc.top.netflix.series' } } },
+            { nom: 'Invalid', d: { src: { addon: { url: 'private' } } } },
+            { nom: 'Chronologie', d: { src: { liste: { de: 'fige', ids: [['series', 123]] } } } },
+          ],
+        },
+      ],
+    })
+    expect(folder.lines?.map((l) => l.label)).toEqual(['Films', 'Séries', 'Chronologie'])
+    expect(JSON.stringify(folder)).not.toContain('private')
+    expect(folder.lines?.[2].body.ids).toEqual([['series', 123]])
+  })
+  it('keeps actionable titles from valid responses, preserving distinct types', () => {
+    const m = { id: 'tmdb:123', type: 'movie', name: 'Demo' }
+    expect(
+      lumioTitles({
+        lignes: [{ metas: [m, null, m, { ...m, type: 'series' }, { ...m, id: '../' }] }],
+      }),
+    ).toHaveLength(2)
+    expect(() => lumioTitles({ lignes: [{ erreur: 'unavailable', metas: [] }] })).toThrow()
   })
 })

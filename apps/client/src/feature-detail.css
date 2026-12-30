@@ -481,3 +481,8 @@ dialog.episode-detail-dialog[open] {
 @media (max-width: 520px) {
   .feature-detail .detail-actions:has(.detail-tv) {gap:clamp(4px,1.8vw,9px)}
 }
+
+/* The tablet keeps the title's own back and action buttons in both orientations. */
+html.native-android:not(.tv-mode) .cinema-nav[data-page=detail] {display:none}
+html.native-android:not(.tv-mode) .feature-detail {--nav:0px}
+html.native-android:not(.tv-mode) .feature-detail .detail-toolbar {z-index:2}

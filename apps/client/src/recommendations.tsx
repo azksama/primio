@@ -47,6 +47,7 @@ export function useAnimePool(
       scope,
     }))
     if (!enabled || !addons.length) return
+    const controller = new AbortController()
     const saved = new Set(library.map(collectionKey))
     const blocked = new Set(dismissed)
     const allowed = (m: Meta) => !saved.has(collectionKey(m)) && !blocked.has(m.type + ':' + m.id)
@@ -73,7 +74,7 @@ export function useAnimePool(
             if (verified.has(key) || checked.has(key)) continue
             checked.add(key)
             issued++
-            const detail = await metadata(addons, m, { verifyOrigin: true }).catch(() => undefined)
+            const detail = await metadata(addons, m, { verifyOrigin: true, lane: 'catalog', signal: controller.signal }).catch(() => undefined)
             issued--
             if (!active || !detail) continue
             const full = mergeMetadata(detail, m)
@@ -87,7 +88,7 @@ export function useAnimePool(
       let first: Promise<void> | undefined
       const candidates = await discoveryPool(addons, '', [], 'anime', 'all', true, (items) => {
         if (active) first = fill(items)
-      })
+      }, undefined, controller.signal)
       await first
       if (active) await fill(candidates)
     })()
@@ -97,6 +98,7 @@ export function useAnimePool(
       })
     return () => {
       active = false
+      controller.abort()
     }
   }, [addons, enabled, scope, excluded])
   return pool.scope === scope ? pool : { items: [], busy: true, scope }
@@ -214,7 +216,7 @@ function RecommendationShelf({
         )
       }
       setSeeds(selected)
-      const seedDetails = Promise.all(selected.map((m) => metadata(addons, m).catch(() => m))).then(
+      const seedDetails = Promise.all(selected.map((m) => metadata(addons, m, { lane: 'prefetch', signal: request.signal }).catch(() => m))).then(
         (full) => {
           if (active) setSeeds(full)
         },
@@ -225,7 +227,7 @@ function RecommendationShelf({
       const candidates = movies ?? await discoveryPool(addons, '', [], category, 'all', true, display, undefined, request.signal)
       if (!active) return
       display(candidates)
-      const enriched = await enrichDiscovery(addons, candidates, 24, () => active)
+      const enriched = await enrichDiscovery(addons, candidates, 24, () => active, false, request.signal)
       await seedDetails
       display(enriched)
     })()

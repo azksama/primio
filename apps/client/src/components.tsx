@@ -42,6 +42,7 @@ export function Choice({
   hideLabel = false,
   floating = true,
   flags = false,
+  searchable = false,
   value,
   options,
   onChange,
@@ -53,12 +54,22 @@ export function Choice({
   hideLabel?: boolean
   floating?: boolean
   flags?: boolean
+  searchable?: boolean
   value: string
   options: readonly (readonly [string, string])[]
   onChange: (value: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const sheet = isAndroid()
+  const [filter, setFilter] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+  const normalize = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+  const filtered = searchable && filter.trim()
+    ? options.filter(([, name]) => normalize(name).includes(normalize(filter)))
+    : options
+  useEffect(() => {
+    if (!open) setFilter('')
+  }, [open])
   const container = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (!open || sheet) return
@@ -94,7 +105,8 @@ export function Choice({
     if (document.documentElement.dataset.input !== 'keyboard' && document.documentElement.dataset.motion !== 'reduced' && !matchMedia('(prefers-reduced-motion: reduce)').matches)
       menu.animate([{opacity:0,transform:'scale(.975)'},{opacity:1,transform:'none'}],{duration:160,easing:'cubic-bezier(.23,1,.32,1)'})
     const selected = menu.querySelector<HTMLButtonElement>('[aria-pressed=true]')
-    if (selected && selected.offsetTop + selected.offsetHeight > menu.clientHeight)
+    if (searchable) search.current?.focus({preventScroll:true})
+    if (!searchable && selected && selected.offsetTop + selected.offsetHeight > menu.clientHeight)
       menu.scrollTop = Math.max(0, selected.offsetTop - 6)
     const scroll = (event: Event) => {
       if (menu.contains(event.target as Node)) return
@@ -133,7 +145,29 @@ export function Choice({
   }, [open, floating, separateLabel])
   const choices = open && (
         <div className="choice-options glass" role="group" aria-label={label}>
-          {options.map(([id, name]) => (
+          {searchable && <input
+            ref={search}
+            className="choice-search"
+            type="search"
+            autoComplete="off"
+            aria-label={t('Rechercher') + ' · ' + label}
+            placeholder={t('Rechercher')}
+            value={filter}
+            onChange={event => {
+              setFilter(event.target.value)
+              if (event.currentTarget.parentElement) event.currentTarget.parentElement.scrollTop = 0
+            }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                event.currentTarget.parentElement?.querySelector('button')?.click()
+              }
+              if (['Home', 'End'].includes(event.key)) event.stopPropagation()
+            }}
+          />}
+          {!filtered.length && <span role="status">{t('Aucun résultat')}</span>}
+          {filtered.map(([id, name]) => (
             <button
               type="button"
               key={id}
@@ -162,6 +196,14 @@ export function Choice({
       if(sheet)return
       if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false)
     }} onKeyDown={e => {
+      if (searchable && !e.nativeEvent.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey &&
+          e.target !== search.current && e.key.length === 1 && e.key.trim()) {
+        e.preventDefault()
+        if (!open) setOpen(true)
+        setFilter(v => v + e.key)
+        search.current?.focus()
+        return
+      }
       const options = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.choice-options button'))
       if (!options.length || !['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return
       e.preventDefault()
@@ -189,7 +231,7 @@ export function Choice({
           <span>
             {appLanguages.some(([id, name]) => id === value && options.some((o) => o[1] === name))
               ? options.find(([id]) => id === value)?.[1]
-              : languageName(value, options.find(([id]) => id === value)?.[1] ?? value)}
+              : languageName(value, options.find(([id]) => id === value)?.[1] ?? (searchable ? label : value))}
           </span>
           <ChevronDown className="dropdown-chevron" size={17} strokeWidth={2.25} />
         </span>

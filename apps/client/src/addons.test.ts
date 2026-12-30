@@ -157,3 +157,30 @@ it('previews the first responsive provider, then honors priority and deduplicate
   resume()
   expect((await pending).items.map(m => m.name)).toEqual(['preferred'])
 })
+
+it('paginates short anime pages with raw offsets and stops on a repeated page', async () => {
+  const target = {addon:a,anime:true,catalog:{id:'airing',type:'anime',extra:[{name:'skip'}]}}
+  const offsets: string[] = []
+  const pager = createCatalogPager([target],'',async(_a,_t,_id,e) => {
+    offsets.push(e?.skip ?? '0')
+    const offset = Math.min(20, Number(e?.skip ?? 0))
+    return Array.from({length:20},(_,i)=>({id:'kitsu:'+(offset+i),type:'series',name:'Show '+i}))
+  })
+  expect((await pager.load()).items).toHaveLength(20)
+  expect((await pager.load()).items).toHaveLength(40)
+  expect((await pager.load()).hasMore).toBe(false)
+  expect(offsets).toEqual(['0','20','40'])
+})
+
+it('queries anime facets without turning a whole general catalog into anime', async () => {
+  const addon={...a,manifest:{...a.manifest,catalogs:[
+    {type:'series',id:'mixed',extra:[{name:'genre',options:['Animation','Animés','Drama']}]},
+    {type:'movie',id:'animation',name:'Dessins animés'},
+    {type:'series',id:'top',name:'Top Donghua'},
+  ]}}
+  const anime=catalogTargets([addon],'anime','all','',true)
+  expect(anime.map(t=>t.catalog.id)).toEqual(['mixed','top'])
+  expect(anime[0].genre).toBe('Animés')
+  expect(catalogTargets([addon],'all','all','')[0].anime).toBe(false)
+  expect(catalogTargets([addon],'anime','all','',true,'Drama')).toEqual([])
+})

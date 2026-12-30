@@ -85,6 +85,7 @@ export function useHomeRows(
   useEffect(() => {
     if (!enabled) return
     let active = true
+    const controller = new AbortController()
     const queue = rows
       .filter((r) => r.source && (!r.hidden || r.banner))
       .sort((a, b) => Number(b.banner) - Number(a.banner))
@@ -94,14 +95,14 @@ export function useHomeRows(
         const { id, source, banner } = queue.shift()!
         if (!source) continue
         const { addon, catalog: c, anime } = source
-        const items = await catalog(addon, c.type, c.id, undefined, !!anime).catch(() => [])
+        const items = await catalog(addon, c.type, c.id, undefined, !retry, controller.signal).catch(() => [])
         if (!active) return
         const list = items
           .slice(0, 30)
           .map((m) => (anime ? { ...m, category: 'anime' as const } : m))
         setResults((prev) => new Map(prev).set(id, list))
         if (banner && !list.some((m) => !isAnime(m) || isJapaneseAnimation(m)))
-          await enrich(id, list)
+          void enrich(id, list)
       }
     }
     // Some catalog previews lack the origin or genres provided by /meta.
@@ -110,7 +111,7 @@ export function useHomeRows(
       let verified = 0
       for (const candidate of list.filter(needsAnimeMetadata).slice(0, 6)) {
         if (!active) return
-        const detail = await metadata(addons, candidate, { verifyOrigin: true }).catch(
+        const detail = await metadata(addons, candidate, { verifyOrigin: true, signal: controller.signal, lane: 'prefetch' }).catch(
           () => undefined,
         )
         if (!active) return
@@ -132,6 +133,7 @@ export function useHomeRows(
     for (let i = 0; i < 3; i++) void worker()
     return () => {
       active = false
+      controller.abort()
     }
   }, [rows, enabled, retry])
   const featured = useMemo(

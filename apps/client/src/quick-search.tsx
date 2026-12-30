@@ -98,7 +98,7 @@ export function QuickSearch({ scope, plugins, addons, items, initialQuery, conne
     <div ref={ref} id="quick-results" role="listbox" aria-label={t('Recherche rapide')}>
       {choices.map((m, i) => <button key={m.type + ':' + m.id} role="option" id={'quick-' + i}
         onFocus={()=>setIndex(i)} tabIndex={-1} aria-selected={active === i} onClick={() => choose(m)}>
-        <MediaImage src={m.poster} poster />
+        <MediaImage src={m.poster} fallback={m.background} poster />
         <span><strong>{m.name}</strong><small>{[matches.find(hit=>hit.m.id===m.id&&hit.m.type===m.type)?.why,m.releaseInfo, t(m.type === 'movie' ? 'Film' : m.type === 'anime' ? 'Anime' : 'Série')].filter(Boolean).join(' · ')}</small></span>
         {active === i && <CornerDownLeft size={17} />}
       </button>)}

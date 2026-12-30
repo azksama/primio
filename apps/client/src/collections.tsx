@@ -154,6 +154,7 @@ export function ImportCollectionDialog({
   )
 }
 export function Collections({
+  scope,
   onRemove,
   state,
   setState,
@@ -170,6 +171,7 @@ export function Collections({
   onSelect: (id: string) => void
   metas: import('./types').Meta[]
   addons: Addon[]
+  scope: string
   onRemove?: (collection: Collection) => Promise<boolean>
   onShare?: (collection: Collection) => void
   onNotify?: (message: string) => void
@@ -202,6 +204,7 @@ export function Collections({
     state.library,
     addons,
     editing !== null && automatic && needsCollectionMetadata(rules),
+    scope,
   )
   const enriched = [...metas, ...enrichment.metas]
   const current = collections.find((c) => c.id === editing)

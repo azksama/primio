@@ -51,6 +51,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    })merged.put(c)
   }
   options.put("skipSegments",merged)
+  val ending=(0 until chapters.length()).map{chapters.getJSONObject(it)}.firstOrNull{it.optString("kind")=="outro"}
+  options.optJSONObject("context")?.put("chapterOutro",ending?.opt("start"))
  }
  private var enhancer:android.media.audiofx.AudioEffect?=null
  private fun prepareNightAudio(){

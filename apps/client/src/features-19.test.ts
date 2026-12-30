@@ -158,6 +158,21 @@ describe('Provider queue', () => {
       await read
     }
   })
+  it('promotes only the shared read requested by the user', async () => {
+    const queue = createQueue()
+    let release!: () => void
+    const blocked = queue.schedule('host', 'prefetch', () => new Promise<void>(r => { release = r }))
+    const control = new AbortController()
+    const calls: string[] = []
+    const selected = queue.schedule('host', 'prefetch', async () => calls.push('selected'), control.signal)
+    const other = queue.schedule('host', 'prefetch', async () => calls.push('other'))
+    queue.promote(control.signal, 'detail')
+    await selected
+    expect(calls).toEqual(['selected'])
+    release()
+    await Promise.all([other, blocked])
+    expect(calls).toEqual(['selected', 'other'])
+  })
   it('does not isolate unrelated providers and permits one recovery probe', async () => {
     let at = 1000
     const q = createQueue(4, 3, () => at)

@@ -39,7 +39,7 @@ interface NavigationProps {
 export function Navigation({ tv, connectTv, page, tab, profile, navigate, profiles, back, circleName, circles, pendingInvites, search, quickAccess }: NavigationProps) {
   const [open, setOpen] = useState(false)
   const pill = useSyncExternalStore(observeWidth,()=>isAndroid() || matchMedia(compact).matches)
-  const main = !pill || ['home', 'explore', 'library', 'calendar', 'anime'].includes(page)
+  const main = !pill || ['home', 'explore', 'library', 'calendar', 'anime', 'lumio'].includes(page)
   if(tv)return <TvNavigation {...{page,tab,profile,navigate,profiles,back,circleName,circles,pendingInvites,search,quickAccess}}/>
   const avatar = <img className="nav-avatar" src={avatarUrl(profile.avatar)} alt="" />
   return (

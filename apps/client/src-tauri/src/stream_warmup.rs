@@ -12,6 +12,8 @@ use tokio::sync::{oneshot, Semaphore};
 use url::Url;
 
 const PREFIX: usize = 1024 * 1024;
+// Match nextEpisodeTtl in playback-preparation.ts. Keep only one prefix.
+const WARM_TTL: Duration = Duration::from_secs(5 * 60);
 static PROBES: Semaphore = Semaphore::const_new(2);
 static WARMING: Semaphore = Semaphore::const_new(1);
 static NEXT: Mutex<Option<Prepared>> = Mutex::new(None);
@@ -186,7 +188,7 @@ pub async fn warm_episode(app: tauri::AppHandle, url: String, key: String) -> bo
     };
     *next = Some(value);
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(95)).await;
+        tokio::time::sleep(WARM_TTL).await;
         if let Ok(mut next) = NEXT.lock() {
             if next.as_ref().is_some_and(|p| p.key == key) {
                 *next = None
@@ -323,10 +325,7 @@ async fn serve(mut socket: TcpStream, route: Arc<str>, source: Arc<Prepared>) ->
 pub async fn attach(raw: &str, key: Option<&str>, session: Option<&str>) -> Option<String> {
     SERVING.lock().ok()?.take();
     let value = NEXT.lock().ok()?.take()?;
-    if key? != value.key
-        || value.url.as_str() != raw
-        || value.created.elapsed() > Duration::from_secs(90)
-    {
+    if key? != value.key || value.url.as_str() != raw || value.created.elapsed() >= WARM_TTL {
         return None;
     }
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
@@ -390,7 +389,7 @@ mod tests {
             data: b"abcdef".to_vec(),
             etag: header::HeaderValue::from_static("\"etag\""),
             total: 6,
-            created: Instant::now(),
+            created: Instant::now() - Duration::from_secs(210),
         });
         let path = attach(raw, Some(&key), Some("new")).await.unwrap();
         close(Some("previous"));

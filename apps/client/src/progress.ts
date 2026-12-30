@@ -137,6 +137,7 @@ export interface NativeProgress {
     sourceError?: boolean
     stalled?: boolean
     depleting?: boolean
+    chapterOutro?: number
   }
   position: number
   duration: number

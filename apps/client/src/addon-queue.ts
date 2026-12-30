@@ -8,7 +8,7 @@ const priority: Record<Lane, number> = {
   calendar: 4,
   prefetch: 5,
 }
-type Job = { host: string; lane: Lane; at: number; start: () => void; cancel: () => void }
+type Job = { signal?: AbortSignal; host: string; lane: Lane; at: number; start: () => void; cancel: () => void }
 type Health = { failures: number; until: number; probe: boolean }
 export const cancelled = () => new DOMException('Cancelled', 'AbortError')
 export function createQueue(limit = 10, perHost = 4, clock = Date.now) {
@@ -49,6 +49,14 @@ export function createQueue(limit = 10, perHost = 4, clock = Date.now) {
       queue.splice(best, 1)[0].start()
     }
   }
+  // Joining a speculative read from a visible page must not leave the user
+  // waiting behind an unrelated scan. The network operation stays shared.
+  function promote(signal: AbortSignal, lane: 'detail' | 'search') {
+    for (const job of queue) {
+      if (job.signal === signal && priority[job.lane] > priority[lane]) job.lane = lane
+    }
+    pump()
+  }
   function schedule<T>(
     host: string,
     lane: Lane,
@@ -67,6 +75,7 @@ export function createQueue(limit = 10, perHost = 4, clock = Date.now) {
       const job: Job = {
         host,
         lane,
+        signal,
         at: clock(),
         cancel() {
           const i = queue.indexOf(job)
@@ -75,6 +84,7 @@ export function createQueue(limit = 10, perHost = 4, clock = Date.now) {
         },
         start() {
           signal?.removeEventListener('abort', job.cancel)
+          const { lane } = job
           const state = health.get(host)
           if (state && state.failures >= 3 && lane !== 'playback' && lane !== 'search') {
             if (state.until > clock() || state.probe) {
@@ -134,6 +144,6 @@ export function createQueue(limit = 10, perHost = 4, clock = Date.now) {
       pump()
     })
   }
-  return { schedule, clearHealth: () => health.clear() }
+  return { schedule, promote, clearHealth: () => health.clear() }
 }
 export const addonQueue = createQueue()

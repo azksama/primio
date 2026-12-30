@@ -657,11 +657,13 @@ async fn run(
                 if !rows.is_empty() && *duration>0. && (chapter_duration-*duration).abs()>0.5 {
                     chapter_duration = *duration;
                     let segments=crate::media_tools::chapters(&rows,*duration,&options);
+                    context["chapterOutro"] = segments.iter().find(|s| s["kind"] == "outro")
+                        .map_or(Value::Null, |s| s["start"].clone());
                     send(&mut writer,json!(["script-message","primio-chapters",json!(segments).to_string()])).await?;
                 }
                 match event["event"].as_str().unwrap_or("") {
                     "property-change"=>match event["name"].as_str().unwrap_or("") {
-                        "chapter-list"=>{rows=event["data"].as_array().cloned().unwrap_or_default(); chapter_duration=0.;},
+                        "chapter-list"=>{rows=event["data"].as_array().cloned().unwrap_or_default(); chapter_duration=0.;context["chapterOutro"]=Value::Null;},
                         "user-data/primio/listener"=>listener=event["data"].as_str().unwrap_or("").to_owned(),
                         "current-tracks/audio/lang"=>audio_language=event["data"].as_str().unwrap_or("").to_owned(),
                         "user-data/primio/lesson-word" if extra["canLearn"]==true && event["data"].is_object()=>{

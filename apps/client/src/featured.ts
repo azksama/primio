@@ -272,7 +272,7 @@ export function useFeatured(
       .filter((t) => !t.anime)
       .slice(0, 2)
     void Promise.allSettled(
-      targets.map((t) => catalog(t.addon, t.catalog.type, t.catalog.id)),
+      targets.map((t) => catalog(t.addon, t.catalog.type, t.catalog.id, undefined, true)),
     ).then((results) => {
       if (!cancelled) setSeries(results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
     })

@@ -16,6 +16,8 @@ export function prepareExtras(subtitles: Promise<Subtitle[]>, segments: Promise<
   const markers = segments.catch(() => []).then(value => (skips = value))
   return {
     settled: Promise.all([tracks, markers]),
+    // May arrive after the player has opened. Don't wait for subtitles.
+    get segments() { return skips ?? [] },
     snapshot(embedded: Subtitle[]) {
       const initial = unique([...embedded, ...subs ?? []])
       const pendingTracks = !subs, pendingMarkers = !skips
@@ -36,7 +38,19 @@ export function prepareExtras(subtitles: Promise<Subtitle[]>, segments: Promise<
   }
 }
 
-export function nearEnd(position: number, duration: number) {
-  return position > 0 && duration > position && duration - position <= 60 &&
+// Keep the prepared source, extras and native prefix together through the
+// handoff at normal speed (also see WARM_TTL in stream_warmup.rs).
+export const nextEpisodeTtl = 5 * 60_000
+export function nearEnd(position: number, duration: number, segments: SkipSegment[] = [], chapterOutro?: number) {
+  if (!Number.isFinite(duration) || !(position > 0 && position < duration)) return false
+  // Use the same episode length tolerance as the two native players. They
+  // advance at the first frame of the outro, before the next progress event.
+  const ending = segments.find(s => s.kind === 'outro' && s.start > 0 &&
+    s.end > s.start && s.end <= duration && (s.episodeLength == null || s.episodeLength === 0 ||
+    Math.abs(duration - s.episodeLength) < Math.max(10, duration * 0.03)))
+  const next = ending?.start ?? chapterOutro
+  if (next != null && next > 0 && next < duration)
+    return position >= Math.max(next * 0.75, next - 30)
+  return duration - position <= 210 &&
     position >= duration * 0.75
 }

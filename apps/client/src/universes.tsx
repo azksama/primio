@@ -78,7 +78,7 @@ export function Universes({state,pool,plugins,open,play,follow}:{state:UserState
       <div className="route-bar"><strong>{t('Parcours')}</strong><span>{order.filter(v=>v.status==='completed').length} / {items.length} {t('terminés')}{total>0&&' · '+total+' min '+t('restantes')}</span>
         {group.ordered?<button className="secondary" onClick={()=>sort(!release)}>{t(release?'Ordre de sortie':'Ordre du plugin')}<ChevronRight/></button>:<small>{t('Ordre de sortie')}</small>}</div>
       <div className="poster-rail">{order.map(({m,status},i)=><button key={collectionKey(m)} aria-current={m===next} onClick={()=>{select('');open(m)}}>
-        <MediaImage src={m.background||m.poster}/><b>{String(i+1).padStart(2,'0')}</b>
+        <MediaImage src={m.background} fallback={m.poster}/><b>{String(i+1).padStart(2,'0')}</b>
         <strong>{m.name}</strong><small>{status==='completed'&&<Check size={16}/>} {[m.releaseInfo,m.runtime].filter(Boolean).join(' · ')}</small></button>)}</div>
     </DialogShell>}
   </section>

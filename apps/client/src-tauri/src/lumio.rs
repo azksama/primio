@@ -1,5 +1,5 @@
-//! Lumio's Jellyfin adapter. This is separate from the Stremio manifest:
-//! only the server entered in the connection form ever sees this session.
+//! Public Lumio collections use a fixed, anonymous endpoint. Only the server
+//! entered in the Jellyfin connection form ever sees a private session.
 use crate::network::{client_for, read_body};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
@@ -82,7 +82,90 @@ fn endpoint(op: &str, b: &Value, modern: bool) -> Result<Url, String> {
     Ok(url)
 }
 
+// Rebuild the public request from the small subset used for browsing. Never
+// forward arbitrary row definitions (imports, addon URLs, accounts or searches).
+fn public_query(op: &str, b: &Value) -> Result<(&'static str, Option<Value>), String> {
+    match op {
+        "lumioLibrary" => Ok(("bibliotheque", None)),
+        "lumioCollection" => {
+            let group = key(b, "group")?;
+            if !matches!(
+                group.as_str(),
+                "plateformes"
+                    | "genres"
+                    | "sagas"
+                    | "decennies"
+                    | "realisateurs"
+                    | "acteurs"
+                    | "studios"
+                    | "palmares"
+            ) {
+                return Err("Invalid Lumio collection".into());
+            }
+            Ok(("collection", Some(json!({"d":{"col":{"de":group}}}))))
+        }
+        "lumioLine" => {
+            let src = if b["cat"].is_string() {
+                let id = key(b, "cat")?;
+                if !id.starts_with("lc.") || id.len() > 150 {
+                    return Err("Invalid Lumio catalog".into());
+                }
+                json!({"cat":id})
+            } else {
+                let ids = b["ids"]
+                    .as_array()
+                    .filter(|l| !l.is_empty() && l.len() <= 150)
+                    .ok_or("Invalid Lumio list")?;
+                if !ids.iter().all(|v| {
+                    v.as_array().is_some_and(|pair| pair.len() == 2)
+                        && matches!(v[0].as_str(), Some("movie" | "series"))
+                        && v[1]
+                            .as_u64()
+                            .is_some_and(|id| id > 0 && id <= 9_999_999_999)
+                }) {
+                    return Err("Invalid Lumio title".into());
+                }
+                json!({"liste":{"de":"fige","ids":ids}})
+            };
+            let mut d = json!({"src":src});
+            if matches!(b["kind"].as_str(), Some("films" | "series")) {
+                d["contenu"] = b["kind"].clone();
+            }
+            Ok(("lignes", Some(json!({"lignes":[{"d":d,"n":100}]}))))
+        }
+        _ => Err("Invalid Lumio operation".into()),
+    }
+}
+
+async fn public_read(op: &str, b: &Value) -> Result<Value, String> {
+    let (path, body) = public_query(op, b)?;
+    let url = Url::parse(&format!("https://mylumio.tv/api/moteur/v1/{path}"))
+        .map_err(|_| "Invalid Lumio URL")?;
+    let client = client_for(&url).await?;
+    let response = match body {
+        None => client.get(url),
+        Some(body) => client.post(url).json(&body),
+    }
+    .send()
+    .await
+    .map_err(|_| "Lumio unavailable")?;
+    if !response.status().is_success() {
+        return Err(format!("Lumio HTTP {}", response.status().as_u16()));
+    }
+    let bytes = read_body(
+        response,
+        2_000_000,
+        "Lumio interrupted",
+        "Lumio response too large",
+    )
+    .await?;
+    serde_json::from_slice(&bytes).map_err(|_| "Invalid Lumio response".into())
+}
+
 pub async fn request(op: &str, b: &Value) -> Result<Value, String> {
+    if matches!(op, "lumioLibrary" | "lumioCollection" | "lumioLine") {
+        return public_read(op, b).await;
+    }
     let login = op == "lumioLogin";
     let device = key(b, "device")?;
     let mut auth = format!(
@@ -164,6 +247,54 @@ pub async fn request(op: &str, b: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn anonymous_catalogs_accept_only_lumio_ids_and_fixed_lists() {
+        assert_eq!(
+            public_query("lumioLibrary", &json!({"user":"private"})).unwrap(),
+            ("bibliotheque", None)
+        );
+        let (_, body) = public_query(
+            "lumioLine",
+            &json!({"cat":"lc.top.netflix.series","token":"private","url":"https://example.org"}),
+        )
+        .unwrap();
+        assert_eq!(
+            body.unwrap(),
+            json!({"lignes":[{"d":{"src":{"cat":"lc.top.netflix.series"}},"n":100}]})
+        );
+        assert!(public_query("lumioLine", &json!({"ids":[["movie",1],["series",2]]})).is_ok());
+        assert!(public_query("lumioCollection", &json!({"group":"plateformes"})).is_ok());
+        assert!(public_query("lumioCollection", &json!({"group":"perso"})).is_err());
+        for bad in [
+            json!({"cat":"lc.foo/other"}),
+            json!({"cat":"foo"}),
+            json!({"ids":[["addon",1]]}),
+            json!({"ids":[["movie",1,"private"]]}),
+        ] {
+            assert!(public_query("lumioLine", &bad).is_err());
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "Live, anonymous Lumio catalog smoke test"]
+    async fn lumio_public_catalog() {
+        let api = |name, body| async move { request(name, &body).await.unwrap() };
+        let library = api("lumioLibrary", json!({})).await;
+        assert!(library["collections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["id"] == "plateformes"));
+        let family = api("lumioCollection", json!({"group":"plateformes"})).await;
+        let tiles = family["tuiles"].as_array().unwrap();
+        let tile = tiles.iter().find(|t| t["id"] == "netflix").unwrap();
+        let row = &tile["lignes"][0]["d"]["src"]["cat"];
+        let titles = api("lumioLine", json!({"cat":row})).await;
+        let items = titles["lignes"][0]["metas"].as_array().unwrap();
+        assert!(!items.is_empty() && items[0]["id"].is_string());
+        println!("platforms={} first row={}", tiles.len(), items.len());
+    }
+
     #[test]
     fn lumio_routes_are_scoped() {
         let mut b = json!({"server":"https://example.org/jellyfin/","user":"u","id":"abc:5","start":48,"token":"not-in-url"});

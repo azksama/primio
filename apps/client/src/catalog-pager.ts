@@ -1,10 +1,12 @@
 import { catalog } from './addons'
+import { canonicalGenre } from './genres'
 import type { Addon, Manifest, Meta } from './types'
 
 export interface CatalogTarget {
   addon: Addon
   catalog: NonNullable<Manifest['catalogs']>[number]
   anime?: boolean
+  genre?: string
 }
 export function catalogTargets(
   addons: Addon[],
@@ -15,32 +17,56 @@ export function catalogTargets(
   genre = '',
   includeRequired = false,
 ): CatalogTarget[] {
-  return addons
-    .filter((a) => a.enabled)
-    .flatMap((addon) =>
-      (addon.manifest.catalogs ?? [])
-        .filter(
-          (c) =>
-            (anime
-              ? c.type === 'anime' ||
-                /anime|kitsu|anilist|myanimelist/i.test(
-                  [addon.manifest.id, addon.manifest.name, c.id, c.name].join(' '),
-                )
-              : type === 'all' || c.type === type) &&
-            (choice === 'all' || choice === addon.url + '|' + c.type + '|' + c.id) &&
-            (!query || c.extra?.some((e) => e.name === 'search')) &&
-            (!genre ||
-              c.extra?.some(
-                (e) => e.name === 'genre' && (!e.options?.length || e.options.includes(genre)),
-              )) &&
-            (includeRequired ||
-              !c.extra?.some(
-                (e) =>
-                  e.isRequired && !(e.name === 'search' && query) && !(e.name === 'genre' && genre),
-              )),
+  const targets: CatalogTarget[] = []
+  for (const addon of addons) {
+    if (!addon.enabled) continue
+    for (const c of addon.manifest.catalogs ?? []) {
+      if (choice !== 'all' && choice !== addon.url + '|' + c.type + '|' + c.id) continue
+      if (!anime && type !== 'all' && type !== c.type) continue
+      const extra = c.extra ?? []
+      if (query && !extra.some((e) => e.name === 'search')) continue
+      const options = extra.find((e) => e.name === 'genre')
+      const dedicated =
+        c.type === 'anime' ||
+        /(?:^|[^a-z])(?:anime(?:s)?|animés?|donghua|aeni|japanimation)(?:$|[^a-z])|kitsu|anilist|myanimelist|アニメ|动漫|動漫/i.test(
+          [addon.manifest.id, addon.manifest.name, c.id, c.name]
+            .join(' ')
+            .replace(/dessins?\s+animés?/gi, ''),
         )
-        .map((c) => ({ addon, catalog: c, anime: anime || c.type === 'anime' || /anime|kitsu|anilist|myanimelist/i.test([addon.manifest.id, addon.manifest.name, c.id, c.name].join(' ')) })),
-    )
+      // A general catalog can advertise an anime facet. Never mark the entire
+      // movie/series catalog as anime, nor send a translated label to the server.
+      const facet =
+        !dedicated && anime
+          ? options?.options?.find((g) =>
+              /^(?:anim[eé]s?|japanimation|donghua|aeni|アニメ|动漫|動漫)$/i.test(g.trim()),
+            )
+          : undefined
+      if (anime && !dedicated && !facet) continue
+      const selected =
+        genre && options?.options?.length
+          ? (options.options.find((g) => g === genre) ??
+            options.options.find((g) => canonicalGenre(g) === canonicalGenre(genre)))
+          : genre
+      if (genre && (!options || !selected || (facet && facet !== selected))) continue
+      const resolved = facet || selected
+      if (
+        extra.some(
+          (e) =>
+            e.isRequired &&
+            !(e.name === 'search' && (query || includeRequired)) &&
+            !(e.name === 'genre' && (resolved || includeRequired)),
+        )
+      )
+        continue
+      targets.push({
+        addon,
+        catalog: c,
+        anime: dedicated || !!facet,
+        ...(resolved ? { genre: resolved } : {}),
+      })
+    }
+  }
+  return targets
 }
 
 // Each provider owns its offset; merged/deduplicated counts must never become API offsets.
@@ -62,15 +88,16 @@ export function createCatalogPager(
       selected.map((target) =>
         fetchPage(target.addon, target.catalog.type, target.catalog.id, {
           ...(query ? { search: query } : {}),
-          ...(genre ? { genre } : {}),
+          ...(target.genre || genre ? { genre: target.genre || genre } : {}),
           ...(target.offset ? { skip: String(target.offset) } : {}),
-        }).then(page => {
+        }).then((page) => {
           if (preview && firstPaint && page.length) {
             firstPaint = false
             const initial = new Map<string, Meta>()
             for (const meta of page) {
               const id = meta.type + ':' + meta.id
-              if (!initial.has(id)) initial.set(id, target.anime ? { ...meta, category: 'anime' } : meta)
+              if (!initial.has(id))
+                initial.set(id, target.anime ? { ...meta, category: 'anime' } : meta)
             }
             preview([...initial.values()])
           }
@@ -95,9 +122,10 @@ export function createCatalogPager(
       }
       const receivedCount = response.value.receivedCount ?? response.value.length
       target.offset += receivedCount
-      // Stremio defines pages of 100. A repeated page also ends a broken provider's feed.
+      // Kitsu and some other anime catalogs return short pages (20 items).
+      // Only a declared skip allows paging. Empty/repeated pages always stop.
       if (
-        receivedCount >= 100 &&
+        (receivedCount >= 100 || (target.anime && receivedCount > 0)) &&
         fresh > 0 &&
         target.catalog.extra?.some((e) => e.name === 'skip')
       )

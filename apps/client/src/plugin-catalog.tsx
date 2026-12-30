@@ -10,7 +10,7 @@ function PluginPoster({ meta, onSelect }: { meta: Meta; onSelect: (meta: Meta) =
   const preload = usePreloadTarget<HTMLButtonElement>(meta)
   return (
     <button className="poster" aria-label={meta.name} onClick={() => onSelect(meta)} {...preload}>
-      <MediaImage src={meta.poster} />
+      <MediaImage src={meta.poster} fallback={meta.background} poster />
       <strong>{meta.name}</strong>
     </button>
   )

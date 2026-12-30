@@ -8,7 +8,7 @@ import { applyTheme, resolveTheme } from './themes'
 import { useSwipeNavigation } from './swipe-navigation'
 import { BannerTitle, Brand, Navigation, Remaining, episodeCode, seasonLabel } from './cinema'
 import { resolveNumbering } from './screen-credits'
-import { isLumio } from './lumio'
+import { isLumio, type Folder, type LumioSession } from './lumio'
 import { opaqueId } from './source-identity'
 import { CatalogShelf, useHomeRows } from './home-layout'
 import { RateButton, useTitleVotes } from './profile-actions'
@@ -127,7 +127,7 @@ import type { PrimioPlugin, WatchOrder } from '@primio/sdk'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { detailShareUrl, parseDeepLink } from './deeplinks'
 import { measurable, useSourceHealth } from './source-health'
-import { nearEnd, prepareExtras } from './playback-preparation'
+import { nearEnd, nextEpisodeTtl, prepareExtras } from './playback-preparation'
 import { skipSegments } from './skip'
 import type { OfflineItem } from './downloads'
 import { Choice, Toggle, Description } from './components'
@@ -178,7 +178,7 @@ function PosterTile({ meta, watched, onOpen, play, why }: { meta: Meta; play:(m:
       {...preload}
       onMouseEnter={events.enter} onMouseLeave={events.leave}
     >
-      <MediaImage src={meta.poster} poster />
+      <MediaImage src={meta.poster} fallback={meta.background} poster />
       {watched && (
         <span className="watched-badge">
           <Check size={14} /> {t('Vu')}
@@ -205,7 +205,7 @@ const DetailStorage = panel(() => import('./detail-storage').then(m => m.DetailS
 const Profiles = panel(() => import('./profile-manager').then(m => m.Profiles))
 const Universes = panel(() => import('./universes').then(m => m.Universes))
 const Waiting = panel(() => import('./waiting').then(m => m.Waiting))
-const LumioShelf = panel(() => import('./lumio-shelf').then(m => m.LumioShelf))
+const Lumio = panel(() => import('./lumio-shelf').then(m => m.Lumio))
 const HomeEditor = panel(() => import('./home-editor').then(m => m.HomeEditor))
 const AddonRoster = panel(() => import('./addon-roster').then(m => m.AddonRoster))
 const Sources = panel(() => import('./source-picker').then(m => m.Sources))
@@ -534,6 +534,17 @@ export default function App() {
     setCatalogScope(snapshotAllowed&&!guest?snapshotKey:undefined)
     return ()=>setCatalogScope()
   },[snapshotAllowed,guest,snapshotKey])
+  const lumioProviders = useMemo(() => addons.filter(isLumio).map(addon => ({
+    addon,scope: JSON.stringify([playbackScope,opaqueId(addon.url)])
+  })),[addons,playbackScope])
+  const allowLumio = isTauri() && !guest && family.loaded && !family.limit && snapshotAllowed
+  const [route, setLumio] = useState<{ scope: string; path: Folder[]; session?: LumioSession }>()
+  const lumio = route && tab === 'home' && !pluginPage &&
+    lumioProviders.some(p => p.scope === route.scope) &&
+    (!(route.session || route.path[0].family) || allowLumio) ? route : undefined
+  useLayoutEffect(() => {
+    if (route && !lumio) setLumio(undefined)
+  }, [route, lumio])
   const snapshot = useSnapshot(snapshotKey,snapshotAllowed)
   const catalogue = busy && snapshot?.catalogue.length ? snapshot.catalogue :
     liveCatalogue.length ? liveCatalogue : snapshot?.catalogue ?? liveCatalogue
@@ -667,9 +678,9 @@ export default function App() {
     Promise.allSettled(
       providers.flatMap((a) =>
         (a.manifest.catalogs ?? [])
-          .filter((c) => c.type === 'movie' && !c.extra?.some((e) => e.isRequired))
+          .filter((c) => c.type === 'movie' && c.showInHome !== false && !c.extra?.some((e) => e.isRequired))
           .slice(0, 2)
-          .map((c) => catalog(a, c.type, c.id,undefined,false,request.signal).then(page => {
+          .map((c) => catalog(a, c.type, c.id,undefined,true,request.signal).then(page => {
             if (active && firstPaint && page.length) {
               firstPaint = false
               // A slow provider must not hide a ready page or replace the last
@@ -902,6 +913,8 @@ export default function App() {
       leaveDetail()
       setSelected(null)
       setDetailLoading(false)
+    } else if (lumio) {
+      setLumio(lumio.path.length > 1 ? { ...lumio, path: lumio.path.slice(0, -1) } : undefined)
     } else if (pluginPage) setPluginPage(null)
     else if (tab === 'plugins' && pluginView === 'store') setPluginView('installed')
     else if (advancedSearchOpen && tab === 'explore') setAdvancedSearchOpen(false)
@@ -921,6 +934,7 @@ export default function App() {
     leaveDetail()
     setDetailLoading(false)
     setDetailActions(false)
+    setLumio(undefined)
     setTab(next)
     if (next === 'plugins') setPluginView('installed')
     setSelected(null)
@@ -935,7 +949,7 @@ export default function App() {
   }
   useEffect(() => {
     const back = (event:Event) => {
-      if(tv && !onboarding && !profileGate && !profileLocked && !selected && !pluginPage && tab==='home' &&
+      if(tv && !onboarding && !profileGate && !profileLocked && !selected && !pluginPage && !lumio && tab==='home' &&
         !document.querySelector('dialog[open],.choice-options')) {
         const nav=document.querySelector<HTMLElement>('.tv-rail [data-tv-home]')
         if(nav && !document.activeElement?.closest('.tv-rail')) {
@@ -949,9 +963,20 @@ export default function App() {
     }
     window.addEventListener('primio:back', back)
     return () => window.removeEventListener('primio:back', back)
-  }, [tv,onboarding,profileGate,profileLocked,selected,pluginPage,tab])
+  }, [tv,onboarding,profileGate,profileLocked,selected,pluginPage,tab,lumio])
+  useEffect(() => {
+    if (tv || !lumio || selected || playback) return
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat ||
+        document.querySelector('dialog[open],.choice-options')) return
+      e.preventDefault()
+      backAction.current()
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [tv, lumio, selected, playback])
   const navigationTabs: Tab[] = ['home', 'explore', 'library', 'calendar']
-  const isSubpage = !!selected || !!pluginPage || !navigationTabs.includes(tab)
+  const isSubpage = !!selected || !!pluginPage || !!lumio || !navigationTabs.includes(tab)
   const canOpenDock = tab === 'home' && !isSubpage && !isDesktop()
   useSwipeNavigation(
     pageRef,
@@ -976,7 +1001,7 @@ export default function App() {
     detailPreloader.clear()
     clearReleaseCache()
     clearMetadataCache()
-  }, [detailPreloader, playbackScope, language, catalogAddons])
+  }, [detailPreloader, snapshotKey])
   const preloadDetail = useCallback(
     (meta: Meta) => {
       if (!canPreloadDetails || !catalogAddons.length) return
@@ -1030,31 +1055,21 @@ export default function App() {
     detailRequest.current=controller
     const seq = detailSequence.current
     const active = () => seq === detailSequence.current
-    const preloaded = !refresh ? detailPreloader.consume(metadataKey(catalogAddons, meta)) : {}
+    const preloaded = !refresh ? detailPreloader.peek(metadataKey(catalogAddons, meta)) : undefined
     // Clear preloaded detail cache immediately upon entering any content.
     detailPreloader.clear()
-    const preview = !refresh && (preloaded.ready ?? cachedMetadata(catalogAddons, meta))
+    const preview = !refresh && (preloaded ?? cachedMetadata(catalogAddons, meta))
     setSelected(preview || meta)
-    setDetailLoading(!preview)
+    setDetailLoading(!usableDetail(preview || meta))
     const scope = JSON.stringify([playbackScope, language])
-    if (!refresh && preloaded.ready && usableDetail(preloaded.ready)) {
+    if (!refresh && preloaded && usableDetail(preloaded)) {
       void detailSlot(catalogAddons, meta, scope)
-        .then((s) => s.save(preloaded.ready!))
+        .then((s) => s.save(preloaded))
         .catch(() => {})
       return
     }
-    if (!refresh && preloaded.pending) {
-      const awaited = await preloaded.pending.catch(() => undefined)
-      if (!active()) return
-      if (awaited && usableDetail(awaited)) {
-        setSelected(awaited)
-        setDetailLoading(false)
-        void detailSlot(catalogAddons, meta, scope)
-          .then((s) => s.save(awaited))
-          .catch(() => {})
-        return
-      }
-    }
+    // Join the underlying shared read with an update listener. Waiting for the
+    // speculative job here also waited for optional season and credit lookups.
     const slot = await detailSlot(catalogAddons, meta, scope).catch(() => undefined)
     const cached = await slot?.read().catch(() => undefined)
     if (!active()) return
@@ -1070,7 +1085,10 @@ export default function App() {
         refresh: refresh || !!cached,
         signal:controller.signal,
         onUpdate: (m) => {
-          if (active() && !cached) setSelected(m)
+          if (active() && !cached) {
+            setSelected(m)
+            if (usableDetail(m)) setDetailLoading(false)
+          }
         },
       })
       if (!active()) return
@@ -1672,11 +1690,11 @@ export default function App() {
         catalogAddons.map(a => a.url), aniSkip, skipIntro, skipRecaps])
       const prepare = (id: string) => prepareExtras(
         subtitles(catalogAddons, target.meta.type, id), skipSegments(target.meta, id, state.settings))
-      const cached = warmed.current
+      const cached = warmed.current && warmed.current.key === extrasKey(target.id) &&
+        Date.now() - warmed.current.at < nextEpisodeTtl ? warmed.current : null
       warmed.current = null
       const extras = external ? prepareExtras(Promise.resolve([]), Promise.resolve([])) :
-        cached && cached.key === extrasKey(target.id) && Date.now() - cached.at < 90_000
-          ? cached.extras : prepare(target.id)
+        cached?.extras ?? prepare(target.id)
       const [remembered, options, ranking] = await Promise.all([
         rememberSource(state.settings, target.meta, target.id, stream),
         native ? import('./downloads').then(m => m.playerOptions(state.settings)) : undefined,
@@ -1727,7 +1745,7 @@ export default function App() {
         warmNext.current = state.settings.smartPreload!==false && autoNextEpisode && queue.nextVideoId && !external && !target.party && !access.controlled && !target.meta.shuffleEpisode ? event => {
           if (!current() || event.updatedAt < p.startedAt || event.context?.videoId !== p.videoId ||
               event.context.profileId !== p.profileId || (event.context.accountId ?? 'local') !== p.accountId ||
-              event.context.depleting || !nearEnd(event.position, event.duration) || !navigator.onLine ||
+              event.context.depleting || !nearEnd(event.position, event.duration, extras.segments, event.context.chapterOutro) || !navigator.onLine ||
               (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
           warmNext.current = null
           const id=queue.nextVideoId
@@ -1735,7 +1753,7 @@ export default function App() {
             if (!allowed || !current() || p.closed) return
             const warmKey=crypto.randomUUID?.()
             warmed.current = { warmKey, key: extrasKey(id), at: Date.now(), extras: prepare(id) }
-            const result=await preloader.prepare(target.meta.type,id,90_000)
+            const result=await preloader.prepare(target.meta.type,id,nextEpisodeTtl)
             if(!warmKey||!current()||smart.now.current.next||result.failed||resumePosition(state.progress,target.meta.type,id)>0)return
             const s=equivalentSources(rank(result.items),remembered,target.meta).equivalent
             if(s&&measurable(s)&&!health.inspect(s).failed&&warmed.current?.warmKey===warmKey){
@@ -1758,7 +1776,7 @@ export default function App() {
               !Object.keys(stream.behaviorHints?.proxyHeaders?.request ?? {}).length,
             stopAt:access.stopAt,
             canLearn:!access.controlled,
-            warmKey:cached?.key===extrasKey(target.id)?cached.warmKey:undefined,
+            warmKey:cached?.warmKey,
             sourceChanged: !!retry,
             party: target.party && {code:target.party.code,host:target.party.host,revision:target.party.revision,
               lastMessage:target.party.lastMessage,lastReaction:target.party.lastReaction,epoch:target.party.epoch,
@@ -2191,9 +2209,6 @@ export default function App() {
   }
   const dismissed=useMemo(()=>negatives(state.settings),[state.settings.opinions,state.settings.dismissedRecommendations])
   const animePool=useAnimePool(catalogAddons,ready&&online,playbackScope,state.library,dismissed)
-  const lumioProviders = useMemo(() => addons.filter(isLumio).map(addon => ({
-    addon,scope: JSON.stringify([playbackScope,opaqueId(addon.url)])
-  })),[addons,playbackScope])
   const home=useHomeRows(catalogAddons,state.settings.homeRows,ready&&online,state.settings.uiLanguage,snapshot?.rows)
   useSaveSnapshot(snapshotKey,snapshotAllowed && online && !addonsLoading && !busy,liveCatalogue,home.live)
   const editor=<HomeEditor key={playbackScope} addons={catalogAddons} settings={state.settings}
@@ -2204,7 +2219,7 @@ export default function App() {
     catalogAddons,
     catalogue,
     state.library,
-    tab === 'home' && !selected && !playback,
+    tab === 'home' && !lumio && !selected && !playback,
     dismissed,
     continuing,
     home.featured,
@@ -2293,8 +2308,8 @@ export default function App() {
   )
   const activeCollection = state.collections?.find(c => c.id === collectionId)
   const preloadCollections = ready && online && !addonsLoading && !onboarding && !profileGate && !profileLocked &&
-    state.library.length > 0 && shouldPreloadCollections(state.library, state.collections, librarySort)
-  const collectionMetadata = useCollectionMetadata(state.library, catalogAddons, preloadCollections)
+    tab === 'library' && state.library.length > 0 && shouldPreloadCollections(state.library, state.collections, librarySort)
+  const collectionMetadata = useCollectionMetadata(state.library, catalogAddons, preloadCollections, playbackScope)
   const libraryMetas = useMemo(
     () => [...releases.metas, ...collectionMetadata.metas],
     [releases.metas, collectionMetadata.metas],
@@ -2427,7 +2442,7 @@ export default function App() {
   )
   const navigationTab = tab === 'history' ? 'library' : tab === 'anime' ? 'explore'
     : ['notifications', 'continue'].includes(tab) ? 'home' : tab
-  const page = selected ? 'detail' : pluginPage ? 'plugin' : tab
+  const page = selected ? 'detail' : pluginPage ? 'plugin' : lumio ? 'lumio' : tab
   useEffect(() => { if (page !== 'home') setDockOpen(false) }, [page])
   const visitedPages = useRef(new Set<string>())
   const pageScroll = useRef(new Map<string, number>())
@@ -2435,7 +2450,16 @@ export default function App() {
   const screenKey =
     state.activeProfileId +
     ':' +
-    (selected ? 'detail:' + selected.id : pluginPage ? 'plugin:' + pluginPage.id : tab)
+    (selected ? 'detail:' + selected.id : pluginPage ? 'plugin:' + pluginPage.id :
+      lumio ? 'lumio:' + lumio.path.length : tab)
+  function openCollection(scope: string, folder: Folder, session?: LumioSession) {
+    const path = lumio?.scope === scope ? lumio.path : []
+    if (path.length >= 16 || (folder.id && path.some(parent => parent.id === folder.id))) return
+    savePageScroll()
+    // An old sibling at this depth must not determine a new collection's position.
+    pageScroll.current.delete(state.activeProfileId + ':lumio:' + (path.length + 1))
+    setLumio({scope, path: [...path, folder], session})
+  }
   if (tab === 'home' || tab === 'explore' || tab === 'anime')
     visitedPages.current.add(state.activeProfileId + ':' + (tab === 'anime' ? 'explore' : tab))
   function savePageScroll() {
@@ -2506,7 +2530,7 @@ export default function App() {
   const homePage = (
     <main
       key={state.activeProfileId + ':home'}
-      hidden={!!selected || !!pluginPage || tab !== 'home'}
+      hidden={page !== 'home'}
     >
       <section
         className="hero"
@@ -2576,11 +2600,10 @@ export default function App() {
       {home.rows.filter(row=>row.id==='resume'?state.settings.showContinue:!row.hidden).map(row=>{
         const title=row.title||row.label
         if(row.id==='lumio')return lumioProviders.map(({addon,scope})=>{
-          const allowPrivate=isTauri() && !guest && family.loaded && !family.limit && profileAvailable
-          return <LumioShelf key={scope+allowPrivate} scope={scope} addon={addon}
+          return <Lumio key={scope+allowLumio} scope={scope} addon={addon}
             title={lumioProviders.length>1 ? title+' · '+addon.manifest.name : title}
-            active={tab==='home'&&!selected&&!pluginPage&&unlocked} allowPrivate={allowPrivate}
-            poster={poster} details={m=>void details(m)} />
+            active={page==='home'&&unlocked} allowPrivate={allowLumio}
+            browse={(folder,session)=>openCollection(scope,folder,session)} />
         })
         if(row.id==='resume')return state.settings.showContinue && continuing.length>0 && (
           <section key={row.id} className="shelf">
@@ -2690,7 +2713,9 @@ export default function App() {
       })}
     </main>
   )
-  const seasonal = catalogChoice === 'seasonal' && animeFilter
+  const seasonal = animeFilter && (catalogChoice === 'seasonal' ||
+    (kind === 'anime' && catalogChoice === 'all' && !genre && !addonsLoading &&
+      !catalogTargets(catalogAddons, 'anime', 'all', searchQuery, true).length))
   const searching = !seasonal && (!!searchQuery ||
     Object.values(discoveryFilters).some(value => value !== undefined && value !== ''))
   const explorePage = (
@@ -2752,9 +2777,9 @@ export default function App() {
           </div>
           <div className="explorer-filters">
           <Choice
-            floating hideLabel
+            floating hideLabel searchable
             label={t('Catalogue')}
-            value={catalogChoice}
+            value={seasonal ? 'seasonal' : catalogChoice}
             options={[
               ['all', t('Tous')],
               ...(animeFilter ? [['seasonal', t('Par saison')] as [string, string]] : []),
@@ -2768,7 +2793,8 @@ export default function App() {
                     animeFilter,
                     genre,
                     true,
-                  ).map(({ addon, catalog: c }) => [
+                  ).filter(({catalog}) => searchQuery || !catalog.extra?.some(e => e.name === 'search' && e.isRequired))
+                  .map(({ addon, catalog: c }) => [
                     addon.url + '|' + c.type + '|' + c.id,
                     [
                       addon.url + '|' + c.type + '|' + c.id,
@@ -2784,11 +2810,11 @@ export default function App() {
             }}
           />
           <Choice
-            floating hideLabel
+            floating hideLabel searchable
             label={t('Genre')}
-            value={genre}
+            value={seasonal ? genre || currentSeason() : genre}
             options={
-              catalogChoice === 'seasonal'
+              seasonal
                 ? seasonOptions()
                 : [
                     ['', t('Tous')],
@@ -2803,22 +2829,22 @@ export default function App() {
                           '',
                           true,
                         ).flatMap(
-                          ({ catalog: c }) =>
-                            c.extra?.find((e) => e.name === 'genre')?.options ?? [],
+                          ({ catalog: c, genre: facet }) =>
+                            facet ? [facet] : c.extra?.find((e) => e.name === 'genre')?.options ?? [],
                         ),
                       ),
                     )
-                      .filter((g) => !/^\d{4}$/.test(g))
+                      .filter((g) => catalogChoice !== 'all' || !/^\d{4}$/.test(g))
                       .sort((a, b) => genreLabel(a).localeCompare(genreLabel(b)))
                       .map((g) => [g, genreLabel(g)] as [string, string]),
                   ]
             }
-            onChange={setGenre}
+            onChange={value => { if (seasonal) setCatalogChoice('seasonal'); setGenre(value) }}
           />
         </div>
         <div className="explorer-sort">
           <Choice
-            floating hideLabel
+            floating hideLabel searchable
             label={t('Trier par')}
             value={sort.key}
             options={[
@@ -2886,7 +2912,7 @@ export default function App() {
           />
         ) : !searching && (
           <CatalogFeed
-            key={JSON.stringify([animeFilter, kind, catalogChoice, genre, searchQuery, catalogAddons])}
+            key={JSON.stringify([playbackScope, language, animeFilter, kind, catalogChoice, genre, searchQuery, catalogAddons])}
             targets={catalogTargets(
               catalogAddons,
               kind,
@@ -2901,7 +2927,7 @@ export default function App() {
             sort={sort}
             empty={
               <Empty title={t('Aucun résultat')}>
-                {tab === 'anime' ? (
+                {animeFilter ? (
                   <>
                     {t('Aucun catalogue anime.')}
                     <button
@@ -2987,6 +3013,17 @@ export default function App() {
       >
         {visitedPages.current.has(state.activeProfileId + ':home') && homePage}
         {visitedPages.current.has(state.activeProfileId + ':explore') && explorePage}
+        {lumio?.path.map((folder, index) => (
+          <main className="lumio-page" key={lumio.scope + ':' + index}
+            hidden={!!selected || index !== lumio.path.length - 1}>
+            {heading(folder.label, true)}
+            <section className="page-content">
+              <Lumio folder={folder} session={lumio.session}
+                open={next => openCollection(lumio.scope, next, lumio.session)}
+                poster={poster} details={m => void details(m)} />
+            </section>
+          </main>
+        ))}
         {selected ? (
           <main key={screenKey} className="detail feature-detail" data-format={selected.videos?.length?'series':'movie'} data-section={detailSection}>
             <div className="detail-art">
@@ -3197,7 +3234,7 @@ export default function App() {
               ) : null}
 
                 </div>
-                {!selected.description&&!selected.cast?.length&&!selected.director?.length&&!selected.country&&!selected.originalLanguage&&
+                {!detailLoading&&(!selected.metadataStatus||usableDetail(selected))&&!selected.description&&!selected.cast?.length&&!selected.director?.length&&!selected.country&&!selected.originalLanguage&&
                   <p className="muted">{t('La fiche détaillée est indisponible pour le moment.')}</p>}
               </aside>}
               {detailSection==='reviews'&&<Reviews key={playbackScope+collectionKey(selected)} meta={selected} token={token}
@@ -3343,7 +3380,7 @@ export default function App() {
                   }}
                 />
               )}
-              {!selectingLibrary&&!collectionId&&<Universes key={'universes:'+playbackScope} state={state} plugins={plugins}
+              {!selectingLibrary&&<Universes key={'universes:'+playbackScope} state={state} plugins={plugins}
                 follow={id=>setState(s=>{
                   const ids=s.settings.followedUniverses??[]
                   const followedUniverses=ids.includes(id)?ids.filter(k=>k!==id):[id,...ids].slice(0,200)
@@ -3358,6 +3395,7 @@ export default function App() {
                 state={state}
                 setState={setState}
                 selected={collectionId}
+                scope={playbackScope}
                 metas={libraryMetas}
                 addons={catalogAddons}
                 onNotify={notify}
@@ -3376,7 +3414,7 @@ export default function App() {
               <div className="library-tools" data-expanded={libraryTools}>
               <div className="library-filters explorer-filters">
                 <Choice
-                  floating hideLabel
+                  floating hideLabel searchable
                   label={t('État')}
                   value={libraryStatus}
                   options={['all', 'planned', 'watching', 'completed'].map((s) => [
@@ -3401,7 +3439,7 @@ export default function App() {
                   }}
                 />
                 <Choice
-                  floating hideLabel
+                  floating hideLabel searchable
                   label={t('Trier par')}
                   value={librarySort}
                   options={[
@@ -3488,7 +3526,9 @@ export default function App() {
                         onSelect={() => selectLibraryItem(m)}
                         onOpen={() => details(m)}
                       >
-                        <MediaImage src={m.poster} poster />
+                        <MediaImage src={m.poster || enrichedMeta.poster} poster
+                          fallback={enrichedMeta.poster !== m.poster ? enrichedMeta.poster : undefined}
+                          bannerPoster={enrichedMeta.background || m.background} />
                         {left > 0 && (
                           <span
                             className="episodes-remaining"

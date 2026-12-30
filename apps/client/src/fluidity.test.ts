@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { nearEnd, prepareExtras } from './playback-preparation'
 import { posterRange } from './poster-window'
-import { posterSources } from './media-image'
+import { alternatePoster, posterSources } from './media-image'
 import { playbackDelta } from './playback-sync'
 import { playbackRevision, sameSnapshot } from './account-sync'
 import { createState, snapshotState } from './preferences'
@@ -40,9 +40,30 @@ describe('nonblocking player preparation', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
+  it('tracks a late, valid ending and the native automatic skip, including chapters', async () => {
+    const ending = { ...intro, kind: 'outro' as const, start: 1080, end: 1190, episodeLength: 1200 }
+    const extras = prepareExtras(Promise.resolve([]), Promise.resolve([intro, ending]))
+    expect(extras.snapshot([]).segments).toEqual([])
+    await extras.settled
+    expect(nearEnd(1049, 1200, extras.segments)).toBe(false)
+    expect(nearEnd(1050, 1200, extras.segments)).toBe(true)
+    expect(nearEnd(1080, 1200, extras.segments)).toBe(true)
+    expect(nearEnd(1000, 1200, [intro], 1070)).toBe(false)
+    expect(nearEnd(1040, 1200, [intro], 1070)).toBe(true)
+    expect(nearEnd(1040, 1200, extras.segments, 1070)).toBe(false)
+    expect(nearEnd(1000, 1200, [{...ending, episodeLength: 1400}])).toBe(true)
+    expect(nearEnd(1000, 1200, [{...ending, end: 1300}])).toBe(true)
+    expect(nearEnd(950, 1200, [{...ending, start: 980}])).toBe(true)
+  })
+
   it('only warms the next episode at the end of real playback', () => {
     expect(nearEnd(900, 1200)).toBe(false)
+    expect(nearEnd(989, 1200)).toBe(false)
+    expect(nearEnd(990, 1200)).toBe(true)
     expect(nearEnd(1140, 1200)).toBe(true)
+    expect(nearEnd(149, 200)).toBe(false)
+    expect(nearEnd(150, 200)).toBe(true)
+    expect(nearEnd(1200, 1200)).toBe(false)
     expect(nearEnd(0, 0)).toBe(false)
     expect(nearEnd(2, 30)).toBe(false)
     expect(nearEnd(25, 30)).toBe(true)
@@ -97,4 +118,12 @@ it('ignores object field order but keeps library order, explicit nulls and delet
   expect(sameSnapshot({ a: [1, 2] }, { a: [2, 1] })).toBe(false)
   expect(sameSnapshot({ a: null }, {})).toBe(false)
   expect(sameSnapshot({ deletedProgress: [{}] }, { deletedProgress: [] })).toBe(false)
+})
+
+it('only switches hosts for public Metahub posters with a plain IMDb identifier', () => {
+  const src = 'https://images.metahub.space/poster/small/tt1234567/img'
+  expect(alternatePoster(src)).toBe(src.replace('images.', 'live.'))
+  expect(alternatePoster(alternatePoster(src))).toBe(src)
+  expect(alternatePoster(src + '?private=1')).toBeUndefined()
+  expect(alternatePoster(src.replace('images.', 'untrusted.'))).toBeUndefined()
 })

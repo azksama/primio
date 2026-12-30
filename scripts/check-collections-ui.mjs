@@ -27,7 +27,11 @@ try {
       const bridge = window.__TAURI_INTERNALS__,
         original = bridge.invoke
       let delayed = false
+      const now = Date.now
       window.__qaDelay = (value) => {
+        // Expire the one-minute preview cache before simulating a slow refresh.
+        // Leave the clock moving forward for subsequent interactions.
+        if (value) Date.now = () => now() + 61_000
         delayed = value
       }
       window.__qaFonts = []

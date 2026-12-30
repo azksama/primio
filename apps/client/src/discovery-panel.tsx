@@ -27,6 +27,7 @@ export function DiscoveryControls({
   value: DiscoveryFilters
   onChange: (v: DiscoveryFilters) => void
 }) {
+  const [draft, setDraft] = useState<{ key: string; text: string }>()
   const numeric = (
     key: 'from' | 'to' | 'rating' | 'minutes',
     label: string,
@@ -37,21 +38,41 @@ export function DiscoveryControls({
     <label>
       {t(label)}
       <input
-        type="number"
+        type={key === 'rating' ? 'text' : 'number'}
+        inputMode={key === 'rating' ? 'decimal' : 'numeric'}
+        role="spinbutton"
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={value[key]}
         min={min}
         max={max}
         step={step}
-        value={value[key] ?? ''}
+        value={draft?.key === key ? draft.text : value[key] ?? ''}
         placeholder="—"
-        onChange={(e) =>
-          onChange({
-            ...value,
-            [key]:
-              e.target.value === ''
-                ? undefined
-                : Math.max(min, Math.min(max, Number(e.target.value))),
-          })
-        }
+        onChange={(e) => {
+          const text = e.currentTarget.value
+          if (!(key === 'rating' ? /^\d{0,2}([.,]\d*)?$/ : /^\d*$/).test(text)) return
+          setDraft({ key, text })
+          const n = Number(text.replace(',', '.'))
+          if (!text || (n >= min && n <= max)) onChange({ ...value, [key]: text ? n : undefined })
+        }}
+        onBlur={(e) => {
+          const text = e.currentTarget.value
+          const n = Number(text.replace(',', '.'))
+          setDraft(undefined)
+          if (text && Number.isFinite(n) && (n < min || n > max))
+            onChange({ ...value, [key]: Math.max(min, Math.min(max, n)) })
+        }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Enter') e.currentTarget.blur()
+          if (key === 'rating' && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+            e.preventDefault()
+            setDraft(undefined)
+            const n = (value[key] ?? min) + (e.key === 'ArrowUp' ? step : -step)
+            onChange({ ...value, [key]: Math.max(min, Math.min(max, n)) })
+          }
+        }}
       />
     </label>
   )
@@ -61,7 +82,7 @@ export function DiscoveryControls({
       {numeric('to', 'Année maximum', 1900, 2100)}
       {numeric('rating', 'Note minimale', 0, 10, 0.5)}
       {numeric('minutes', 'Durée maximum (min)', 1, 600)}
-      <Choice separateLabel label={t('Pays')} value={value.country ?? ''}
+      <Choice searchable separateLabel label={t('Pays')} value={value.country ?? ''}
         onChange={country => onChange({ ...value, country })}
         options={[
             ['', 'Tous'],
@@ -320,19 +341,20 @@ export function UniversalSearch({
     const controller=new AbortController()
     void (async () => {
       const preview = (items: Meta[]) => {
-        if (!active || parsed.similar || !parsed.query) return
+        if (!active || parsed.similar) return
         const titles = [...new Map([...library, ...items].map(m => [m.type+':'+m.id,m])).values()]
-          .filter(m => fuzzyScore(m.name, parsed.query) > 0)
+          .filter(m => !parsed.query || fuzzyScore(m.name, parsed.query) > 0)
         if (titles.length) setMatches(titles)
       }
       preview([])
-      let pool = await discoveryPool(addons, parsed.query, library, combined.type, choice, false, parsed.query ? preview : undefined,undefined,controller.signal)
+      let pool = await discoveryPool(addons, parsed.query, library, combined.type, choice, false, preview, undefined, controller.signal, 'search')
       if (!active) return
       const seeds = pool.filter((m) => fuzzyScore(m.name, parsed.query) > 0).slice(0, 3)
-      if (parsed.similar || !pool.some((m) => fuzzyScore(m.name, parsed.query) > 0))
-        pool = [...pool, ...(await discoveryPool(addons, '', [], combined.type, choice))]
+      if (parsed.similar || (parsed.query && !pool.some((m) => fuzzyScore(m.name, parsed.query) > 0)))
+        pool = [...pool, ...(await discoveryPool(addons, '', [], combined.type, choice, false, undefined, undefined, controller.signal))]
       if (!active) return
-      pool = await enrichDiscovery(addons, pool, 36, () => active)
+      preview(pool)
+      pool = await enrichDiscovery(addons, pool, 36, () => active, false, controller.signal, preview)
       if (!active) return
       const unique = [...new Map(pool.map((m) => [m.type + ':' + m.id, m])).values()]
       const fullSeeds = unique.filter((m) => seeds.some((s) => s.id === m.id))

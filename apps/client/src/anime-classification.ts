@@ -14,13 +14,14 @@ export function useAnimeClassification(
     .join('|')
   useEffect(() => {
     if (!ready || !addons.length || !ids) return
+    const controller = new AbortController()
     let cancelled = false
     const profileId = state.activeProfileId
     void (async () => {
       for (const item of state.library.filter((m) => (m.type === 'series' || m.type === 'movie' && isAnimation(m)) && !isAnime(m))) {
         if (cancelled) break
         try {
-          const meta = await metadata(addons, item)
+          const meta = await metadata(addons, item, { lane: 'prefetch', signal: controller.signal })
           if (cancelled) break
           if (isAnime(meta))
             setState((s) =>
@@ -43,6 +44,7 @@ export function useAnimeClassification(
     })()
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [ids, state.activeProfileId, addons, ready])
 }

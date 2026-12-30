@@ -222,7 +222,7 @@ export function BrowserCollection({
                   select(m)
                 }}
               >
-                <MediaImage src={m.poster} poster />
+                <MediaImage src={m.poster} fallback={m.background} poster />
                 <span>
                   <strong>{m.name}</strong>
                   <small>
@@ -242,7 +242,7 @@ export function BrowserCollection({
         <>
           <div className="collect-list">
             <button onClick={() => select(undefined)}>
-              <MediaImage src={selected.poster} poster />
+              <MediaImage src={selected.poster} fallback={selected.background} poster />
               <strong>{selected.name}</strong>
               <small>{t('Modifier')}</small>
             </button>

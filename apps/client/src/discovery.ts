@@ -223,8 +223,8 @@ export async function discoveryPool(
           target.addon,
           target.catalog.type,
           target.catalog.id,
-          query ? { search: query } : undefined,
-          (!!query && !!preview) || (type === 'anime' && !!target.anime),
+          { ...(query ? { search: query } : {}), ...(target.genre ? { genre: target.genre } : {}) },
+          true,
           signal, lane,
         )
       )
@@ -252,15 +252,16 @@ export async function discoveryPool(
   })
   return [...map.values()]
 }
-export async function enrichDiscovery(addons: Addon[], pool: Meta[], limit = 36, active = () => true, verifyOrigin = false) {
+export async function enrichDiscovery(addons: Addon[], pool: Meta[], limit = 36, active = () => true, verifyOrigin = false, signal?: AbortSignal, update?: (items: Meta[]) => void) {
   const enriched: Meta[] = []
   for (let i = 0; active() && i < Math.min(pool.length, limit); i += 4) {
-    const batch = await Promise.allSettled(pool.slice(i, i + 4).map((m) => metadata(addons, m, { verifyOrigin })))
+    const batch = await Promise.allSettled(pool.slice(i, Math.min(i + 4, limit)).map((m) => metadata(addons, m, { verifyOrigin, signal, lane: 'prefetch' })))
     batch.forEach((r, j) =>
       enriched.push(r.status === 'fulfilled'
         ? verifyOrigin ? mergeMetadata(r.value, pool[i + j]) : { ...pool[i + j], ...r.value }
         : pool[i + j]),
     )
+    if (active() && update) update([...enriched, ...pool.slice(enriched.length)])
   }
   return [...enriched, ...pool.slice(limit)]
 }

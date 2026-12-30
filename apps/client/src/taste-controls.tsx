@@ -61,7 +61,7 @@ export function Why({meta,evidence,reasons,dismiss,children}:{children:(open:()=
       <h3>{meta.name}</h3>
       {mode==='why'?<>
         <p>{t(evidence.length?'Votre sélection s’appuie sur ces titres du profil.':'Une découverte issue de vos catalogues.')}</p>
-        {evidence.slice(0,3).map(({seed})=><div key={collectionKey(seed)} className="seed-row"><MediaImage src={seed.poster} poster/><span>{seed.name}<small>{seed.genres?.filter(g=>meta.genres?.includes(g)).join(' · ')}</small></span></div>)}
+        {evidence.slice(0,3).map(({seed})=><div key={collectionKey(seed)} className="seed-row"><MediaImage src={seed.poster} fallback={seed.background} poster/><span>{seed.name}<small>{seed.genres?.filter(g=>meta.genres?.includes(g)).join(' · ')}</small></span></div>)}
         <p>{reasons.map(r=>t(r)).join(' · ')}</p>
         <button className="secondary" onClick={()=>set('exclude')}><Ban/>{t('Exclure…')}</button>
       </>:<>

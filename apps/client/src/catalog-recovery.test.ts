@@ -269,22 +269,22 @@ it('preserves offsets, expires pages and never persists queries or uses another 
   await expect(run()).rejects.toThrow()
 })
 
-it('cancels the animated title enrichment when its consumer leaves', async () => {
+it('renders animation previews without blocking on detail lookups, and reuses pages only on request', async () => {
+  vi.useFakeTimers()
   const animation = { ...film, genres: ['Animation'] }
-  const step = new AbortController()
-  const fetch = vi
-    .fn()
-    .mockResolvedValueOnce(reply({ metas: [animation] }))
-    .mockImplementationOnce((_url, { signal }) => {
-      step.abort()
-      expect(signal.aborted).toBe(true)
-      return Promise.reject(Error('Cancelled'))
-    })
+  const fetch = vi.fn().mockResolvedValue(reply({ metas: [animation] }))
   vi.stubGlobal('fetch', fetch)
-  await expect(
-    catalog(addon, 'movie', 'popular', undefined, false, step.signal),
-  ).rejects.toMatchObject({ name: 'AbortError' })
-  expect(fetch).toHaveBeenCalledTimes(2)
+  const open = () => catalog(addon, 'movie', 'popular', undefined, true)
+  expect(await open()).toEqual([animation])
+  expect(await open()).toEqual([animation])
+  expect(fetch).toHaveBeenCalledTimes(1)
+  vi.advanceTimersByTime(60_000)
+  await open()
+  clearMetadataCache()
+  await open()
+  expect(fetch).toHaveBeenCalledTimes(3)
+  for (let i=0; i<2; i++) await catalog(addon, 'movie', 'popular', { search: 'Film' }, true)
+  expect(fetch).toHaveBeenCalledTimes(5)
 })
 
 it('keeps the active title when a shared calendar reader is closed', async () => {
@@ -338,4 +338,30 @@ it('stops the last detail refresh without discarding the previous result or pois
   expect(cachedMetadata([addon], film)?.description).toBe('First')
   expect((await metadata([addon], film, { refresh: true })).description).toBe('New')
   expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+it('keeps background season searches speculative until an interactive reader joins', async () => {
+  const started: string[] = []
+  let release!: () => void
+  const blocked = new Promise<void>(resolve => { release = resolve })
+  vi.stubGlobal('fetch', async (url: string) => {
+    const term = url.split('search=')[1].split('.json')[0]
+    started.push(term)
+    if (term === 'one') await blocked
+    return reply({ metas: [film] })
+  })
+  const background = (search: string) =>
+    catalog(addon, 'anime', 'list', { search }, true, undefined, 'prefetch')
+  const one = background('one')
+  const two = background('two')
+  const three = background('three')
+  try {
+    expect(started).toEqual(['one'])
+    await catalog(addon, 'anime', 'list', { search: 'three' })
+    expect(started).toEqual(['one', 'three'])
+  } finally {
+    release()
+    await Promise.all([one, two, three])
+  }
+  expect(started).toEqual(['one', 'three', 'two'])
 })

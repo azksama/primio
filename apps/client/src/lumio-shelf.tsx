@@ -1,17 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import {
-  ArrowLeft,
-  ChevronRight,
-  Clapperboard,
-  Compass,
-  FolderOpen,
-  Layers,
-  Link2,
-  LoaderCircle,
-  Unlink,
-} from 'lucide-react'
+import { Search, X, Link2, LoaderCircle, Unlink } from 'lucide-react'
 import { Dialog } from './app-ui'
+import { MediaImage } from './media-image'
 import { addonQueue } from './addon-queue'
 import { catalog } from './addons'
 import { createCatalogPager } from './catalog-pager'
@@ -19,6 +10,11 @@ import { t } from './i18n'
 import { changeLocal, loadLocal } from './local-scope'
 import {
   lumioFolders,
+  lumioCollection,
+  lumioLibrary,
+  lumioTitles,
+  publicLumio,
+  type LumioLine,
   lumioMember,
   lumioPage,
   lumioThemes,
@@ -36,50 +32,224 @@ type Browse = {
   poster: (m: Meta) => ReactNode
   details: (m: Meta) => void
 }
+type Matches = (title: string) => boolean
 type Session = LumioSession
 type Page = ReturnType<typeof lumioPage>
+
+// Anonymous responses only. Sessions, profile catalogs and their artwork never
+// enter this cache. All network calls use the native, fixed-host adapter.
+function publicCache<T>(op: string, parse: (data: unknown) => T, lifetime: number) {
+  const values = new Map<string, { at: number; read: Promise<T> }>()
+  return (body: object) => {
+    const key = JSON.stringify(body)
+    const old = values.get(key)
+    if (old && Date.now() - old.at < lifetime) return old.read
+    const read = addonQueue
+      .schedule('https://mylumio.tv', op === 'lumioLibrary' ? 'catalog' : 'search', () =>
+        request(op, body),
+      )
+      .then(parse)
+      .catch((error) => {
+        if (values.get(key)?.read === read) values.delete(key)
+        throw error
+      })
+    values.set(key, { at: Date.now(), read })
+    if (values.size > 18) values.delete(values.keys().next().value!)
+    return read
+  }
+}
+const library = publicCache('lumioLibrary', lumioLibrary, 30 * 60_000)
+const family = publicCache('lumioCollection', lumioCollection, 15 * 60_000)
+const line = publicCache('lumioLine', lumioTitles, 2 * 60_000)
+
+function usePublicRead<T>(load: (body: object) => Promise<T>, body?: object) {
+  const [result, set] = useState<{ value?: T; key: string; error?: boolean }>()
+  const [attempt, retry] = useState(0)
+  const key = JSON.stringify([body, attempt])
+  useEffect(() => {
+    if (!body) return
+    let live = true
+    load(body).then(
+      (value) => {
+        if (live) set({ key, value })
+      },
+      () => {
+        if (live) set({ key, error: true })
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [key, load])
+  const current = result?.key === key ? result : undefined
+  return {
+    items: current?.value,
+    pending: !!body && !current,
+    retry: current?.error && (
+      <button className="secondary" onClick={() => retry((n) => n + 1)}>
+        {t('Réessayer')}
+      </button>
+    ),
+  }
+}
+
+function PublicFamily({
+  folder,
+  open,
+  matches,
+}: {
+  folder: Folder
+  open: Browse['open']
+  matches: Matches
+}) {
+  const result = usePublicRead(family, { group: folder.family })
+  return (
+    <>
+      {result.retry}
+      {result.pending ? (
+        <p role="status">{t('Chargement…')}</p>
+      ) : (
+        <Tiles folders={result.items ?? folder.children ?? []} open={open} matches={matches} />
+      )}
+    </>
+  )
+}
+
+function PublicTitles({
+  lines,
+  poster,
+  matches,
+}: {
+  lines: LumioLine[]
+  poster: Browse['poster']
+  matches: Matches
+}) {
+  const [index, select] = useState(0)
+  const result = usePublicRead(line, lines[index].body)
+  const items = result.items?.filter((m) => matches(m.name))
+  return (
+    <>
+      {lines.length > 1 && (
+        <div className="lumio-lines chips" role="group" aria-label={t('Catalogue')}>
+          {lines.map(({ label }, i) => (
+            <button
+              key={i}
+              type="button"
+              className={index === i ? 'selected' : ''}
+              aria-pressed={index === i}
+              onClick={() => select(i)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {result.retry}
+      {items?.length === 0 && <p>{t('Aucun résultat')}</p>}
+      <ProgressiveList
+        key={index}
+        items={items ?? []}
+        loading={result.pending}
+        renderItem={poster}
+        className="poster-grid"
+      />
+    </>
+  )
+}
+
+// Some profile catalogs have no image in the manifest. Reuse their first
+// page, lazily and at the lowest priority, only while the tile is visible.
+function CatalogArt({ folder }: { folder: Folder }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [cover, setCover] = useState<Meta>()
+  const example = folder.children?.[0] ?? folder
+  const target = example.targets?.[0]
+  useEffect(() => {
+    if (!target || target.catalog.showInHome === false || !ref.current) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return
+      observer.disconnect()
+      const { addon, catalog: c } = target
+      void catalog(
+        addon,
+        c.type,
+        c.id,
+        example.genre ? { genre: example.genre } : undefined,
+        true,
+        signal,
+        'prefetch',
+      )
+        .then((items) => {
+          if (!signal.aborted)
+            setCover(
+              (folder.facet && [...items].reverse().find((m) => m.background || m.poster)) ||
+                items.find((m) => m.background) ||
+                items.find((m) => m.poster),
+            )
+        })
+        .catch(() => {})
+    })
+    observer.observe(ref.current)
+    return () => {
+      observer.disconnect()
+      controller.abort()
+    }
+  }, [target, example.genre, folder.facet])
+  const art = example.items?.find((m) => m.background || m.poster) ?? cover
+  return (
+    <span ref={ref} className="lumio-art">
+      <MediaImage
+        src={folder.image ?? art?.background}
+        fallback={art?.poster ?? '/brand/orbit.webp'}
+      />
+    </span>
+  )
+}
 
 function Tiles({
   folders,
   open,
   rail = false,
   session,
+  matches,
 }: {
   folders: Folder[]
   open: Browse['open']
   rail?: boolean
   session?: Session
+  matches?: Matches
 }) {
-  const card = (f: Folder) => {
-    const Icon = f.facet ? Compass : f.children || f.id ? Layers : Clapperboard
-    const cover = f.items?.find((m) => m.background || m.poster)
-    const background = cover?.background || cover?.poster
-    return (
-      <button
-        type="button"
-        className="lumio-tile"
-        key={JSON.stringify([f.id, f.label, f.genre, !!f.children, !!f.facet])}
-        onClick={() => open(f)}
-      >
-        {session && f.id ? (
-          <Cover session={session} id={f.id} />
-        ) : (
-          background && <img loading="lazy" src={background} alt="" referrerPolicy="no-referrer" />
-        )}
-        <Icon aria-hidden />
-        <span>{f.label}</span>
-        <ChevronRight size={17} aria-hidden />
-      </button>
-    )
-  }
-  return rail ? (
-    <div className="poster-rail lumio-rail">{folders.map(card)}</div>
+  const card = (f: Folder) => (
+    <button
+      type="button"
+      className={'lumio-tile' + (f.portrait ? ' portrait' : '')}
+      key={JSON.stringify([f.family, f.id, f.label, f.genre, !!f.children, !!f.facet])}
+      onClick={() => open(f)}
+    >
+      {session && f.id ? <Cover session={session} id={f.id} /> : <CatalogArt folder={f} />}
+      <strong>{f.label}</strong>
+    </button>
+  )
+  if (rail) return <div className="poster-rail lumio-rail">{folders.map(card)}</div>
+  const items = matches ? folders.filter((f) => matches(f.label)) : folders
+  return items.length || !folders.length ? (
+    <ProgressiveList items={items} className="lumio-grid" renderItem={card} />
   ) : (
-    <ProgressiveList items={folders} className="lumio-grid" renderItem={card} />
+    <p>{t('Aucun résultat')}</p>
   )
 }
 
-function Themes({ folder, open }: { folder: Folder; open: Browse['open'] }) {
+function Themes({
+  folder,
+  open,
+  matches,
+}: {
+  folder: Folder
+  open: Browse['open']
+  matches: Matches
+}) {
   const [state, set] = useState<{
     items: Meta[]
     loading: boolean
@@ -91,7 +261,7 @@ function Themes({ folder, open }: { folder: Folder; open: Browse['open'] }) {
     const controller = new AbortController()
     const { signal } = controller
     const pager = createCatalogPager(folder.targets ?? [], '', (addon, type, id, extra) =>
-      catalog(addon, type, id, extra, false, signal),
+      catalog(addon, type, id, extra, true, signal, 'search'),
     )
     let busy = false
     next.current = async () => {
@@ -99,8 +269,9 @@ function Themes({ folder, open }: { folder: Folder; open: Browse['open'] }) {
       busy = true
       set((s) => ({ ...s, loading: true }))
       // Bounded work even for a profile with hundreds of catalogues.
-      let page = await pager.load()
-      if (!signal.aborted && page.hasMore && !page.failed) page = await pager.load()
+      const page = await pager.load((items) => {
+        if (!signal.aborted) set((s) => ({ ...s, items }))
+      })
       busy = false
       if (!signal.aborted)
         set({ items: page.items, loading: false, more: page.hasMore, failed: page.failed })
@@ -112,7 +283,7 @@ function Themes({ folder, open }: { folder: Folder; open: Browse['open'] }) {
   return (
     <>
       <p className="muted">{t('Thèmes issus des titres chargés depuis Lumio.')}</p>
-      <Tiles folders={folders} open={open} />
+      <Tiles folders={folders} open={open} matches={matches} />
       {!state.loading && !folders.length && !state.more && <p>{t('Aucun résultat')}</p>}
       {(state.loading || state.more) && (
         <button className="secondary" disabled={state.loading} onClick={() => next.current()}>
@@ -150,7 +321,7 @@ function Cover({ session, id }: { session: Session; id: string }) {
   }, [session, id])
   return (
     <span className="lumio-art" ref={el}>
-      {src && <img alt="" src={src} />}
+      <MediaImage src={src} fallback="/brand/orbit.webp" />
     </span>
   )
 }
@@ -160,7 +331,8 @@ function RemoteFolder({
   folder,
   open,
   details,
-}: { session: Session; folder: Folder } & Pick<Browse, 'open' | 'details'>) {
+  matches,
+}: { session: Session; folder: Folder; matches: Matches } & Pick<Browse, 'open' | 'details'>) {
   const [page, setPage] = useState<Page>({ rows: [], next: undefined })
   const [error, setError] = useState(false)
   const [busy, setBusy] = useState(true)
@@ -223,27 +395,32 @@ function RemoteFolder({
     <>
       {unavailable && <p role="status">{t('Ce titre ne fournit pas d’identifiant compatible.')}</p>}
       <div className="lumio-grid">
-        {page.rows.map((row) => (
-          <button
-            key={row.id}
-            type="button"
-            className="lumio-tile"
-            onClick={() => void choose(row)}
-          >
-            {row.image && <Cover session={session} id={row.id} />}
-            {opening === row.id ? (
-              <LoaderCircle className="spin" />
-            ) : row.folder ? (
-              <FolderOpen />
-            ) : (
-              <Clapperboard />
-            )}
-            <span>{row.label}</span>
-            <ChevronRight size={17} />
-          </button>
-        ))}
+        {page.rows
+          .filter((row) => matches(row.label))
+          .map((row) => (
+            <button
+              key={row.id}
+              type="button"
+              className="lumio-tile"
+              onClick={() => void choose(row)}
+            >
+              {row.image ? (
+                <Cover session={session} id={row.id} />
+              ) : (
+                <span className="lumio-art">
+                  <MediaImage src="/brand/orbit.webp" />
+                </span>
+              )}
+              <strong>
+                {opening === row.id && <LoaderCircle className="spin" />}
+                {row.label}
+              </strong>
+            </button>
+          ))}
       </div>
-      {!busy && !page.rows.length && !error && !page.next && <p>{t('Aucun résultat')}</p>}
+      {!busy && !page.rows.some((row) => matches(row.label)) && !error && !page.next && (
+        <p>{t('Aucun résultat')}</p>
+      )}
       {busy ? (
         <p role="status">{t('Chargement…')}</p>
       ) : error ? (
@@ -350,13 +527,12 @@ function Connection({
   )
 }
 
-export function LumioShelf({
+function LumioShelf({
   addon,
   scope,
   title,
   active,
-  poster,
-  details,
+  browse,
   allowPrivate,
 }: {
   addon: Addon
@@ -364,21 +540,16 @@ export function LumioShelf({
   title: string
   active: boolean
   allowPrivate: boolean
-} & Pick<Browse, 'poster' | 'details'>) {
-  const [stack, setStack] = useState<Folder[]>([])
+  browse: (folder: Folder, session?: Session) => void
+}) {
   const [setup, configure] = useState(false)
   const [session, setSession] = useState<Session>()
   const [roots, setRoots] = useState<Folder[]>([])
   const [error, failed] = useState(false)
   const [attempt, retry] = useState(0)
-  const current = stack.at(-1)
+  const publicRows = usePublicRead(library, allowPrivate && publicLumio(addon) ? {} : undefined)
   const folders = useMemo(() => lumioFolders(addon), [addon])
-  const open = (f: Folder) =>
-    setStack((prev) =>
-      prev.length >= 16 || (f.id && prev.some((parent) => parent.id === f.id))
-        ? prev
-        : [...prev, f],
-    )
+  const open = (folder: Folder) => browse(folder, folder.id ? session : undefined)
   useEffect(() => {
     if (!allowPrivate) return
     let live = true
@@ -412,7 +583,6 @@ export function LumioShelf({
       live = false
     }
   }, [session, allowPrivate, attempt])
-  const up = () => setStack((s) => s.slice(0, -1))
   return (
     <section className="shelf lumio">
       <div className="section-head">
@@ -429,9 +599,11 @@ export function LumioShelf({
           {t('Réessayer')}
         </button>
       )}
-      {!folders.length && !roots.length && (
+      {publicRows.retry}
+      {!folders.length && !roots.length && !publicRows.pending && !publicRows.items?.length && (
         <p className="muted">{t('Activez les catalogues dans les réglages de Lumio.')}</p>
       )}
+      {!!publicRows.items?.length && <Tiles folders={publicRows.items} rail open={open} />}
       <Tiles folders={[...roots, ...folders]} rail open={open} session={session} />
       {active && setup && allowPrivate && (
         <Dialog
@@ -449,35 +621,94 @@ export function LumioShelf({
           />
         </Dialog>
       )}
-      {active && current && (
-        <Dialog key={stack.length} className="lumio-dialog" title={current.label} onClose={up}>
-          {stack.length > 1 && (
-            <button className="lumio-up" onClick={up}>
-              <ArrowLeft size={17} />
-              {stack.at(-2)?.label}
-            </button>
-          )}
-          <div>
-            {current.facet ? (
-              <Themes open={open} folder={current} />
-            ) : current.id && session && allowPrivate ? (
-              <RemoteFolder folder={current} open={open} session={session} details={details} />
-            ) : current.children ? (
-              <Tiles folders={current.children} open={open} />
-            ) : current.items ? (
-              <ProgressiveList items={current.items} className="poster-grid" renderItem={poster} />
-            ) : current.targets ? (
-              <CatalogFeed
-                targets={current.targets}
-                genre={current.genre}
-                renderItem={poster}
-                query=""
-                empty={<p>{t('Aucun résultat')}</p>}
-              />
-            ) : null}
-          </div>
-        </Dialog>
-      )}
     </section>
   )
+}
+
+const normalize = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+
+// Each level stays mounted under the next one, like Explorer under a detail
+// page, so Back restores the query, current line, loaded pages and scroll.
+function LumioCollection({
+  folder,
+  session,
+  open,
+  poster,
+  details,
+}: Browse & {
+  folder: Folder
+  session?: Session
+}) {
+  const [query, setQuery] = useState('')
+  const term = normalize(query.trim())
+  const matches = useMemo(() => (name: string) => !term || normalize(name).includes(term), [term])
+  const filterItem = useMemo(() => (m: Meta) => matches(m.name), [matches])
+  const local = folder.items?.filter(filterItem)
+  return (
+    <>
+      <div className="search-box lumio-search">
+        <Search />
+        <input
+          type="text"
+          inputMode="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('Rechercher')}
+          aria-label={t('Rechercher') + ' · ' + folder.label}
+        />
+        {query && (
+          <button
+            className="icon"
+            aria-label={t('Effacer la recherche')}
+            onClick={() => setQuery('')}
+          >
+            <X />
+          </button>
+        )}
+      </div>
+      {folder.family ? (
+        <PublicFamily folder={folder} open={open} matches={matches} />
+      ) : folder.lines ? (
+        <PublicTitles lines={folder.lines} poster={poster} matches={matches} />
+      ) : folder.facet ? (
+        <Themes open={open} matches={matches} folder={folder} />
+      ) : folder.id && session ? (
+        <RemoteFolder
+          folder={folder}
+          open={open}
+          matches={matches}
+          session={session}
+          details={details}
+        />
+      ) : folder.children ? (
+        <Tiles folders={folder.children} open={open} matches={matches} />
+      ) : local ? (
+        local.length ? (
+          <ProgressiveList items={local} className="poster-grid" renderItem={poster} />
+        ) : (
+          <p>{t('Aucun résultat')}</p>
+        )
+      ) : folder.targets ? (
+        <CatalogFeed
+          targets={folder.targets}
+          filterItem={filterItem}
+          genre={folder.genre}
+          renderItem={poster}
+          query=""
+          empty={<p>{t('Aucun résultat')}</p>}
+        />
+      ) : null}
+    </>
+  )
+}
+
+// Reuse the shelf's already resolved lazy boundary on the first navigation.
+export function Lumio(
+  props: Parameters<typeof LumioCollection>[0] | Parameters<typeof LumioShelf>[0],
+) {
+  return 'folder' in props ? <LumioCollection {...props} /> : <LumioShelf {...props} />
 }

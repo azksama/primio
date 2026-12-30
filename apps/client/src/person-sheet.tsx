@@ -208,7 +208,7 @@ function PersonSheet({
       <div className="credit-grid">
         {entries.slice(0, 120).map((m) => (
           <button key={collectionKey(m)} disabled={opening} onClick={() => void select(m)}>
-            <MediaImage src={m.poster ?? m.background} poster />
+            <MediaImage src={m.poster} fallback={m.background} poster />
             <strong title={m.name}>{m.name}</strong>
             <small>
               {m.type === 'movie' ? t('Film') : t('Série')} {m.releaseInfo?.slice(0,4)}

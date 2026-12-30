@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { sourcePreloader, shouldPrepare } from './source-prefetch'
 import { streams, type StreamResults } from './addons'
+import { nextEpisodeTtl } from './playback-preparation'
 import { watchVideoId } from './episodes'
 import type { Meta, Stream } from './types'
 
@@ -61,4 +62,18 @@ it('does not reuse expired or unrelated results',async()=>{
   cache.prepare('movie','one')
   await cache.consume('movie','two',vi.fn())
   expect(streams).toHaveBeenCalledTimes(4)
+})
+
+it('retains the next episode lookup through the 3m30 lead time but expires after a long pause', async () => {
+  vi.useFakeTimers()
+  vi.mocked(streams).mockResolvedValue(snapshot)
+  const cache = sourcePreloader([])
+  await cache.prepare('series', 'ep2', nextEpisodeTtl)
+  await vi.advanceTimersByTimeAsync(210_000)
+  await cache.consume('series', 'ep2', vi.fn())
+  expect(streams).toHaveBeenCalledTimes(1)
+  await cache.prepare('series', 'ep3', nextEpisodeTtl)
+  await vi.advanceTimersByTimeAsync(nextEpisodeTtl)
+  await cache.consume('series', 'ep3', vi.fn())
+  expect(streams).toHaveBeenCalledTimes(3)
 })

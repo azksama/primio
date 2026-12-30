@@ -17,7 +17,16 @@ export function isLumio(a: Addon) {
   }
 }
 
+export type LumioLine = {
+  label: string
+  body: { cat?: string; ids?: ['movie' | 'series', number][]; kind?: 'films' | 'series' }
+}
+
 export type Folder = {
+  family?: string
+  image?: string
+  portrait?: boolean
+  lines?: LumioLine[]
   label: string
   id?: string
   children?: Folder[]
@@ -158,4 +167,120 @@ export function lumioPage(data: unknown, start: number) {
       ? next < data.TotalRecordCount
       : data.Items.length === 48
   return { rows, next: more && next > start ? next : undefined }
+}
+
+const familyIds = new Set([
+  'plateformes',
+  'genres',
+  'sagas',
+  'decennies',
+  'realisateurs',
+  'acteurs',
+  'studios',
+  'palmares',
+])
+const label = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 160) : '')
+const tileImage = (v: unknown) =>
+  typeof v === 'string' &&
+  v.length <= 512 &&
+  /^https:\/\/mylumio\.tv\/api\/moteur\/v\/[\w-]+\/static\/assets\/(?:[\w-]+\/)+vignette\.webp$/.test(
+    v,
+  )
+    ? v
+    : undefined
+const catalogId = (v: unknown) =>
+  typeof v === 'string' && /^lc\.[\w.-]{1,147}$/.test(v) ? v : undefined
+
+export function publicLumio(addon: Addon) {
+  return isLumio(addon) && new URL(addon.url).origin === 'https://mylumio.tv'
+}
+
+function parseLine(value: unknown): LumioLine[] {
+  if (!object(value) || !label(value.nom) || !object(value.d) || !object(value.d.src)) return []
+  const { cat, liste } = value.d.src
+  const body: LumioLine['body'] = {}
+  if (value.d.contenu === 'films' || value.d.contenu === 'series') body.kind = value.d.contenu
+  if (catalogId(cat)) body.cat = catalogId(cat)
+  else if (
+    object(liste) &&
+    liste.de === 'fige' &&
+    Array.isArray(liste.ids) &&
+    liste.ids.length &&
+    liste.ids.length <= 150 &&
+    liste.ids.every(
+      (v) =>
+        Array.isArray(v) &&
+        v.length === 2 &&
+        (v[0] === 'movie' || v[0] === 'series') &&
+        Number.isSafeInteger(v[1]) &&
+        v[1] > 0 &&
+        v[1] <= 9_999_999_999,
+    )
+  )
+    body.ids = liste.ids
+  else return []
+  return [{ label: label(value.nom), body }]
+}
+
+function lumioTiles(group: Record<string, unknown>, summary: boolean): Folder[] {
+  if (!Array.isArray(group.tuiles)) return []
+  const tiles = new Map<string, Folder>()
+  for (const t of group.tuiles.slice(0, 400)) {
+    if (!object(t) || !validId(t.id) || !label(t.nom)) continue
+    const lines: LumioLine[] =
+      summary && catalogId(t.cat)
+        ? [{ label: label(t.nom), body: { cat: catalogId(t.cat) } }]
+        : Array.isArray(t.lignes)
+          ? t.lignes.slice(0, 100).flatMap(parseLine)
+          : []
+    if (lines.length)
+      tiles.set(t.id, {
+        label: label(t.nom),
+        image: tileImage(t.image),
+        portrait: group.large === false,
+        lines,
+      })
+  }
+  return [...tiles.values()]
+}
+
+export function lumioLibrary(data: unknown): Folder[] {
+  if (!object(data) || !Array.isArray(data.collections)) throw Error('Invalid Lumio library')
+  const groups = new Map<string, Folder>()
+  for (const group of data.collections.slice(0, 32)) {
+    if (!object(group) || !validId(group.id) || !familyIds.has(group.id) || !label(group.nom))
+      continue
+    const children = lumioTiles(group, true)
+    groups.set(group.id, {
+      family: group.id,
+      label: label(group.nom),
+      image: tileImage(group.image) || children[0]?.image,
+      children,
+    })
+  }
+  if (!groups.size) throw Error('Empty Lumio library')
+  return [...groups.values()]
+}
+
+export function lumioCollection(data: unknown): Folder[] {
+  const tiles = object(data) ? lumioTiles(data, false) : []
+  if (!tiles.length) throw Error('Invalid Lumio collection')
+  return tiles
+}
+
+export function lumioTitles(data: unknown): Meta[] {
+  const row = object(data) && Array.isArray(data.lignes) ? data.lignes[0] : undefined
+  if (!object(row) || row.erreur || !Array.isArray(row.metas)) throw Error('Invalid Lumio titles')
+  const titles = new Map<string, Meta>()
+  for (const raw of row.metas.slice(0, 100)) {
+    const meta = parseAddonMeta(raw)
+    if (
+      !meta ||
+      !['movie', 'series', 'anime'].includes(meta.type) ||
+      !/^(?:tt\d{5,12}|(?:tmdb|tvdb|kitsu):\d{1,12})$/.test(meta.id)
+    )
+      continue
+    titles.set(meta.type + ':' + meta.id, meta)
+  }
+  return [...titles.values()]
 }

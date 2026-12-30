@@ -1,3 +1,4 @@
+import { catalog } from './addons'
 import { groupAnimeCards } from './anime-seasons'
 import { sortCatalog, type CatalogSort } from './catalog-sort'
 import { t } from './i18n'
@@ -201,18 +202,25 @@ export function CatalogFeed({
   useEffect(() => {
     let active = true
     let busy = false
-    const pager = createCatalogPager(targets, query, undefined, genre)
+    let initial = true
+    const controller = new AbortController()
+    const pager = createCatalogPager(targets, query, (addon, type, id, extra) =>
+      catalog(addon, type, id, extra, true, controller.signal, 'search'), genre)
     load.current = () => {
       if (!active || busy) return
       busy = true
+      const firstBatch = initial
+      initial = false
       setState((s) => ({ ...s, loading: true, failed: false }))
       pager
-        .load()
+        .load((items) => {
+          if (active) setState(prev => ({ ...prev, items, batches: [items.length] }))
+        })
         .then((result) => {
           if (active)
             setState((prev) => ({
               ...result,
-              batches: [...prev.batches, result.items.length],
+              batches: [...(firstBatch ? [] : prev.batches), result.items.length],
               loading: false,
             }))
         })
@@ -223,6 +231,7 @@ export function CatalogFeed({
     load.current()
     return () => {
       active = false
+      controller.abort()
     }
   }, [])
   // Keep the already visible prefix stable on append. An explicit sort

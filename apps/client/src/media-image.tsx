@@ -1,5 +1,5 @@
 import { allowMotion, motionOut } from './motion'
-import { useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { ImageOff } from './icons'
 
 // Limit variants to known public TMDB poster URLs. Never rewrite signed or addon URLs.
@@ -13,6 +13,16 @@ export function posterSources(url: string) {
       .map((w) => 'https://image.tmdb.org/t/p/w' + w + match[2] + ' ' + w + 'w')
       .join(', ') || undefined
   )
+}
+
+export function alternatePoster(url?: string) {
+  const match =
+    url &&
+    /^https:\/\/(images|live)\.metahub\.space(\/poster\/(?:small|medium|large)\/tt\d{5,12}\/img)$/.exec(
+      url,
+    )
+  if (match)
+    return 'https://' + (match[1] === 'images' ? 'live' : 'images') + '.metahub.space' + match[2]
 }
 
 export function MediaImage({
@@ -37,9 +47,23 @@ export function MediaImage({
   const image = useRef<HTMLImageElement>(null)
   const [ready, setReady] = useState('')
   const [failed, setFailed] = useState<string[]>([])
+  const [original, setOriginal] = useState('')
   const banner = className === 'banner-art'
-  src = [src, fallback, bannerPoster, banner ? '/brand/orbit.webp' : undefined].find(url => url && !failed.includes(url))
-  const sourceSet = poster && src ? posterSources(src) : undefined
+  const primary = src
+  useEffect(() => {
+    if (!failed.length) return
+    const retry = () => setFailed([])
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [failed.length])
+  src = [
+    primary,
+    alternatePoster(primary),
+    fallback,
+    bannerPoster,
+    banner ? '/brand/orbit.webp' : undefined,
+  ].find((url) => url && !failed.includes(url))
+  const sourceSet = poster && src && src !== original ? posterSources(src) : undefined
   const unavailable = !src
   const loading = !unavailable && ready !== src
   const behind = retain && (loading ? ready : previous)
@@ -55,7 +79,7 @@ export function MediaImage({
         <ImageOff className="image-placeholder" />
       ) : (
         <img
-          key={src}
+          key={src + (sourceSet ? ':responsive' : ':original')}
           data-small-art={smallArt === src || undefined}
           ref={image}
           src={src}
@@ -70,7 +94,9 @@ export function MediaImage({
             if (event.currentTarget !== image.current) return
             if (banner) {
               const { naturalWidth, naturalHeight, clientWidth } = event.currentTarget
-              const compact = naturalWidth < Math.min(1000, clientWidth * .72) || naturalWidth < naturalHeight * 1.15
+              const compact =
+                naturalWidth < Math.min(1000, clientWidth * 0.72) ||
+                naturalWidth < naturalHeight * 1.15
               setSmallArt(compact ? src! : '')
             }
             if (retain && ready && ready !== src && allowMotion()) {
@@ -86,7 +112,12 @@ export function MediaImage({
           onTransitionEnd={() => {
             if (retain) setPrevious('')
           }}
-          onError={() => setFailed((values) => [...values, src!])}
+          onError={(event) => {
+            if (event.currentTarget !== image.current) return
+            // A missing resized variant should not discard the provider's original.
+            if (sourceSet && event.currentTarget.currentSrc !== src) setOriginal(src!)
+            else setFailed((values) => [...values, src!])
+          }}
         />
       )}
     </span>

@@ -22,20 +22,26 @@ export function shouldPreloadCollections(
     )
   )
 }
-export function useCollectionMetadata(library: Meta[], addons: Addon[], enabled: boolean) {
+export function useCollectionMetadata(
+  library: Meta[],
+  addons: Addon[],
+  enabled: boolean,
+  profile: string,
+) {
   const [result, setResult] = useState<{
     scope: string
     metas: Meta[]
     loading: boolean
     failed: number
   }>({ scope: '', metas: [], loading: false, failed: 0 })
-  const scope = JSON.stringify([addons.map((a) => [a.url, a.enabled]), library.map(collectionKey)])
+  const prefix = JSON.stringify([profile, addons.map((a) => [a.url, a.enabled])])
+  const scope = JSON.stringify([prefix, library.map(collectionKey)])
   useEffect(() => {
     if (!enabled) return
+    const controller = new AbortController()
     let active = true,
       index = 0,
       failed = 0
-    const prefix = JSON.stringify(addons.map((a) => [a.url, a.enabled]))
     const found: Meta[] = []
     const pending = library.filter((m) => {
       const saved = cache.get(prefix + collectionKey(m))
@@ -46,11 +52,13 @@ export function useCollectionMetadata(library: Meta[], addons: Addon[], enabled:
       return true
     })
     setResult({ scope, metas: [...found], loading: pending.length > 0, failed: 0 })
+    pending.sort((a, b) => Number(!!a.poster) - Number(!!b.poster))
     const work = async () => {
       while (active && index < pending.length) {
         const m = pending[index++]
         try {
-          const full = await metadata(addons, m)
+          const full = await metadata(addons, m, { lane: 'prefetch', signal: controller.signal })
+          if (!active) return
           if (full.metadataStatus === 'unavailable') failed++
           else {
             if (cache.size >= 2500) cache.delete(cache.keys().next().value!)
@@ -68,6 +76,7 @@ export function useCollectionMetadata(library: Meta[], addons: Addon[], enabled:
     })
     return () => {
       active = false
+      controller.abort()
     }
   }, [scope, enabled])
   return enabled && result.scope === scope ? result : { metas: [], loading: enabled, failed: 0 }

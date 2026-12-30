@@ -56,7 +56,7 @@ import { accountOwner,scopeId } from './local-scope'
 import { useGuides } from './fillers'
 import { useLearning, Vocabulary } from './learning'
 import { useTvMode, useTvFocus } from './tv'
-import { revealOpening } from './opening'
+import { revealOpening, useTabletWindow } from './opening'
 import type { CastTarget } from './cast-panel'
 import { useAnimeClassification } from './anime-classification'
 import { sourceRecovery, type Recovery } from './source-recovery'
@@ -101,7 +101,6 @@ import {
   Compass,
   Bookmark,
   Puzzle,
-  Search,
   UserRound,
   ArrowLeft,
   Plus,
@@ -226,7 +225,6 @@ const SearchSuggestions = panel(() => import('./discovery-panel').then(m => m.Se
 // debounced query to mount it would add a second delay before fetching.
 const SearchPanel = lazy(() => import('./discovery-panel').then(m => ({ default: m.UniversalSearch })))
 const RandomPick = panel(() => import('./discovery-panel').then(m => m.RandomPick), false)
-const VoiceSearch = panel(() => import('./discovery-panel').then(m => m.VoiceSearch), false)
 const UpdatePanel = panel(() => import('./update-panel').then(m => m.UpdatePanel), false)
 const ImportPanel = panel(() => import('./import-panel').then(m => m.ImportPanel))
 const PluginConfigurationDialog = panel(() => import('./plugin-configuration-dialog').then(m => m.PluginConfigurationDialog))
@@ -354,6 +352,8 @@ export default function App() {
     )
   }
   const tv=useTvMode(state.settings.tvMode)
+  const tabletDetails = useTabletWindow() && !tv
+  const wideDetails = isDesktop() || tabletDetails
   const swipeDirection = useRef<'left'|'right'|null>(null)
   const pageRef = useRef<HTMLDivElement>(null)
   const posterOrigin = useRef<DOMRect | null>(null)
@@ -377,6 +377,7 @@ export default function App() {
   const [detailSection, setDetailSection] = useState<'main'|'about'|'reviews'|'similar'>('main')
   const [selected, setSelected] = useState<Meta | null>(null),
     [sourceTarget, setSourceTarget] = useState<SourceTarget | null>(null)
+  const [advancing, setAdvancing] = useState(false)
   const autoQueue=useRef<(()=>void)|null>(null)
   const [stage,setStage]=useState<{code:string;stream:Stream}>()
   const [invitation, setInvitation] = useState<Invitation | null>(null)
@@ -451,7 +452,7 @@ export default function App() {
   // even when both profiles use exactly the same providers.
   const catalogAddons = useMemo(() => [...addons, ...pluginCatalogs], [addons, pluginCatalogs, playbackScope, language])
   useAnimeClassification(state, setState, catalogAddons, ready)
-  const health=useSourceHealth(playbackScope,sourceList,!!sourceTarget && !launching,ready)
+  const health=useSourceHealth(playbackScope,sourceList,!!sourceTarget && !advancing && !launching,ready)
   const warmed = useRef<{ warmKey:string;key: string; at: number; extras: ReturnType<typeof prepareExtras> } | null>(null)
   const warmNext = useRef<((event: NativeProgress) => void) | null>(null)
   const preloader = useMemo(() => sourcePreloader(catalogAddons), [catalogAddons, playbackScope])
@@ -463,6 +464,7 @@ export default function App() {
     setInvitation(invite => invite?.code ? {code:invite.code} : null)
     bindCircle(undefined)
     setCircles(previous => previous?.invite ? { invite: previous.invite } : null)
+    setAdvancing(false)
     warmNext.current = null
     warmed.current = null
     ++sourceSequence.current
@@ -965,10 +967,11 @@ export default function App() {
     return () => window.removeEventListener('primio:back', back)
   }, [tv,onboarding,profileGate,profileLocked,selected,pluginPage,tab,lumio])
   useEffect(() => {
-    if (tv || !lumio || selected || playback) return
+    if (tv || (!lumio && !selected) || playback) return
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat ||
-        document.querySelector('dialog[open],.choice-options')) return
+        (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches('input,textarea,select'))) ||
+        document.querySelector('dialog[open],.choice-options,.movie-peek,[role=menu]:not([hidden])')) return
       e.preventDefault()
       backAction.current()
     }
@@ -1379,7 +1382,7 @@ export default function App() {
   async function chooseSources(
     meta: Meta,
     id?: string,
-    preferredAddon?: string,
+    advance = false,
     forcePicker = false,
     party?: Room,
     partner?:string,soloApproved=false,fromDevice=false,
@@ -1393,7 +1396,7 @@ export default function App() {
       setSolo({
         name:buddy.name,
         cancel:()=>{setSolo(undefined);releaseRoom()},
-        continue:()=>{setSolo(undefined);void chooseSources(meta,id,preferredAddon,forcePicker,party,undefined,true,fromDevice)}
+        continue:()=>{setSolo(undefined);void chooseSources(meta,id,advance,forcePicker,party,undefined,true,fromDevice)}
       })
       return
     }
@@ -1401,8 +1404,11 @@ export default function App() {
     if (party?.participants?.some(p => p.id === party?.me && p.state !== "choosing")) {
       void partyRequest(token,"choosing",{code:party.code, epoch:party.epoch}).catch(() => {})
     }
-    const group = !fromDevice && !party && !partner && !forcePicker && !preferredAddon && boundCircle?.owner && token && !expired ? boundCircle : undefined
+    const automatic = advance && !forcePicker && !party
+    const previousSession = automatic && isAndroid() ? currentPlayback.current?.sessionId : undefined
+    const group = !fromDevice && !party && !partner && !forcePicker && !advance && boundCircle?.owner && token && !expired ? boundCircle : undefined
     if (group && startingCircle.current) return
+    setAdvancing(automatic)
     setSourceTarget({ meta, id: id ?? meta.id, party,partner })
     setSourceList([])
     setSourceGroups([])
@@ -1449,6 +1455,8 @@ export default function App() {
       const videoId = id
       const saved = state.settings.sourcePreferences?.find(p =>
         p.contentId === meta.type + ':' + meta.id && p.videoId === videoId)
+      const preferred = saved ?? (automatic ? state.settings.sourcePreferences?.find(p =>
+        p.contentId === meta.type + ':' + meta.id) : undefined)
       let early: Promise<boolean> | undefined
       const pool = { items: [] as Stream[], completed: Promise.resolve([] as Stream[]) }
       sourcePool.current = pool
@@ -1459,10 +1467,14 @@ export default function App() {
         const ordered = result.groups.flatMap(group => equivalentSources(rankSources(result.items.filter(s => s.addonKey === group.key), plugins), state.settings, meta).items)
         setSourceList(health.rank(ordered))
         setSourceLoading(result.pending > 0)
-        if (!party && !forcePicker && !early && saved?.fingerprint && !saved.failedAt &&
-            result.groups.some(g => matchesProvider(g.key,saved.provider) && !g.pending && !g.failed) &&
-            !result.groups.some(g => matchesProvider(g.key,saved.provider) && g.pending)) {
-          early = previouslyUsedSource(ordered, state.settings, meta, videoId).then(async stream => {
+        // The current provider can be ready long before the other addons. Honour
+        // an exact per-episode choice first and keep the full pool for recovery.
+        if (!party && !forcePicker && !early && preferred?.fingerprint && !preferred.failedAt &&
+            result.groups.some(g => matchesProvider(g.key,preferred.provider) && !g.pending && !g.failed) &&
+            !result.groups.some(g => matchesProvider(g.key,preferred.provider) && g.pending)) {
+          const candidate = saved ? previouslyUsedSource(ordered, state.settings, meta, videoId)
+            : Promise.resolve(equivalentSources(ordered, state.settings, meta).equivalent)
+          early = candidate.then(async stream => {
             if (!stream || seq!==sourceSequence.current || !await health.mayAutoplay(stream) || seq !== sourceSequence.current || launchLock.current) return false
             await play(stream, { meta, id: videoId, party,partner })
             return true
@@ -1472,7 +1484,7 @@ export default function App() {
       pool.completed = request.then(result => result.items, () => [])
       const [r, fullMeta] = await Promise.all([
         request,
-        isGrouped(meta) || meta.shuffleEpisode || meta.videos?.length && isAnime(meta) || meta.logo && (meta.type === 'movie' || meta.videos?.length) ? Promise.resolve(meta) : metadata(catalogAddons, meta),
+        isGrouped(meta) || meta.shuffleEpisode || meta.videos?.length && (automatic || isAnime(meta)) || meta.logo && (meta.type === 'movie' || meta.videos?.length) ? Promise.resolve(meta) : metadata(catalogAddons, meta),
       ])
       if (seq !== sourceSequence.current) return
       if (early && await early) return
@@ -1487,7 +1499,7 @@ export default function App() {
       const nextStream = forcePicker || failedSource || party
         ? undefined
         : ((await previouslyUsedSource(ranked, state.settings, meta, id)) ??
-          (preferredAddon || fromDevice ? matching.equivalent : undefined) ??
+          (advance || fromDevice ? matching.equivalent : undefined) ??
           (fromDevice ? ranked.find(stream=>stream.url) : undefined))
       if (seq !== sourceSequence.current) return
       if (nextStream && await health.mayAutoplay(nextStream)) {
@@ -1505,7 +1517,13 @@ export default function App() {
     } catch (e) {
       if (seq === sourceSequence.current) setSourceError(message(e))
     } finally {
-      if (seq === sourceSequence.current) setSourceLoading(false)
+      if (seq === sourceSequence.current) {
+        setSourceLoading(false)
+        setAdvancing(false)
+        // play() consumes the sequence on success. Only a genuine fallback
+        // should uncover the picker underneath the previous Android player.
+        if (previousSession) void invoke('update_media', { session: previousSession, releaseEpisode: true }).catch(() => {})
+      }
     }
   }
   async function createWatchCollection(plugin: PrimioPlugin, order = defaultWatchOrder(plugin), open = true) {
@@ -1644,7 +1662,7 @@ export default function App() {
         participants: undefined, waiting: true }
       void partyRequest(token, 'status', {code: party.code}).then(snapshot => {
         if (sequence !== sourceSequence.current || playbackScope !== previousPlaybackScope.current) return
-        void chooseSources(current.meta, snapshot.videoId, current.stream.addonName, false,
+        void chooseSources(current.meta, snapshot.videoId, true, false,
           {...snapshot, advertise:party.advertise})
       }, () => {
         if (sequence === sourceSequence.current && playbackScope === previousPlaybackScope.current)
@@ -1655,7 +1673,7 @@ export default function App() {
     void chooseSources(
       current.meta,
       event.requestedVideoId,
-      event.autoPlay ? current.stream.addonName : undefined,
+      !!event.autoPlay && event.requestedVideoId !== current.videoId,
       !event.autoPlay,
       party,current.partner,
     )
@@ -1753,10 +1771,19 @@ export default function App() {
             if (!allowed || !current() || p.closed) return
             const warmKey=crypto.randomUUID?.()
             warmed.current = { warmKey, key: extrasKey(id), at: Date.now(), extras: prepare(id) }
-            const result=await preloader.prepare(target.meta.type,id,nextEpisodeTtl)
-            if(!warmKey||!current()||smart.now.current.next||result.failed||resumePosition(state.progress,target.meta.type,id)>0)return
-            const s=equivalentSources(rank(result.items),remembered,target.meta).equivalent
-            if(s&&measurable(s)&&!health.inspect(s).failed&&warmed.current?.warmKey===warmKey){
+            const result=await preloader.prepare(target.meta.type,id,nextEpisodeTtl,true)
+            if (!current() || p.closed || warmed.current?.warmKey !== warmKey) return
+            const saved = remembered.sourcePreferences?.find(choice =>
+              choice.contentId === target.meta.type + ':' + target.meta.id && choice.videoId === id)
+            if (saved?.failedAt) return
+            const ranked = rank(result.items)
+            const s = await previouslyUsedSource(ranked, remembered, target.meta, id) ??
+              equivalentSources(ranked, remembered, target.meta).equivalent
+            // The preloader retains the Stream instance. Its probe is shared
+            // with autoplay, including a tap while the check is still running.
+            if (!s || !measurable(s) || !await health.mayAutoplay(s)) return
+            if (warmKey && current() && !p.closed && !smart.now.current.next && warmed.current?.warmKey === warmKey &&
+                resumePosition(state.progress,target.meta.type,id) <= 0) {
               await invoke('warm_episode',{url:s.url,key:warmKey})
             }
           }).catch(()=>{})
@@ -1771,6 +1798,8 @@ export default function App() {
           playerExtra: JSON.stringify({
             theme: resolveTheme(plugins, state.settings.oledAccent),
             mediaSession,
+            allowEpisodeHandoff: !!queue.nextVideoId && !!p.sessionId && !external && !target.party && !target.partner &&
+              !access.controlled && !guest && !family.pair(target.meta) && !target.meta.shuffleEpisode,
             canTransfer: !!token && online && !expired && !tv && !target.party && !target.partner && !access.controlled && !guest,
             canCast: !tv && !target.party && !target.partner && !access.controlled && !guest &&
               !Object.keys(stream.behaviorHints?.proxyHeaders?.request ?? {}).length,
@@ -1831,6 +1860,7 @@ export default function App() {
       }
       sourceResume.current = null
       ++sourceSequence.current
+      setAdvancing(false)
       setSourceLoading(false)
       setSourceTarget(null)
     } catch (e) {
@@ -2446,6 +2476,9 @@ export default function App() {
   useEffect(() => { if (page !== 'home') setDockOpen(false) }, [page])
   const visitedPages = useRef(new Set<string>())
   const pageScroll = useRef(new Map<string, number>())
+  const lumioFocus = useRef(new Map<string, HTMLElement>())
+  useEffect(() => { lumioFocus.current.clear() }, [playbackScope])
+
   const previousPage = useRef<typeof page | null>(null)
   const screenKey =
     state.activeProfileId +
@@ -2470,6 +2503,8 @@ export default function App() {
     const scroller = isDesktop() ? document.querySelector<HTMLElement>('.page-slide') : null
     const initial = previousPage.current === null
     const backToHome = page === 'home' && previousPage.current === 'detail'
+    const returning = previousPage.current === 'detail' || previousPage.current === 'lumio'
+    const origin = !tv && returning ? lumioFocus.current.get(screenKey) : undefined
     previousPage.current = page
     const top = backToHome && !tv ? 0 : (pageScroll.current.get(screenKey) ?? 0)
     const restore = () => {
@@ -2479,6 +2514,13 @@ export default function App() {
     // The first page is already at its origin. Writing scrollTop during mount
     // forces layout before the native shell has even attached its classes.
     if (!initial) restore()
+    if (origin && (page === 'home' || page === 'lumio')) {
+      lumioFocus.current.delete(screenKey)
+      const fallback = page === 'home' ? '.lumio .lumio-tile' : '.lumio-page:not([hidden]) .back-button'
+      const target = origin.isConnected && !origin.closest('[hidden],[inert]') && !origin.matches(':disabled')
+        ? origin : pageRef.current?.querySelector<HTMLElement>(fallback)
+      target?.focus({ preventScroll: true })
+    }
     const frame = initial ? undefined : requestAnimationFrame(restore)
     const target = scroller ?? window
     const remember = () => {
@@ -2669,8 +2711,6 @@ export default function App() {
           movies={category==='movie'&&!pluginCatalogs.length?catalogue:undefined}
           moviesLoading={category==='movie' && (busy || addonsLoading)}
           ratings={state.settings.ratings}
-          chatScope={isTauri() ? playbackScope : undefined}
-          configureChat={() => navigate('integrations')}
           addons={catalogAddons}
           library={state.library}
           progress={state.progress}
@@ -2686,6 +2726,13 @@ export default function App() {
               },
             }))
           }
+          onRestore={m => setState(s => ({
+            ...s,
+            settings: {
+              ...s.settings,
+              dismissedRecommendations: s.settings.dismissedRecommendations?.filter(key => key !== m.type + ':' + m.id),
+            },
+          }))}
           renderItem={posterWithActions}
           onExplore={() => {
             navigate('explore')
@@ -2727,26 +2774,8 @@ export default function App() {
       <section className="page-content">
         <div className="search-toolbar">
         <div className="search-completion">
-          <div className="search-box">
-            <Search />
-            <input
-              placeholder={t('Films, séries, envies…')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label={t('Rechercher un titre')}
-            />
-            {query && (
-              <button
-                className="icon"
-                aria-label={t('Effacer la recherche')}
-                onClick={() => setQuery('')}
-              >
-                <X />
-              </button>
-            )}
-            <VoiceSearch onResult={setQuery} />
-          </div>
           <SearchSuggestions
+            choice={catalogChoice}
             category={animeFilter ? 'anime' : kind}
             filters={{ ...discoveryFilters, ...(genre ? { genre } : {}) }}
             query={query}
@@ -2781,7 +2810,7 @@ export default function App() {
             label={t('Catalogue')}
             value={seasonal ? 'seasonal' : catalogChoice}
             options={[
-              ['all', t('Tous')],
+              ['all', t('Catalogue')],
               ...(animeFilter ? [['seasonal', t('Par saison')] as [string, string]] : []),
               ...Array.from(
                 new Map(
@@ -2817,7 +2846,7 @@ export default function App() {
               seasonal
                 ? seasonOptions()
                 : [
-                    ['', t('Tous')],
+                    ['', t('Genre')],
                     ...Array.from(
                       new Set(
                         catalogTargets(
@@ -3006,6 +3035,8 @@ export default function App() {
         data-page={page}
         ref={pageRef}
         onClickCapture={event => {
+          const origin = (event.target as Element).closest<HTMLElement>('.lumio-tile, .lumio-page .poster')
+          if (!tv && origin && event.currentTarget.contains(origin)) lumioFocus.current.set(screenKey, origin)
           posterOrigin.current = event.detail ? (event.target as Element).closest('.poster')?.querySelector('.media-image')?.getBoundingClientRect() ?? null : null
         }}
         inert={!ready || onboarding || profileGate || profileLocked}
@@ -3025,17 +3056,17 @@ export default function App() {
           </main>
         ))}
         {selected ? (
-          <main key={screenKey} className="detail feature-detail" data-format={selected.videos?.length?'series':'movie'} data-section={detailSection}>
+          <main key={screenKey} className="detail feature-detail" data-tablet={tabletDetails || undefined} data-format={selected.videos?.length?'series':'movie'} data-section={detailSection}>
             <div className="detail-art">
               <MediaImage key={screenKey} src={selected.background ?? selected.poster} fallback={selected.poster} eager retain />
               {!isDesktop() && <div className="detail-toolbar">
                 <button className="icon glass back-button" aria-label={t('Retour')} title={t('Retour')} onClick={goBack}>
                   <ArrowLeft />
                 </button>
-                {trailerUrl(selected) && <button className="icon detail-trailer" title={t('Regarder la bande-annonce')} aria-label={t('Regarder la bande-annonce')}
+                {!wideDetails && trailerUrl(selected) && <button className="icon detail-trailer" title={t('Regarder la bande-annonce')} aria-label={t('Regarder la bande-annonce')}
                   onClick={()=>showTrailer(selected)}><TrailerIcon aria-hidden="true" size={21}/><span>{t('Bande-annonce')}</span></button>}
                 {!selected.videos?.length && <button className="icon glass detail-download" aria-label={t('Télécharger')} onClick={() => chooseSources(selected, undefined, undefined, true)}><Download /></button>}
-                <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
+                {!wideDetails && <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>}
               </div>}
             </div>
             <section className="detail-copy">
@@ -3107,7 +3138,7 @@ export default function App() {
                   <span>{t(saved(selected) ? 'Dans ma liste' : 'Ma liste')}</span>
                   {saved(selected) && <span className="compact-label">{t('Ma liste')}</span>}
                 </button>
-                {isDesktop()&&<>
+                {wideDetails&&<>
                 <button className="icon glass detail-more" aria-label={t('Options')} onClick={() => setDetailActions(true)}><Ellipsis /></button>
                 {trailerUrl(selected) && <button className="icon detail-trailer" title={t('Regarder la bande-annonce')} aria-label={t('Regarder la bande-annonce')}
                   onClick={()=>showTrailer(selected)}>
@@ -3123,7 +3154,7 @@ export default function App() {
                     <button key={key} className={'section-'+key} aria-pressed={detailSection===key}
                       onClick={()=>setDetailSection(key)}>{label}</button>)}
                 </nav>
-                {isDesktop() && (detailSection==='main'?watchControls:<NextAir meta={selected}/>)}
+                {wideDetails && (detailSection==='main'?watchControls:<NextAir meta={selected}/>)}
 
               </div>
             </section>
@@ -3148,7 +3179,7 @@ export default function App() {
               <ContentLogo src={selected.logo} title={selected.name} />
               <DuoButton key={'DuoButton:'+playbackScope} family={family} state={state} m={selected} unlock={profilePins.unlock} play={(partner,id)=>{setDetailActions(false);void chooseSources(selected,id,undefined,false,undefined,partner)}}/>
               <TasteButtons meta={selected} settings={state.settings} change={settings=>setState(s=>({...s,settings}))}/>
-              {!isDesktop() && watchControls}
+              {!wideDetails && watchControls}
               {trailerUrl(selected) && <button className="detail-action" onClick={() => {
                 setDetailActions(false)
                 showTrailer(selected)
@@ -3848,7 +3879,8 @@ export default function App() {
       {ready && !onboarding && !profileGate && !profileLocked && (
         <Navigation connectTv={!tv && !guest && isAndroid() ? connectTv : undefined} tv={tv} circleName={boundCircle?.name} search={()=>setQuickSearch('')} quickAccess={()=>setDockOpen(true)} circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
-      {unlocked && !tv && isTauri() && !dockOpen && quickSearch === null && !sourceTarget && !invitation && !circles && !authOpen &&
+      {unlocked && !tv && isTauri() && !['settings','options','integrations','player','subtitles','diagnostics','account','addons','plugins','downloads','history'].includes(page) &&
+        !dockOpen && quickSearch === null && !sourceTarget && !invitation && !circles && !authOpen &&
         <ChatButton key={'conversation:'+playbackScope} state={state} scope={playbackScope} enriched={libraryMetas}
           items={searchItems} open={m=>void details(m)} search={setQuickSearch} configure={()=>navigate('integrations')}/>}
       {unlocked && token && !expired && boundCircle && !circles && !sourceTarget && !invitation && !playback &&
@@ -3971,7 +4003,7 @@ export default function App() {
           }
         />
       )}
-      {sourceTarget && (
+      {sourceTarget && !advancing && (
         <Dialog className="source-dialog"
           title={sourceTarget.party ? stage ? 'Primio WatchParty' : 'Watch Party · '+t('Choisir une source') : t('Choisir une source')}
           onClose={() => {
@@ -3996,65 +4028,45 @@ export default function App() {
               {resumeAt > 0 && <small>{t('Reprise à {time}', { time: Math.floor(resumeAt / 60) + ':' + String(resumeAt % 60).padStart(2, '0') })}</small>}
             </div>
           </div>
-          {launching && (
-            <div className="loading source-loading" role="status">
-              <LoaderCircle />
-              {t('Préparation de la source…')}
-            </div>
-          )}
-          {sourceLoading && (
-            <div className="loading source-loading" role="status">
-              <LoaderCircle /> {t('Recherche des sources…')}
-            </div>
-          )}
-          {(
-            <>
-              {sourceError && (
-                <p role="status" className="muted">
-                  {sourceError}
-                </p>
-              )}
-              {(sourceList.length > 0 || sourceLoading) ? (
-                <Sources
-                  key={sourceTarget.id}
-                  items={sourceList} inspect={health.inspect}
-                  resume={resumeAt > 0}
-                  onCancel={() => {
-                    if (sourceTarget.party) void partyRequest(token,'leave',{code:sourceTarget.party.code}).catch(() => {})
-                    ++sourceSequence.current
-                    preloader.cancel()
-                    sourceResume.current = null
-                    setSourceTarget(null)
-                  }}
-                  groups={sourceGroups}
-                  loading={sourceLoading}
-                  filters={state.settings.sourceFilters}
-                  onFiltersChange={(sourceFilters) =>
-                    setState((s) => ({ ...s, settings: { ...s.settings, sourceFilters } }))
-                  }
-                  busy={launching}
-                  onPlay={stream=>{if(sourceTarget.party && sourceTarget.party.started!==undefined&& !sourceTarget.party.started)setStage({code:sourceTarget.party.code,stream});else void play(stream)}}
-                  onDownload={downloadSource}
-                  onCast={
-                    !sourceTarget.party && !family.limit && !sourceTarget.partner && family.loaded && isTauri()
-                      ? (stream) => {
-                          ++sourceSequence.current
-                          setSourceLoading(false)
-                          setCastTarget({
-                            meta: sourceTarget.meta,
-                            videoId: sourceTarget.id,
-                            stream,
-                            position:
-                              findProgress(state.progress, sourceTarget.meta.type, sourceTarget.id)
-                                ?.position ?? 0,
-                            profileId: state.activeProfileId,
-                          })
-                          setSourceTarget(null)
-                        }
-                      : undefined
-                  }
-                />
-              ) : (
+            <Sources
+              key={sourceTarget.id}
+              items={sourceList} inspect={health.inspect} error={sourceError}
+              resume={resumeAt > 0}
+              onCancel={() => {
+                if (sourceTarget.party) void partyRequest(token,'leave',{code:sourceTarget.party.code}).catch(() => {})
+                ++sourceSequence.current
+                preloader.cancel()
+                sourceResume.current = null
+                setSourceTarget(null)
+              }}
+              groups={sourceGroups}
+              loading={sourceLoading}
+              filters={state.settings.sourceFilters}
+              onFiltersChange={(sourceFilters) =>
+                setState((s) => ({ ...s, settings: { ...s.settings, sourceFilters } }))
+              }
+              busy={launching}
+              onPlay={stream=>{if(sourceTarget.party && sourceTarget.party.started!==undefined&& !sourceTarget.party.started)setStage({code:sourceTarget.party.code,stream});else void play(stream)}}
+              onDownload={downloadSource}
+              onCast={
+                !sourceTarget.party && !family.limit && !sourceTarget.partner && family.loaded && isTauri()
+                  ? (stream) => {
+                      ++sourceSequence.current
+                      setSourceLoading(false)
+                      setCastTarget({
+                        meta: sourceTarget.meta,
+                        videoId: sourceTarget.id,
+                        stream,
+                        position:
+                          findProgress(state.progress, sourceTarget.meta.type, sourceTarget.id)
+                            ?.position ?? 0,
+                        profileId: state.activeProfileId,
+                      })
+                      setSourceTarget(null)
+                    }
+                  : undefined
+              }
+              empty={
                 <Empty
                   title={t('Pas encore de source')}
                   action={
@@ -4071,9 +4083,8 @@ export default function App() {
                 >
                   {t('Vos addons n’ont retourné aucun lien pour ce titre.')}
                 </Empty>
-              )}
-            </>
-          )}
+              }
+            />
           </>}
         </Dialog>
       )}

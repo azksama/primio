@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { openingPolicy } from './platform'
 import './opening.css'
@@ -7,6 +8,25 @@ import './opening.css'
 let reveal: ((skip: boolean) => void) | undefined
 export function revealOpening(skip: boolean) {
   reveal?.(skip)
+}
+
+// The native flag survives landscape system bars reducing the visible height
+// below 600 dp. A narrow split-screen window still uses the phone controls.
+function subscribeSize(refresh: () => void) {
+  window.addEventListener('resize', refresh)
+  window.addEventListener('primio:tablet', refresh)
+  return () => {
+    window.removeEventListener('resize', refresh)
+    window.removeEventListener('primio:tablet', refresh)
+  }
+}
+function tabletWindow() {
+  const root = document.documentElement
+  return root.classList.contains('native-android') && innerWidth >= 600 &&
+    (root.classList.contains('android-tablet') || innerHeight >= 600)
+}
+export function useTabletWindow() {
+  return useSyncExternalStore(subscribeSize, tabletWindow)
 }
 
 export function prepareOpening() {
@@ -71,7 +91,10 @@ export function prepareOpening() {
   window.addEventListener('pagehide', close)
   reduced.addEventListener('change', close)
   void openingPolicy().then(value => {
-    if (value?.tablet) document.documentElement.classList.add('android-tablet')
+    if (value?.tablet) {
+      document.documentElement.classList.add('android-tablet')
+      window.dispatchEvent(new Event('primio:tablet'))
+    }
     if (!value?.play) return close()
     policy = value
     start()

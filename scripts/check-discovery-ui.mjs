@@ -61,7 +61,7 @@ try {
   await page.screenshot({ path: output + '/mobile-random.png' })
   await page.locator('.search-filter-toggle').click()
   await goTo(page, 'Explore')
-  const search = page.getByRole('textbox', { name: 'Search for a title', exact: true })
+  const search = page.getByRole('combobox', { name: 'Search for a title', exact: true })
   await search.fill('QA')
   await expect(page.locator('.search-suggestions')).toBeVisible()
   await page.getByRole('button', { name: 'Close suggestions' }).click()

@@ -22,7 +22,7 @@ export function sourcePreloader(addons: Addon[]) {
   let active:AbortController|undefined
   function cancel(){active?.abort();active=undefined}
   function clear(){pending?.controller.abort();pending=undefined}
-  function prepare(type: string, id: string, ttl=60_000) {
+  function prepare(type: string, id: string, ttl=60_000, keepPartial=false) {
     const key = JSON.stringify([type, id])
     if (pending?.key === key && Date.now() - pending.at < pending.ttl) return pending.result
     clear()
@@ -38,7 +38,7 @@ export function sourcePreloader(addons: Addon[]) {
     }
     pending = slot
     void slot.result.then(result => {
-      if (pending === slot && (result.failed || !result.items.length)) pending = undefined
+      if (pending === slot && (!result.items.length || (result.failed && !keepPartial))) pending = undefined
     }).catch(() => { if (pending === slot) pending = undefined })
     return slot.result
   }

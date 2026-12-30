@@ -114,7 +114,13 @@ impl Wide {
         }
     }
 }
+enum Replacement {
+    AwaitStart,
+    Opening,
+}
+
 struct Player {
+    replacement: Option<Replacement>,
     wide: Option<Wide>,
     mpv: Mpv,
     _surface: GlobalRef,
@@ -327,6 +333,7 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
         mpv.command("loadfile", &[url]).map_err(|e| e.to_string())?;
         // Subtitles are added on file-loaded, when libmpv has an active file.
         let player = Box::new(Player {
+            replacement: None,
             wide: (o["ultrawide"] == true).then(Wide::default),
             mpv,
             _surface: surface,
@@ -400,6 +407,36 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCommand(
             }
             return Ok(());
         }
+        if name == "primio-next" {
+            // Only PlayerLaunch can issue this after the ordinary play_media
+            // validation. No provider headers or party are carried across.
+            let p = unsafe { &mut *(handle as *mut Player) };
+            let url = args.get(1).ok_or("Missing episode")?;
+            if !p.loaded || p.party.is_some() || p.replacement.is_some() {
+                return Err("Invalid episode transition".into());
+            }
+            p.mpv
+                .set_property("start", "0")
+                .map_err(|e| e.to_string())?;
+            p.mpv
+                .command("loadfile", &[url.as_str(), "replace"])
+                .map_err(|e| e.to_string())?;
+            p.replacement = Some(Replacement::AwaitStart);
+            p.last_error = None;
+            p.loaded = false;
+            p.ended = false;
+            p.position = 0.0;
+            p.duration = 0.0;
+            p.chapters_read = false;
+            p.tracks_due = std::time::Instant::now();
+            p.next_info = p.tracks_due;
+            p.info = Value::Null;
+            let _ = p.mpv.set_property("sub-delay", 0.0);
+            let _ = p.mpv.set_property("secondary-sub-visibility", false);
+            p.sync = (p.features["syncCues"] == true).then(crate::media_tools::Alignment::default);
+            let _ = p.mpv.set_property("pause", false);
+            return Ok(());
+        }
         if !["seek", "cycle", "set", "sub-add"].contains(&name.as_str()) {
             return Err("Commande refusée".into());
         }
@@ -444,6 +481,26 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
             let Some(event) = p.mpv.wait_event(0.0) else {
                 break;
             };
+            // Drain the previous file's queued EOF, error and restart events
+            // before accepting any state for the replacement.
+            if p.replacement.is_some() {
+                use libmpv2::events::Event;
+                match event {
+                    Ok(Event::StartFile) => p.replacement = Some(Replacement::Opening),
+                    Ok(Event::FileLoaded) => {
+                        p.replacement = None;
+                        p.loaded = true;
+                    }
+                    Ok(Event::EndFile(libmpv2::mpv_end_file_reason::Error))
+                        if matches!(p.replacement, Some(Replacement::Opening)) =>
+                    {
+                        p.replacement = None;
+                        p.last_error = Some("Impossible de lire cette source.".into());
+                    }
+                    _ => {}
+                }
+                continue;
+            }
             match event {
                 Ok(
                     libmpv2::events::Event::FileLoaded | libmpv2::events::Event::PlaybackRestart,
@@ -462,6 +519,12 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
                 }
                 _ => {}
             }
+        }
+        if p.replacement.is_some() {
+            return env
+                .new_string("{}")
+                .map(|s| s.into_raw())
+                .unwrap_or(std::ptr::null_mut());
         }
         if let Ok(value) = p.mpv.get_property::<f64>("duration") {
             if value.is_finite() && value > 0.0 {

@@ -24,7 +24,7 @@
 :root[data-material='neumorphic'] :is(.addon-card, .profile-card, .integration-card, .account-card, .onboarding-card, .random-pick, .metadata-settings) {
   border-radius: var(--plugin-radius);
 }
-:root[data-material='neumorphic'] :is(.primary, .secondary, .icon, .chips button, .plugin-filters button, .collection-icon-picker button, .recommendation-moods button, .advanced-discover summary, .discovery-toggle, .random-draw, .onboarding-symbol) {
+:root[data-material='neumorphic'] :is(.primary, .secondary, .icon, .chips button, .plugin-filters button, .collection-icon-picker button, .advanced-discover summary, .discovery-toggle, .random-draw, .onboarding-symbol) {
   background: var(--neo-face);
   border-color: transparent;
   box-shadow: var(--neo-control);
@@ -38,8 +38,8 @@
 :root[data-material='neumorphic'] :is(.primary, .secondary, .advanced-discover summary, .random-draw, .choice-options, .search-suggestions, dialog) {
   border-radius: var(--plugin-radius);
 }
-:root[data-material='neumorphic'] :is(.primary, .secondary, .icon, .chips button, .plugin-filters button, .collection-icon-picker button, .recommendation-moods button, .random-draw):active:not(:disabled),
-:root[data-material='neumorphic'] :is(.chips .selected, .chips [aria-pressed='true'], .plugin-filters [aria-pressed='true'], .collection-icon-picker [aria-pressed='true'], .recommendation-moods [aria-pressed='true'], .store-actions [aria-pressed='true']) {
+:root[data-material='neumorphic'] :is(.primary, .secondary, .icon, .chips button, .plugin-filters button, .collection-icon-picker button, .random-draw):active:not(:disabled),
+:root[data-material='neumorphic'] :is(.chips .selected, .chips [aria-pressed='true'], .plugin-filters [aria-pressed='true'], .collection-icon-picker [aria-pressed='true'], .store-actions [aria-pressed='true']) {
   background: var(--surface);
   box-shadow: var(--neo-inset);
   color: var(--accent);
@@ -72,7 +72,7 @@
   color: var(--accent);
 }
 :root[data-material='neumorphic'] .bottom-nav button:not(.active) { background: transparent; }
-:root[data-material='neumorphic'] :is(.chips, .plugin-filters, .recommendation-moods) {
+:root[data-material='neumorphic'] :is(.chips, .plugin-filters) {
   padding: 8px;
   margin-inline: -8px;
   gap: 12px;
@@ -151,7 +151,6 @@
 :root[data-material='neumorphic'] .continue-card progress::-webkit-progress-bar { background: var(--surface); box-shadow: var(--neo-inset); border-radius: 8px; }
 :root[data-material='neumorphic'] .continue-card progress::-webkit-progress-value { background: var(--accent); border-radius: 8px; }
 :root[data-material='neumorphic'] .continue-card progress::-moz-progress-bar { background: var(--accent); border-radius: 8px; }
-:root[data-material='neumorphic'] .recommendation-dismiss { background: var(--surface); color: var(--muted); box-shadow: var(--neo-control); }
 :root[data-material='neumorphic'] .poster-selection { background: var(--surface); color: var(--text); box-shadow: var(--neo-inset); backdrop-filter: none; }
 :root[data-material='neumorphic'] .is-selected .poster-selection { background: var(--accent); color: var(--neo-on-accent); box-shadow: none; }
 :root[data-material='neumorphic'] .calendar-grid button { border-radius: 14px; }

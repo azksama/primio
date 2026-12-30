@@ -1,12 +1,10 @@
 import { ratedTitles, type PersonalRating } from './profile-media'
 import { rankForProfile,hiddenByProfile } from './taste'
 import { later,readTaste,useExposure,type Signal } from './taste-memory'
-import { Clock3 } from 'lucide-react'
 import { Why } from './taste-controls'
-import { ChatPicks } from './chatgpt'
+import { RecommendationFilters } from './recommendation-menu'
 import { groupAnimeCards } from './anime-seasons'
 import { t } from './i18n'
-import { ThumbsDown } from './icons'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { allowMotion } from './motion'
@@ -110,8 +108,6 @@ type Props = {
   moviesLoading?: boolean
   ratings?: PersonalRating[]
   heading?: string
-  chatScope?: string
-  configureChat?: () => void
   category: string
   addons: Addon[]
   library: UserState['library']
@@ -119,6 +115,7 @@ type Props = {
   dismissed: string[]
   opinions?: UserState['settings']['opinions']
   onDismiss: (m: Meta,key?:string) => void
+  onRestore: (m: Meta) => void
   renderItem: (m: Meta, why?:()=>void) => ReactNode
   onExplore: () => void
 }
@@ -130,8 +127,7 @@ export function Recommendations(props: Props) {
   )
 }
 function RecommendationShelf({
-  scope,chatScope,
-  configureChat,
+  scope,
   category,
   ratings,
   heading,
@@ -140,7 +136,7 @@ function RecommendationShelf({
   library,
   progress,
   dismissed,
-  opinions,onDismiss,
+  opinions,onDismiss,onRestore,
   renderItem,
   onExplore,
 }: Props) {
@@ -150,16 +146,34 @@ function RecommendationShelf({
     [mood, setMood] = useState('similar')
   const [signals,remember]=useState<Signal[]>([])
   const [minutes,setMinutes]=useState(0)
-  const [paused,setPaused]=useState<string>()
+  const [undo, setUndo] = useState<{ kind: 'pause' | 'dismiss'; meta: Meta }>()
+  const undoButton = useRef<HTMLButtonElement>(null)
+  const restoring = useRef<string | null>(null)
   const [saveError,failed]=useState(false)
   useEffect(()=>{
     let active=true
     void readTaste(scope).then(v=>{if(active)remember(v)})
     return()=>{active=false}
   },[scope])
-  function postpone(key:string,delay:number){
+  async function postpone(meta: Meta, delay: number) {
     failed(false)
-    void later(scope,key,delay).then(()=>readTaste(scope)).then(rows=>{remember(rows);setPaused(delay?key:undefined)}).catch(()=>failed(true))
+    try {
+      await later(scope, collectionKey(meta), delay)
+      remember(await readTaste(scope))
+      setUndo(delay ? { kind: 'pause', meta } : undefined)
+    } catch {
+      restoring.current = null
+      failed(true)
+    }
+  }
+  function restore() {
+    if (!undo) return
+    restoring.current = collectionKey(undo.meta)
+    if (undo.kind === 'pause') void postpone(undo.meta, 0)
+    else {
+      onRestore(undo.meta)
+      setUndo(undefined)
+    }
   }
   const busy = animePool?.busy ?? (loading || !!moviesLoading)
   const historyKey = JSON.stringify(progress.map((p) => [p.id, p.type, p.position > 0, p.watched]))
@@ -261,9 +275,21 @@ function RecommendationShelf({
     return { ranked, currentMood, sharedCast }
   }, [library, seeds, ratings, dismissed, animePool?.items, items, mood, progress, opinions, signals, minutes, minute])
   const railRef=useExposure(scope,ranked.map(v=>collectionKey(v.meta)).join('|'))
-  if (!busy && !ranked.length&&!paused&&!minutes) return null
+  // Keep the keyboard and remote in this shelf when the focused card disappears.
+  useEffect(() => {
+    const key = restoring.current
+    restoring.current = null
+    if (document.activeElement !== document.body) return
+    if (undo) undoButton.current?.focus({ preventScroll: true })
+    else if (key) {
+      const row = railRef.current
+      const tile = Array.from(row?.children ?? []).find(el => el.getAttribute('data-taste-key') === key)
+      tile?.querySelector<HTMLButtonElement>('.recommendation-more')?.focus({ preventScroll: true })
+    }
+  }, [undo, railRef])
+  if (!busy && !ranked.length && !minutes && !undo) return null
   return (
-    <section className="shelf">
+    <section className="shelf for-you">
       <div className="section-head">
         <h2>
           {heading ||
@@ -275,38 +301,16 @@ function RecommendationShelf({
                   : 'Séries pour vous',
             )}
         </h2>
-        <div className="shelf-links">
-          {chatScope && configureChat && (
-            <ChatPicks
-              scope={chatScope}
-              seeds={seeds}
-              options={ranked.map((entry) => entry.meta)}
-              renderItem={m=>renderItem(m)}
-              configure={configureChat}
-            />
-          )}
-          <button onClick={onExplore}>{t('Tout voir')}</button>
-        </div>
+        <RecommendationFilters mood={currentMood} setMood={setMood} sharedCast={sharedCast}
+          minutes={minutes} setMinutes={setMinutes} />
+        <button className="recommendation-all" onClick={onExplore} aria-label={t('Tout voir')}>
+          <span>{t('Tout voir')}</span><ChevronRight size={18} />
+        </button>
       </div>
-      <div className="recommendation-moods" role="group" aria-label={t('Votre envie')}>
-        {[
-          ['similar', 'Même ambiance'],
-          ['darker', 'Plus sombre'],
-          ['funnier', 'Plus drôle'],
-          ['shorter', 'Plus court'],
-          ['explore', 'Hors de mes habitudes'],
-          ...(sharedCast ? [['cast', 'Acteurs en commun']] : []),
-        ].map(([v, l]) => (
-          <button key={v} aria-pressed={v === currentMood} onClick={() => setMood(v)}>
-            {t(l)}
-          </button>
-        ))}
-        <select className="time-budget" aria-label={t('Temps disponible')} value={minutes} onChange={e=>setMinutes(Number(e.target.value))}>
-          <option value="0">{t('Temps disponible')}</option>
-          {[25,45,60,90,120,150].map(n=><option key={n} value={n}>{n} min</option>)}
-        </select>
-      </div>
-      {paused&&<div className="paused-pick" role="status">{t('Masqué pendant 7 jours')} <button onClick={()=>postpone(paused,0)}>{t('Annuler')}</button></div>}
+      {undo && <div className="paused-pick" role="status">
+        {t(undo.kind === 'pause' ? 'Masqué pendant 7 jours' : 'Retiré des suggestions')}
+        <button ref={undoButton} onClick={restore}>{t('Annuler')}</button>
+      </div>}
       {saveError&&<span role="alert">{t('Enregistrement impossible')}</span>}
       {busy && !ranked.length ? (
         <p role="status">{t('Recherche…')}</p>
@@ -314,22 +318,13 @@ function RecommendationShelf({
         <div ref={railRef} className="poster-rail" aria-busy={busy}>
           {ranked.map(({ meta, reasons, evidence,match }) => (
             <div className="recommendation-item" data-taste-key={collectionKey(meta)} key={collectionKey(meta)}>
-              <Why meta={meta} evidence={evidence} reasons={reasons} dismiss={key=>onDismiss(meta,key)}>
+              <Why meta={meta} evidence={evidence} reasons={reasons} dismiss={key=>onDismiss(meta,key)}
+                postpone={() => void postpone(meta, 7 * 86400000)}
+                dislike={() => { failed(false); setUndo({ kind: 'dismiss', meta }); onDismiss(meta) }}>
                 {why=>renderItem(meta,why)}
               </Why>
-              {match!=null&&<small className="taste-match">{t('{value} % d’affinité',{value:match})}</small>}
-              <button className="not-now" title={t('Masquer pendant 7 jours')} onClick={()=>postpone(collectionKey(meta),7*86400000)}><Clock3 size={15}/>{t('Pas maintenant')}</button>
-              {reasons.includes('Acteurs en commun') && <small>{t('Acteurs en commun')}</small>}
-              <div className="recommendation-poster-actions">
-                <button
-                  className="recommendation-dismiss glass"
-                  aria-label={t('Je ne suis pas intéressé') + ' · ' + meta.name}
-                  title={t('Je ne suis pas intéressé')}
-                  onClick={() => onDismiss(meta)}
-                >
-                  <ThumbsDown size={19} />
-                </button>
-              </div>
+              {match != null && <span className="taste-match" aria-label={t('{value} % d’affinité',{value:match})}
+                title={t('{value} % d’affinité',{value:match})}>{match}%</span>}
             </div>
           ))}
         </div>

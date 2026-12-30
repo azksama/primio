@@ -174,8 +174,6 @@ dialog.circles-dialog[open]:has(.watch-banner) {position:relative;max-width:728p
 .universe-hero .universe-actions .secondary {color:white;background:#17191eba;backdrop-filter:blur(16px);border:1px solid #fff3}
 .universe-hero .universe-actions button[aria-pressed=true]{color:var(--accent)}
 .movie-peek>span:not(.media-image) {display:-webkit-box;white-space:normal;-webkit-line-clamp:3;-webkit-box-orient:vertical;color:var(--muted);font-size:.9rem}
-.cinema .recommendation-item {position:relative}
-.cinema .recommendation-item .why-title {position:absolute;top:7px;right:7px;width:34px;height:34px;display:grid;place-items:center;z-index:1;background:#080b0ec9;border-radius:50%;color:white;backdrop-filter:blur(16px)}
 .opinion {display:flex;gap:8px;margin:12px 0}
 .opinion button {border-radius:13px;flex:1;display:flex;gap:10px;justify-content:center;align-items:center;padding:11px 6px;font-size:.92rem;background:var(--raised)}
 .opinion button[aria-pressed=true]{color:var(--accent-ui)}

@@ -1,10 +1,8 @@
-import { Choice } from './components'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { Dialog } from './app-ui'
 import { t } from './i18n'
 import { openLink } from './platform'
-import type { Meta } from './types'
 
 export type Sharing = { sections: number[]; hidden: string[] }
 export type Connection = { connected: boolean; email?: string; allowed?: boolean; revoked?: boolean; welcome?: boolean; sharing?: Sharing | null; readAloud?: boolean }
@@ -80,88 +78,4 @@ export function ChatSettings({ scope }: { scope: string }) {
       <div className="metadata-actions"><button className="primary" onClick={() => setAccount({...account,welcome:false})}>{t('Compris')}</button><Usage/></div>
     </Dialog>}
   </section>
-}
-
-const names = (items: Meta[]) => [...new Set(items.map(m => m.name.trim().slice(0,120)).filter(n => n && !n.includes('://')))]
-export function ChatPicks({scope,seeds,options,renderItem,configure}: {
-  scope:string; seeds:Meta[]; options:Meta[]; renderItem:(m: Meta) => ReactNode; configure:()=>void
-}) {
-  const [selection,setSelection] = useState<{liked:string[];options:Meta[]; covers:Meta[]}>()
-  if (!names(seeds).length || !options.length) return null
-  return <>
-    <button className="chat-action" title={t('Suggestions de ChatGPT')} aria-haspopup="dialog" onClick={() => setSelection({
-      liked:names(seeds).slice(0,8), covers:seeds, options:options.filter(m => names([m]).length).slice(0,30)
-    })}><span className="openai-mark" aria-hidden="true"/>ChatGPT</button>
-    {selection && <PickDialog scope={scope} {...selection} renderItem={renderItem}
-      onClose={() => setSelection(undefined)} configure={() => {setSelection(undefined); configure()}}/>}
-  </>
-}
-
-function PickDialog({ scope,liked,covers,options,renderItem,configure,onClose }: {
-  scope:string; liked:string[]; covers:Meta[]; options:Meta[];renderItem:(m:Meta)=>ReactNode;configure:()=>void;onClose:()=>void
-}) {
-  const [models,setModels] = useState<Model[]>()
-  const [model,setModel] = useState('')
-  const [selected,setSelected] = useState(liked)
-  const [notice,setNotice] = useState('')
-  const [config,setConfig] = useState(false)
-  const [busy,setBusy] = useState(false)
-  const [results,setResults] = useState<Meta[]>()
-  const resultsRef = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (results) resultsRef.current?.querySelector<HTMLButtonElement>('.poster')?.focus() }, [results])
-  const candidates = options.map(m => m.name.trim().slice(0,120))
-  useEffect(() => {
-    let current = true
-    void (async () => {
-      const account = await request<Connection>(scope, 'status')
-      if (!current) return
-      if (!account?.connected || !account.allowed) {setConfig(true); return}
-      const list = await availableModels(scope)
-      if (!current) return
-      if (!list.length) throw Error()
-      setModels(list)
-      setModel(list[0].id)
-    })().catch(e => { if (current) {setNotice(problem(e));setConfig(true)} })
-    return () => {current = false}
-  }, [scope])
-  const submit = async () => {
-    setBusy(true)
-    setNotice('')
-    try {
-      const ids = await request<number[]>(scope, 'recommend', { model, liked:selected, options:candidates })
-      const chosen=[...new Set(ids)].map(id=>options[id]).filter(Boolean)
-      if(!chosen.length){setNotice(t('Aucune suggestion disponible pour le moment.'));return}
-      setResults(chosen)
-    } catch(e) {setNotice(problem(e));if (e === 'login' || e === 'permission') setConfig(true)}
-    finally {setBusy(false)}
-  }
-  return <Dialog title={t('Suggestions de ChatGPT')} onClose={onClose} className="chat-picks">
-    {results ? <div ref={resultsRef} className="chat-results" onClick={e => {
-      if ((e.target as Element).closest('.poster')) onClose()
-    }}>{results.map(renderItem)}</div> : <>
-      <p className="muted">{t('Seuls les titres sélectionnés et les candidats ci-dessous seront envoyés à OpenAI. Cette demande utilise votre forfait ChatGPT.')}</p>
-      {config ? <button className="primary" onClick={configure}>{t('Services connectés')}</button>
-        : models ? <>
-          <div className="chat-seeds">
-            {liked.map(name=>{
-              const cover=covers.find(m=>m.name.trim().slice(0,120)===name)?.poster
-              return <label key={name}>
-                {cover && <img alt="" src={cover} referrerPolicy="no-referrer"/>}
-                <span>{name}</span>
-                <input type="checkbox" checked={selected.includes(name)} disabled={busy}
-                  onChange={e=>setSelected(e.target.checked?[...selected,name]:selected.filter(n=>n!==name))}/>
-              </label>
-            })}
-          </div>
-          <details><summary>{t('{n} titres à classer',{n:candidates.length})}</summary><p>{candidates.join(' · ')}</p></details>
-          <Choice label={t('Modèle')} value={model} disabled={busy} onChange={setModel}
-            options={models.map(m=>[m.id,m.name])} />
-          <button className="primary" disabled={!selected.length || !candidates.length || busy || !model} onClick={() => void submit()}>
-            {t(busy ? 'Chargement…' : 'Obtenir mes suggestions')}</button>
-        </> : <p>{t('Chargement…')}</p>}
-    </>}
-    {results && <button className="secondary" onClick={()=>setResults(undefined)}>{t('Retour')}</button>}
-    {notice && <p role="alert">{notice}</p>}
-    <Usage/>
-  </Dialog>
 }

@@ -63,9 +63,7 @@
   }
 }
 
-.time-budget,
-.paused-pick button,
-.not-now {
+.paused-pick button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -78,35 +76,8 @@
   cursor: pointer;
   font-size: 0.85rem;
 }
-.time-budget {
-  min-width: max-content;
-  background-color: var(--surface, #191e25);
-}
-.time-budget option {
-  background: var(--surface, #191e25);
-}
-.paused-pick {
-  margin: 8px 0 16px;
-}
-.paused-pick button,
-.taste-match {
-  color: var(--accent, #ffce58);
-}
-.not-now {
-  font-size: 0.77rem;
-  padding: 5px 8px;
-  color: var(--muted);
-  background: transparent;
-}
-.not-now:hover {
-  color: var(--accent, #ffce58);
-  background: #ffffff13;
-}
-.recommendation-item .taste-match {
-  display: block;
-  color: var(--accent, #ffce58);
-  margin: 5px 0;
-}
+.paused-pick {display:flex;align-items:center;gap:12px;margin:8px 0 16px}
+.paused-pick button {color:var(--accent-ui)}
 
 .archive-row,
 .family-control {

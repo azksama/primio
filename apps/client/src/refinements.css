@@ -73,93 +73,6 @@
 .continue-card .continue-cover:after {
   pointer-events: none;
 }
-.shelf-links {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.shelf .section-head .chat-action {
-  min-height: 44px;
-  border-radius: 22px;
-  background: transparent;
-  color: var(--text);
-  padding: 0 12px 0 4px;
-  gap: 1px;
-  font-weight: 650;
-}
-.shelf .section-head .chat-action:is(:hover, :focus-visible) {
-  background: var(--control);
-}
-.shelf-links .openai-mark {
-  width: 40px;
-  height: 40px;
-  flex: none;
-  background: currentColor;
-  mask: url('/brand/openai-blossom.svg') center / contain no-repeat;
-}
-.shelf-links .chat-action + button {
-  position: relative;
-  padding-left: 12px;
-}
-.shelf-links .chat-action + button::before {
-  content: '';
-  position: absolute;
-  left: -6px;
-  height: 16px;
-  width: 1px;
-  background: var(--line);
-}
-dialog.chat-picks {
-  width: min(94vw, 540px);
-}
-.chat-seeds {
-  display: grid;
-  gap: 7px;
-  margin: 18px 0;
-}
-.chat-seeds label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px 8px 9px;
-  border-radius: 12px;
-  background: var(--control);
-  cursor: pointer;
-  min-height: 48px;
-}
-.chat-seeds label:has(:checked) {
-  background: rgb(var(--accent-rgb) / 0.09);
-}
-.chat-seeds label img {
-  width: 34px;
-  aspect-ratio: 2/3;
-  border-radius: 5px;
-}
-.chat-seeds label span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  flex: 1;
-}
-.chat-seeds input {
-  width: 19px;
-  height: 19px;
-  accent-color: var(--accent);
-  margin-left: auto;
-}
-.chat-picks .choice {
-  margin: 8px 0 16px;
-}
-.chat-picks .choice .row {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--control);
-  padding-inline: 14px;
-}
-.chat-picks .metadata-help {
-  display: block;
-  margin: 4px auto;
-  color: var(--caption);
-}
 .detail-copy .watch-controls .status-choice {
   display: flex;
   width: auto;
@@ -306,6 +219,7 @@ dialog.trailer-dialog {
 /* Clip the scrolling surface inside the dialog's rounded outline. */
 dialog.source-dialog:has(.source-target-title) {
   padding: 0;
+  height: min(90dvh, 840px);
   overflow: hidden;
   isolation: isolate;
 }
@@ -335,8 +249,43 @@ dialog.source-dialog .source-scroll {
   background: var(--raised);
   border-radius: 8px;
 }
+/* Keep the target and controls still as providers finish in any order.
+   Only results scroll, except when the keyboard or a short viewport needs
+   the outer panel's existing overflow fallback. */
+.source-scroll > .sources {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 210px;
+}
+.source-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  flex: none;
+}
+.source-tools .loading.source-loading {min-width:0;margin:0;padding:0}
+.source-tools .source-loading span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.source-tools .source-loading svg {flex:none}
+.source-tools .source-adjust {flex:none;margin:0 0 0 auto;min-height:44px}
+.source-tools .source-adjust span {min-width:3.5ch;font-variant-numeric:tabular-nums}
+.source-scroll .source-criteria {flex:none}
+.source-scroll .source-results {
+  flex: 1 1 0;
+  min-height: 72px;
+  overflow-y: auto;
+  align-content: start;
+  scrollbar-width: thin;
+  padding: 4px;
+  margin-inline: -4px;
+  scroll-padding: 6px;
+}
+.source-scroll .source-footer-placeholder {flex:none;height:89px}
 .source-scroll .source-confirm {
-  bottom: 0;
+  position: static;
+  flex: none;
+  margin-top: 0;
   padding: 16px 0 22px;
   gap: 12px;
 }
@@ -349,7 +298,7 @@ dialog.source-dialog .source-scroll {
 .source-scroll .source-confirm .secondary {
   flex: 0.6;
 }
-.source-scroll > :last-child:not(:has(.source-confirm)) {
+.source-scroll > :last-child:not(.sources):not(:has(.source-confirm)) {
   margin-bottom: 20px;
 }
 @media (min-width: 800px) {
@@ -476,13 +425,6 @@ dialog.choice-sheet .dialog-head h2 {
 }
 .trailer-heading > div {
   min-width: 0;
-}
-@media (min-width: 380px) and (max-width: 799px) {
-  .cinema .shelf .section-head button.chat-action {
-    font-size: 0.84rem;
-    gap: 0;
-    padding-inline: 0 5px;
-  }
 }
 .preferences-page .management-heading {
   margin-bottom: 0;
@@ -624,21 +566,11 @@ dialog.choice-sheet .dialog-head h2 {
     width: 13px;
     height: 13px;
   }
-  .shelf-links {
-    gap: 2px;
-  }
-  .shelf .section-head button.chat-action {
-    padding: 0;
-    min-width: 44px;
-    justify-content: center;
-    font-size: 0;
-    gap: 0;
-  }
-  .shelf-links .chat-action + button::before { display:none }
   dialog.source-dialog .source-scroll {
     padding: 0 var(--gutter);
     max-height: calc(90dvh - 15px);
   }
+  .source-scroll .source-footer-placeholder {height:calc(83px + var(--bottom))}
   .source-dialog .source-scroll .source-confirm {
     padding-bottom: calc(16px + var(--bottom));
   }
@@ -711,19 +643,19 @@ dialog.choice-sheet .dialog-head h2 {
   :root:not([data-motion='reduced'], [data-input='keyboard']) .poster:active > .media-image {
     transform: scale(0.97);
   }
-  :root:not([data-motion='reduced'], [data-input='keyboard']) dialog[open]:not(.quick-search) {
+  :root:not([data-motion='reduced']) dialog[data-enter][open]:not(.quick-search, .recommendation-menu) {
     animation: pm-dialog 180ms var(--motion-out);
   }
-  :root:not([data-motion='reduced'], [data-input='keyboard']) dialog.profile-menu {
+  :root:not([data-motion='reduced']) dialog[data-enter].profile-menu {
     transform-origin: top right;
     animation-duration: 160ms;
   }
-  :root:not([data-motion='reduced'], [data-input='keyboard']) dialog.choice-sheet[open] {
+  :root:not([data-motion='reduced']) dialog[data-enter].choice-sheet[open] {
     animation: pm-sheet 240ms var(--motion-drawer);
   }
   @media (max-width: 799px) {
-    :root:not([data-motion='reduced'], [data-input='keyboard'])
-      dialog[open]:is(.profile-menu, .source-dialog) {
+    :root:not([data-motion='reduced'])
+      dialog[data-enter][open]:is(.profile-menu, .source-dialog) {
       animation: pm-sheet 240ms var(--motion-drawer);
     }
   }

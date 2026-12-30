@@ -36,7 +36,7 @@ await withLocalClient(async ({ url, newPage }) => {
   }
   const start = await sample('explore', 0)
   await page
-    .getByRole('textbox', { name: 'Search for a title', exact: true })
+    .getByRole('combobox', { name: 'Search for a title', exact: true })
     .fill('films de SF japonais des années 90')
   await sample('query', 6)
   await page.locator('.search-filter-toggle').click()

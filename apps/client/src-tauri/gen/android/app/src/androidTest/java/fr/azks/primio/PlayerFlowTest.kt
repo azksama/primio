@@ -44,7 +44,7 @@ class PlayerFlowTest {
         context.getSharedPreferences("primio-settings",0).edit().putString("language",previousLanguage).commit()
     }
 
-    private fun start(position: Double = 0.0, automatic: Boolean = false, outro: Boolean = false, next: Boolean = true, multiTrack: Boolean = false, externalUrl: String = "", forceStyle: Boolean = false, previewFrame: Boolean = false, intro: Boolean = false, customFont: Boolean = false, segmentKind: String = "intro", secondSeason:Boolean=false, tools:Boolean=false, party:Boolean=false) {
+    private fun start(position: Double = 0.0, automatic: Boolean = false, outro: Boolean = false, next: Boolean = true, multiTrack: Boolean = false, externalUrl: String = "", forceStyle: Boolean = false, previewFrame: Boolean = false, intro: Boolean = false, customFont: Boolean = false, segmentKind: String = "intro", secondSeason:Boolean=false, tools:Boolean=false, party:Boolean=false, handoff:Boolean=false) {
         val file = File(context.getExternalFilesDir(null), if(tools) "validation-tools.mkv" else if(previewFrame) "validation-preview.mp4" else if(multiTrack) "validation.mkv" else "validation.mp4")
         assertTrue("Run scripts/test-android-player.ps1 to install the video fixture", file.isFile)
         val episodes = JSONArray().put(JSONObject().put("id", "qa:1").put("title", "Premier épisode").put("season", 1).put("episode", 1))
@@ -56,6 +56,7 @@ class PlayerFlowTest {
             .put("episodes", episodes).put("currentVideoId", "qa:1").put("nextVideoId", if (next) "qa:2" else "")
             .put("autoNextEpisode", automatic).put("forceSubtitleStyle", forceStyle)
             .put("context", JSONObject().put("videoId", "qa:1").put("profileId", "qa"))
+        if(handoff) options.put("allowEpisodeHandoff",true).put("mediaSession","episode-one")
         if(party) options.put("party", JSONObject().put("revision",1))
         if(tools)options.put("syncCues",true).put("chapterIntros",true).put("nightAudio",true)
         if(externalUrl.isNotBlank()) options.put("subtitles",JSONArray().put(JSONObject().put("url",externalUrl).put("lang","jpn")))
@@ -129,7 +130,7 @@ class PlayerFlowTest {
         state.put("readyCount",2).put("waiting",false)
         instrumentation.runOnMainSync { overlay.update(state) }
         assertFalse(overlay.showing)
-        val title = find("Validation du lecteur")!!
+        val title = find("VALIDATION DU LECTEUR")!!
         val close = find("Fermer")!!
         val left = IntArray(2)
         val start = IntArray(2)
@@ -410,6 +411,80 @@ class PlayerFlowTest {
         waitForNext()
         assertTrue(journal().getBoolean("autoPlay"))
         assertEquals(journal().getDouble("duration"), journal().getDouble("position"), .1)
+    }
+
+    @Test fun nextKeepsPlayerUntilMatchingLaunch() {
+        start(position = 12.0, handoff = true)
+        val first = activity as PlayerActivity
+        val next = PlayerLaunch.options(first.intent).put("mediaSession", "episode-two")
+            .put("currentVideoId", "qa:2").put("nextVideoId", "").put("position", 0.0)
+            .put("url", File(context.getExternalFilesDir(null), "validation-preview.mp4").absolutePath)
+            .put("context", JSONObject().put("videoId", "qa:2").put("profileId", "qa"))
+        waitUntil("Next action missing") { find("Épisode suivant") != null }
+        val handle = playerHandle()
+        val tap = SystemClock.elapsedRealtime()
+        click("Épisode suivant")
+        waitForNext()
+        val request = journal()
+        assertTrue(request.getBoolean("autoPlay"))
+        assertEquals("qa:1", request.getJSONObject("context").getString("videoId"))
+        assertEquals(request.getDouble("duration"), request.getDouble("position"), .1)
+        val ready = SystemClock.elapsedRealtime()
+        instrumentation.runOnMainSync {
+            assertFalse(first.isFinishing)
+            assertFalse(first.isInPictureInPictureMode)
+            assertNull(PlayerActivity.waitingFor(JSONObject(next.toString()).put("currentVideoId", "qa:3")))
+            assertSame(first, PlayerActivity.waitingFor(next))
+            val withHeaders = JSONObject(next.toString()).put("headers", JSONObject().put("Accept", "video/*"))
+            assertFalse(first.advanceEpisode(withHeaders, Intent()))
+            assertFalse(first.advanceEpisode(JSONObject(next.toString()).put("position", 20.0), Intent()))
+            PlayerLaunch.start(first, next)
+            assertTrue(PlayerLaunch.options(first.intent).optBoolean("continuingEpisode"))
+        }
+        val issued = SystemClock.elapsedRealtime()
+        val loaded = PlayerActivity::class.java.getDeclaredField("loaded").apply { isAccessible = true }
+        waitUntil("Second video not loaded") { loaded.getBoolean(first) }
+        val elapsed = SystemClock.elapsedRealtime() - tap
+        instrumentation.sendStatus(2, android.os.Bundle().apply {
+            putLong("tapToLoadedMs", elapsed)
+            putLong("requestMs", ready - tap)
+            putLong("switchMs", issued - ready)
+        })
+        assertEquals("Decoder handle must survive the transition", handle, playerHandle())
+        assertTrue("Previous time was reused", playerState().getDouble("position") < 5)
+        val deadline = SystemClock.elapsedRealtime() + 6000L
+        var state = playerState()
+        while (state.optDouble("position", 0.0) <= 0.15 && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(100)
+            state = playerState()
+        }
+        assertTrue("Second video did not start playing (paused=" + state.optBoolean("paused") +
+            ", buffering=" + state.optBoolean("buffering") + ", loaded=" + state.optBoolean("loaded") +
+            ", duration=" + state.optDouble("duration") + ", position=" + state.optDouble("position") + ")",
+            state.optDouble("position") > 0.15)
+        instrumentation.sendStatus(2, android.os.Bundle().apply { putLong("tapToPlayingMs", SystemClock.elapsedRealtime()-tap) })
+        instrumentation.runOnMainSync {
+            PlayerActivity.updateSession(JSONObject().put("session", "episode-one").put("releaseEpisode", true))
+            assertFalse(first.isFinishing)
+            first.finish()
+        }
+        waitUntil("Second episode progress missing") {
+            journal().optJSONObject("context")?.optString("videoId") == "qa:2"
+        }
+        assertEquals("", journal().optString("requestedVideoId"))
+    }
+
+    @Test fun nextRevealsPickerOnlyOnMatchingFallback() {
+        start(handoff = true)
+        click("Épisode suivant")
+        waitForNext()
+        instrumentation.runOnMainSync {
+            val release = JSONObject().put("releaseEpisode", true)
+            PlayerActivity.updateSession(release.put("session", "other"))
+            assertFalse(activity!!.isFinishing)
+            PlayerActivity.updateSession(release.put("session", "episode-one"))
+            assertTrue(activity!!.isFinishing)
+        }
     }
 
     @Test fun outroAutomaticallyRequestsNextEpisode() {

@@ -174,6 +174,13 @@ await withLocalClient(async ({ url, newPage }) => {
     await deep.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
     const offset = await scrollTop()
     assert.ok(offset > 100)
+    await deep.focus()
+    await deep.press('Enter')
+    await page.locator('.detail-play').waitFor()
+    await page.keyboard.press('Escape')
+    await deep.waitFor()
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'series 18')
+    assert.ok(Math.abs((await scrollTop()) - offset) < 3)
     await deep.click()
     await page.locator('.detail-play').waitFor()
     if (mobile) {

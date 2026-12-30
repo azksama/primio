@@ -120,7 +120,7 @@ try {
     for (let i = 0; i < 3; i++) {
       await page.evaluate(() => document.querySelector('[role="status"][aria-label="Loading"]')?.scrollIntoView({ block:'center' }))
       await expect
-        .poll(() => page.locator('.recommendation-moods').count())
+        .poll(() => page.locator('.recommendation-filters').count())
         .toBeGreaterThanOrEqual(i + 1)
     }
     await expect(page.locator('.recommendation-item').first()).toBeVisible()
@@ -236,7 +236,7 @@ try {
       await goTo(page, 'Home')
       await expect(page.locator('.shelf .poster-rail[aria-busy=true]').first()).toBeAttached()
       expect(await page.locator('.recommendation-item .poster strong').allTextContents()).toEqual(previous)
-      await page.locator('.recommendation-moods').first().scrollIntoViewIfNeeded()
+      await page.locator('.recommendation-filters').first().scrollIntoViewIfNeeded()
       await capture('recommendations-refresh')
       await expect(page.locator('.shelf .poster-rail[aria-busy=true]')).toHaveCount(0, { timeout:10000 })
       await page.evaluate(() => window.__qaDelay(false))

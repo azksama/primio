@@ -18,7 +18,7 @@ import { t, locale } from './i18n'
 import { discoveryService } from './random-discovery'
 import { Choice } from './components'
 import { tmdbToken } from './metadata-provider'
-import { Shuffle, SlidersHorizontal, ChevronDown, ArrowRight, LoaderCircle, Mic } from './icons'
+import { Search, X, Shuffle, SlidersHorizontal, ChevronDown, ArrowRight, LoaderCircle, Mic } from './icons'
 
 export function DiscoveryControls({
   value,
@@ -173,6 +173,7 @@ export function RandomPick({ onOpen, onConfigure, accountId, filters, slot }: {
 }
 
 export function SearchSuggestions({
+  choice,
   category,
   filters = {},
   query,
@@ -183,6 +184,7 @@ export function SearchSuggestions({
   onCollection,
   onOpen,
 }: {
+  choice: string
   category?: string
   filters?: DiscoveryFilters
   query: string
@@ -193,114 +195,123 @@ export function SearchSuggestions({
   onCollection: (id: string) => void
   onOpen: (m: Meta) => void
 }) {
-  const [items, setItems] = useState<Meta[]>([]),
-    [open, setOpen] = useState(true)
+  const input = useRef<HTMLInputElement>(null)
   const root = useRef<HTMLDivElement>(null)
-  const criteria = { ...filters, ...(category ? { type: category } : {}) }
-  const signature = JSON.stringify(criteria)
-  // Structured queries use the results panel alone. Do not send the raw
-  // sentence to every suggestion provider when the dropdown cannot appear.
-  const suggest = useMemo(
-    () => query.trim().length >= 2 && !Object.keys(parseDiscoveryQuery(query).filters).length,
-    [query],
-  )
+  const [open, setOpen] = useState(true)
+  const [highlight, setHighlight] = useState(-1)
+  const signature = JSON.stringify({ ...filters, ...(category ? { type: category } : {}) })
+  // Compare the identity at render time. Aborting obsolete requests alone still
+  // leaves the previous provider's choices on screen during the debounce.
+  const request = useMemo(() => ({
+    criteria: JSON.parse(signature) as DiscoveryFilters,
+    suggest: query.trim().length >= 2 && !Object.keys(parseDiscoveryQuery(query).filters).length,
+    query, choice, category, addons, library,
+  }), [signature, query, choice, category, addons, library])
+  const [result, setResult] = useState<{ request: typeof request; items: Meta[] }>()
   useEffect(() => {
     const close = (event: PointerEvent) => {
-      if (!root.current?.parentElement?.contains(event.target as Node)) setOpen(false)
+      if (!input.current?.closest('.search-completion')?.contains(event.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', close)
     return () => document.removeEventListener('pointerdown', close)
   }, [])
   useEffect(() => {
-    let active = true
-    setOpen(true)
-    if (!suggest) {
-      setItems(previous => previous.length ? [] : previous)
-      return
-    }
-    const controller=new AbortController()
+    setHighlight(-1)
+    if (!request.suggest || !open) return
+    const controller = new AbortController()
     const timer = setTimeout(() => {
       const publish = (items: Meta[]) => {
-        if (active)
-          setItems(
-            items
-              .filter((m) => fuzzyScore(m.name, query) > 0 && matchesDiscovery(m, criteria))
-              .sort((a, b) => fuzzyScore(b.name, query) - fuzzyScore(a.name, query))
-              .slice(0, 6),
-          )
+        if (controller.signal.aborted) return
+        setResult({
+          request,
+          items: items
+            .filter(m => fuzzyScore(m.name, request.query) > 0 && matchesDiscovery(m, request.criteria))
+            .sort((a,b) => fuzzyScore(b.name, request.query) - fuzzyScore(a.name, request.query))
+            .slice(0,6),
+        })
       }
-      void discoveryPool(addons, query, library, category, 'all', false, publish,undefined,controller.signal)
-        .then(publish).catch(() => { if (active) setItems([]) })
+      void discoveryPool(request.addons, request.query, request.library, request.category,
+        request.choice, false, publish, undefined, controller.signal, 'search')
+        .then(publish, () => publish([]))
     }, 300)
-    return () => {
-      active = false
-      controller.abort();clearTimeout(timer)
-    }
-  }, [query, addons, library, category, signature, suggest])
-  if (!open || !suggest) return null
-  const local = library.filter((m) => fuzzyScore(m.name, query) > 0 && matchesDiscovery(m, criteria)),
-    titles = groupAnimeCards([...new Map([...local, ...items].filter(m => matchesDiscovery(m, criteria)).map((m) => [m.type + ':' + m.id, m])).values()]).slice(0, 6)
-  const people = [
-    ...new Set([...library, ...items].flatMap((m) => [...(m.cast ?? []), ...(m.director ?? [])])),
-  ]
-    .filter((p) => fuzzyScore(p, query) > 0)
-    .slice(0, 3)
-  const lists = collections.filter((c) => fuzzyScore(c.name, query) > 0).slice(0, 3)
-  if (!titles.length && !people.length && !lists.length) return null
-  return (
-    <div
-      ref={root}
-      className="search-suggestions"
-      aria-label={t('Suggestions de recherche')}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          setOpen(false)
-          e.stopPropagation()
-        }
-      }}
-    >
-      {titles.map((m) => (
-        <button
-          key={m.type + m.id}
-          onClick={() => {
-            onSelect(m.name)
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [request, open])
+  const choices = useMemo(() => {
+    if (!open || !request.suggest) return []
+    const items = result?.request === request ? result.items : []
+    const local = library.filter(m => fuzzyScore(m.name, query) > 0 && matchesDiscovery(m, request.criteria))
+    const titles = groupAnimeCards([...new Map([...local,...items].map(m => [m.type+':'+m.id,m])).values()]).slice(0,6)
+    const people = [...new Set([...library,...items].flatMap(m => [...(m.cast ?? []), ...(m.director ?? [])]))]
+      .filter(p => fuzzyScore(p,query) > 0).slice(0,3)
+    const lists = collections.filter(c => fuzzyScore(c.name,query) > 0).slice(0,3)
+    return [
+      ...titles.map(m => ({ id:'title-'+m.type+'-'+m.id, name:m.name,
+        label:t(matchesCategory(m, 'anime') ? 'Anime' : m.type === 'movie' ? 'Film' : 'Série'),
+        choose: () => { onSelect(m.name); onOpen(m) } })),
+      ...people.map(name => ({ id:'person-'+name, name, label:t('Acteurs et réalisateurs'), choose:() => onSelect(name) })),
+      ...lists.map(c => ({ id:'list-'+c.id, name:c.name, label:t('Collection'), choose:() => onCollection(c.id) })),
+    ]
+  }, [request, result, open, library, query, collections, onSelect, onOpen, onCollection])
+  const active = highlight < choices.length ? highlight : -1
+  const listId = 'explorer-suggestions'
+  useEffect(() => {
+    if (active >= 0) root.current?.querySelectorAll('[role=option]')[active]?.scrollIntoView({block:'nearest'})
+  }, [active, request])
+  const change = (text: string) => {
+    setHighlight(-1)
+    setOpen(true)
+    onSelect(text)
+  }
+  const choose = (index: number) => {
+    setOpen(false)
+    choices[index].choose()
+  }
+  return <>
+    <div className="search-box">
+      <Search />
+      <input ref={input} role="combobox" autoComplete="off" aria-autocomplete="list"
+        placeholder={t('Films, séries, envies…')} value={query} aria-label={t('Rechercher un titre')}
+        aria-expanded={!!choices.length} aria-controls={choices.length ? listId : undefined}
+        aria-activedescendant={active >= 0 ? listId + '-' + active : undefined}
+        onChange={e => change(e.target.value)}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (e.key === 'Escape' && open && request.suggest) {
+            e.preventDefault()
+            e.stopPropagation()
             setOpen(false)
-            onOpen(m)
-          }}
-        >
-          {m.name}
-          <small>
-            {t(matchesCategory(m, 'anime') ? 'Anime' : m.type === 'movie' ? 'Film' : 'Série')}
-          </small>
-        </button>
-      ))}
-      {people.map((p) => (
-        <button
-          key={p}
-          onClick={() => {
-            onSelect(p)
-            setOpen(false)
-          }}
-        >
-          {p}
-          <small>{t('Acteurs et réalisateurs')}</small>
-        </button>
-      ))}
-      {lists.map((c) => (
-        <button
-          key={c.id}
-          onClick={() => {
-            onCollection(c.id)
-            setOpen(false)
-          }}
-        >
-          {c.name}
-          <small>{t('Collection')}</small>
-        </button>
-      ))}
-      <button onClick={() => setOpen(false)}>{t('Fermer les suggestions')}</button>
+          } else if (e.key === 'Enter' && active >= 0) {
+            e.preventDefault()
+            choose(active)
+          } else if (['ArrowDown', 'ArrowUp'].includes(e.key) && !document.documentElement.classList.contains('tv-mode')) {
+            if (!open) { setOpen(true); return }
+            if (!choices.length) return
+            e.preventDefault()
+            setHighlight(e.key === 'ArrowDown' ? (active+1)%choices.length : (active < 1 ? choices.length-1 : active-1))
+          }
+        }}
+      />
+      {query && <button className="icon" aria-label={t('Effacer la recherche')} onClick={() => change('')}><X /></button>}
+      <VoiceSearch onResult={change} />
     </div>
-  )
+    {choices.length > 0 && <div ref={root} className="search-suggestions"
+      onKeyDown={e => {
+        if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+          e.preventDefault()
+          e.stopPropagation()
+          setOpen(false)
+          input.current?.focus({preventScroll:true})
+        }
+      }}>
+      <div id={listId} role="listbox" aria-label={t('Suggestions de recherche')}>
+        {choices.map((item, index) => <button key={item.id} id={listId+'-'+index} role="option"
+          aria-selected={active === index} onClick={() => choose(index)}>
+          {item.name}<small>{item.label}</small>
+        </button>)}
+      </div>
+      <button onClick={() => setOpen(false)}>{t('Fermer les suggestions')}</button>
+    </div>}
+  </>
 }
 
 export function UniversalSearch({

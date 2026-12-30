@@ -41,6 +41,8 @@ export function Sources({
   inspect,
   groups,
   loading = false,
+  error,
+  empty,
   busy,
   filters,
   onFiltersChange,
@@ -54,6 +56,8 @@ export function Sources({
   items: Stream[]
   groups?: import('./addons').StreamResults['groups']
   loading?: boolean
+  error?: string
+  empty?: React.ReactNode
   busy: boolean
   filters?: Settings['sourceFilters']
   onFiltersChange?: (filters: NonNullable<Settings['sourceFilters']>) => void
@@ -126,16 +130,24 @@ export function Sources({
   const hasFilters = [quality, size, format, provider].some((value) => value !== 'all')
   return (
     <div className="sources">
-      <button
-        className="source-adjust"
-        onClick={() => setFiltering(!filtering)}
-        aria-expanded={filtering}
-      >
-        <SlidersHorizontal />
-        {t('Filtres')}
-        {hasFilters && ' ●'} <span>{visible.length}</span>
-      </button>
-      <div hidden={!filtering}>
+      <div className="source-tools">
+        {(busy || loading) && (
+          <div className="loading source-loading" role="status">
+            <LoaderCircle />
+            <span>{t(busy ? 'Préparation de la source…' : 'Recherche des sources…')}</span>
+          </div>
+        )}
+        <button
+          className="source-adjust"
+          onClick={() => setFiltering(!filtering)}
+          aria-expanded={filtering}
+        >
+          <SlidersHorizontal />
+          {t('Filtres')}
+          {hasFilters && ' ●'} <span>{visible.length}</span>
+        </button>
+      </div>
+      <div className="source-criteria" hidden={!filtering}>
         <div className="chips source-addons" aria-label={t('Addons')}>
           {[['all', t('Tous')], ...providers].map(([id, name]) => (
             <button
@@ -198,6 +210,7 @@ export function Sources({
         </div>
       </div>
       <div className="source-results" aria-live="polite">
+        {error && <p className="muted">{error}</p>}
         {visible.map(({ stream: s, quality, format, bytes }, i) => (
           <article
             key={s.sourceKey ?? [s.addonKey, s.url, s.infoHash, s.title, i].join('|')}
@@ -251,7 +264,8 @@ export function Sources({
             )}
           </article>
         ))}
-        {!visible.length && !loading && (
+        {!loading && !items.length && empty}
+        {!visible.length && items.length > 0 && !loading && (
           <div>
             <p className="muted">{t('Aucune source pour ces filtres.')}</p>
             <button
@@ -265,7 +279,7 @@ export function Sources({
           </div>
         )}
       </div>
-      {selected && (
+      {selected ? (
         <div className="source-confirm">
           {onCancel && (
             <button className="secondary" onClick={onCancel}>
@@ -281,7 +295,9 @@ export function Sources({
               : t(resume ? 'Reprendre' : 'Regarder')}
           </button>
         </div>
-      )}
+      ) : loading ? (
+        <div className="source-footer-placeholder" aria-hidden="true" />
+      ) : null}
     </div>
   )
 }

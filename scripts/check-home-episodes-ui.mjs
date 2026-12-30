@@ -121,7 +121,7 @@ try {
     }
     if(width === 390) await swipeAtEdge(page.locator('.type-chips'))
     await page.locator('.type-chips').getByRole('button', { name: 'Anime', exact: true }).click()
-    await page.getByRole('textbox', { name: 'Search for a title', exact: true }).fill('QA')
+    await page.getByRole('combobox', { name: 'Search for a title', exact: true }).fill('QA')
     await expect(page.locator('.search-section .poster')).toHaveCount(6)
     await expect(page.locator('.search-section')).toHaveCount(1)
     await expect(page.locator('.search-section h2')).toContainText('Anime')

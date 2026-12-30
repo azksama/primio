@@ -116,7 +116,7 @@ progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
 .section-head {display:flex;justify-content:space-between;align-items:center;margin-bottom:17px;gap:10px}
 .section-head h2 {margin:0}
 .shelf .section-head button {font-size:.92rem;font-weight:600;display:flex;align-items:center;gap:10px;color:var(--caption);padding:6px}
-.shelf .section-head button:not(.chat-action):not(:has(svg)):after {content:'';border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);width:7px;height:7px}
+.shelf .section-head button:not(:has(svg)):after {content:'';border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);width:7px;height:7px}
 .shelf .continue-grid,.poster-rail {display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:calc((100% + var(--gap)) / var(--tiles) - var(--gap));overflow-x:auto;gap:var(--gap);margin:0 -6px;padding:6px;scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding-inline:6px}
 .shelf .continue-grid {grid-auto-columns:calc((100% + var(--gap)) / var(--wide) - var(--gap))}
 .continue-entry {position:relative;min-width:0;scroll-snap-align:start}
@@ -197,7 +197,7 @@ progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
   .hero-pagination .featured-pause {left:calc(50% + 50vw - 62px);right:auto;transform:scale(.82);opacity:.74;background:none}
   .section-head {margin-bottom:10px}
   .section-head h2 {font-size:1.38rem}
-  .shelf .section-head button:not(.chat-action):not(:has(svg)) {font-size:0;width:40px;min-height:36px;justify-content:center}
+  .shelf .section-head button:not(:has(svg)) {font-size:0;width:40px;min-height:36px;justify-content:center}
   .shelf {margin-bottom:24px}
   .continue-cover {aspect-ratio:1.52}
   .continue-card strong,.poster strong {font-size:1rem;margin-top:8px}
@@ -400,20 +400,12 @@ dialog.quick-search {width:min(calc(100vw - 32px),590px);padding:12px;max-height
 .connected-service form, .connected-service label {display:grid;gap:10px;min-width:0}
 .connected-service form {gap:16px}
 .connected-service .metadata-heading {flex-wrap:wrap;overflow-wrap:anywhere}
-.connected-service input:not([type=checkbox]),.connected-service select,.chat-picks select {
+.connected-service input:not([type=checkbox]),.connected-service select {
   border-radius:12px;padding:12px 14px;min-width:0;max-width:100%;border:1px solid var(--line);background:var(--control);color:var(--text);font:inherit
 }
 label.relay-option {display:flex;align-items:center;gap:12px;min-height:44px;overflow-wrap:anywhere}
 .relay-option input {width:19px;height:19px;accent-color:var(--accent);flex:none}
 .connected-service .chat-signin {border-radius:24px;background:white;color:#101114;padding-inline:20px}
-.recommendation-moods .chat-action {display:inline-flex;align-items:center;gap:6px;color:var(--accent)}
-.chat-picks summary {cursor:pointer;color:var(--caption);padding-block:14px}
-.chat-picks p {overflow-wrap:anywhere}
-.chat-picks select,.chat-picks .primary {width:100%;margin-bottom:14px}
-.chat-results {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 10px;margin-block:16px}
-.chat-results .poster {width:100%;min-width:0}
-@media(max-width:480px){.chat-results {grid-template-columns:repeat(2,minmax(0,1fr))}}
-
 /* Profile controls share the surfaces and focus states of the detail view. */
 .watch-controls {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .personal-score,.shuffle-episode.icon {display:inline-flex;align-items:center;justify-content:center;gap:8px;
@@ -1127,13 +1119,4 @@ dialog.remote-sheet {
  .cinema .search-filter-panel {padding:13px}
  .cinema .search-filter-panel .discovery-controls {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
  .cinema .discovery-controls .secondary {font-size:.85rem;padding-inline:5px}
-}
-.cinema .recommendation-moods {margin:14px 0 20px;gap:10px;scrollbar-width:none}
-.cinema .recommendation-moods button {color:var(--caption);font-size:.91rem;padding:8px 15px}
-.cinema .recommendation-moods button[aria-pressed=true] {
- background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent-ui);border-color:color-mix(in srgb,var(--accent) 25%,transparent)
-}
-.cinema .recommendation-item .recommendation-dismiss {border-radius:50%;background:#101113ba;backdrop-filter:blur(12px);color:white}
-@media (hover:hover) and (pointer:fine) {
- .cinema .recommendation-item:not(:hover,:focus-within) .recommendation-dismiss {opacity:0}
 }

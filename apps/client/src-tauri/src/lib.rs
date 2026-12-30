@@ -43,11 +43,15 @@ async fn update_media(
     session: String,
     subtitles: Option<Vec<Subtitle>>,
     skip_segments: Option<Value>,
+    release_episode: Option<bool>,
 ) -> Result<(), String> {
     if session.is_empty() || session.len() > 80 {
         return Err("Invalid media session".into());
     }
     let mut patch = json!({"session": session});
+    if release_episode == Some(true) {
+        patch["releaseEpisode"] = json!(true);
+    }
     if let Some(subs) = subtitles {
         let safe: Vec<_> = subs
             .into_iter()

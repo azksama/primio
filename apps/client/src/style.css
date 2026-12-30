@@ -851,6 +851,7 @@ svg {
 .addon-card .section-head {
   margin: 8px 0 0;
 }
+.row.toggle-row {width:100%;min-height:44px;text-align:start}
 .switch {
   width: 46px;
   height: 27px;
@@ -3011,14 +3012,8 @@ dialog.trailer-dialog {
 .random-result span{display:grid;gap:8px}.random-result small{color:var(--muted)}
 .search-suggestions{position:relative;z-index:3;margin-top:8px;border:1px solid var(--line);border-radius:16px;background:var(--background);padding:6px;box-shadow:0 12px 30px #0005}
 .search-suggestions button{display:flex;justify-content:space-between;gap:16px;width:100%;text-align:left;padding:12px;min-height:44px;border-radius:10px}
-.search-suggestions button:hover,.search-suggestions button:focus-visible{background:var(--surface)}
+.search-suggestions button:hover,.search-suggestions button:focus-visible,.search-suggestions button[aria-selected=true]{background:var(--surface)}
 .search-suggestions small{color:var(--muted);flex-shrink:0}.voice-search{margin-top:10px}
-.recommendation-moods{display:flex;gap:8px;overflow-x:auto;margin:12px 0}
-.recommendation-moods button{min-height:40px;white-space:nowrap;padding:8px 12px;border-radius:20px;border:1px solid var(--line)}
-.recommendation-moods button[aria-pressed=true]{background:var(--accent);color:var(--background)}
-.recommendation-item{position:relative;min-width:0;display:flex;flex-direction:column;gap:8px}
-.recommendation-item>.poster{width:100%}.recommendation-item>small{font-size:11px;color:var(--muted)}
-.recommendation-poster-actions{position:absolute;inset:0 0 auto;aspect-ratio:2/3;pointer-events:none;display:flex;align-items:flex-end;justify-content:flex-end;padding:6px}.recommendation-dismiss{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;pointer-events:auto;background:#191b1cba;color:#fff}.recommendation-dismiss:hover{background:#4a3333d9}
 .pin-settings{margin-block:16px}.pin-dialog{max-width:400px;width:calc(100% - 32px)}
 .pin-dialog input,.pin-settings input{letter-spacing:.2em}.pin-settings form{max-width:380px}
 

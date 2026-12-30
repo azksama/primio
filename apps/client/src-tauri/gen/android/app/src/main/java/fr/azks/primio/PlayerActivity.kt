@@ -28,12 +28,28 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   // startActivity can return before onCreate. Buffer only the two optional replies
   // for the pending session, and never apply them to the previous player.
   fun openingSession(id:String){opening=id;pending.clear()}
+  // Only a matching handoff may reuse the foreground player as its launch
+  // context. Keep the two episodes' playback handles and progress separate.
+  fun waitingFor(next:JSONObject):PlayerActivity? {
+   val player=active?.get()?:return null
+   if(!player.holdingEpisode||player.isFinishing||player.isDestroyed||
+      player.requestedVideoId!=next.optString("currentVideoId"))return null
+   val from=player.options.optJSONObject("context")?:return null
+   val to=next.optJSONObject("context")?:return null
+   return player.takeIf { from.optString("profileId")==to.optString("profileId") &&
+    from.optString("accountId")==to.optString("accountId") && from.optJSONObject("meta")?.optString("id")==to.optJSONObject("meta")?.optString("id") }
+  }
   fun updateSession(update:JSONObject){
    val session=update.optString("session")
    if(session.isBlank())return
    if(session==opening){if(pending.size<2)pending.add(update);return}
    val player=active?.get()?:return
-   if(!player.isFinishing&&player.options.optString("mediaSession")==session)player.applyMediaUpdate(update)
+   if(player.isFinishing||player.options.optString("mediaSession")!=session)return
+   if(update.optBoolean("releaseEpisode")){
+    if(player.holdingEpisode)player.finish()
+    return
+   }
+   player.applyMediaUpdate(update)
   }
  }
  private var chapters=JSONArray()
@@ -127,6 +143,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private var transferring=false
  private external fun nativePollRemote(context:String):String
  private lateinit var buffering:TextView
+ private var holdingEpisode=false
+ private var resumeReplacement=false
  private var requestedVideoId=""
  private var actionId=""
  private var autoPlay=false
@@ -143,6 +161,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private var scrubWasPaused=false
  private lateinit var overlay:FrameLayout
  private lateinit var seek:PrimioTimeline
+ private lateinit var previewImage:ImageView
+ private lateinit var episodeLabel:TextView
  private lateinit var preview:PrimioPreview
  private lateinit var previewPanel:FrameLayout
  private lateinit var previewDelta:TextView
@@ -297,7 +317,11 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  @Volatile private var remotePolling=false
  @Volatile private var remoteGeneration=0
  private var remoteThread:Thread?=null
- private val timer=object:Runnable {override fun run(){poll();handler.postDelayed(this,250)}}
+ private val timer=object:Runnable {override fun run(){
+  poll()
+  val openingNext=options.optBoolean("continuingEpisode")&&!loaded&&SystemClock.elapsedRealtime()-openedAt<800
+  handler.postDelayed(this,if(openingNext)50L else 250L)
+ }}
  private val hide=Runnable{if(sheet==null&&!dragging)overlay.visibility=View.GONE}
  private var speedBeforeHold:Double?=null
  private val holdSpeed=Runnable{
@@ -414,7 +438,9 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
     includeFontPadding=false
     setShadowLayer(4f,0f,1f,Color.BLACK)
    })
-   if(episode.isNotBlank())addView(text(episode,13f).apply{setSingleLine();ellipsize=android.text.TextUtils.TruncateAt.END})
+   episodeLabel=text(episode,13f).apply{setSingleLine();ellipsize=android.text.TextUtils.TruncateAt.END}
+   episodeLabel.visibility=if(episode.isBlank())View.GONE else View.VISIBLE
+   addView(episodeLabel)
   }
   top.addView(View(this).apply{setBackgroundColor(PrimioStyle.palette(this@PlayerActivity).accent)},
     FrameLayout.LayoutParams(dp(3),dp(42),Gravity.CENTER_VERTICAL).apply{leftMargin=dp(106)})
@@ -447,7 +473,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    background=GradientDrawable().apply{setColor(0xe6070b11.toInt());cornerRadius=dp(10).toFloat()}
    clipToOutline=true;visibility=View.GONE
   }
-  val previewImage=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP}
+  previewImage=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP}
   previewPanel.addView(previewImage,FrameLayout.LayoutParams(-1,-1))
   previewPanel.addView(View(this).apply{background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
    intArrayOf(Color.TRANSPARENT,0xe6070b11.toInt()))},FrameLayout.LayoutParams(-1,dp(48),Gravity.BOTTOM))
@@ -531,6 +557,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   val artwork=ImageView(this).apply{setImageResource(R.drawable.primio_brand);scaleType=ImageView.ScaleType.FIT_CENTER}
   loading.addView(artwork,LinearLayout.LayoutParams(dp(140),dp(80)))
   loadingLabel=text(options.optString("title","Primio"),13f).apply{gravity=Gravity.CENTER;maxLines=2;setPadding(dp(8),dp(10),dp(8),0)};loading.addView(loadingLabel)
+  if(options.optBoolean("continuingEpisode"))loading.visibility=View.GONE
   root.addView(loading,FrameLayout.LayoutParams(min(dp(460),(resources.displayMetrics.widthPixels*.7f).toInt()),-2,Gravity.CENTER))
   buffering=text("···",22f).apply{visibility=View.GONE;contentDescription=tr("Chargement")};root.addView(buffering,FrameLayout.LayoutParams(dp(48),dp(40),Gravity.BOTTOM or Gravity.START).apply{leftMargin=dp(24);bottomMargin=dp(140)})
   breathing=android.animation.ObjectAnimator.ofFloat(loading,View.ALPHA,.35f,1f).apply{duration=1500;repeatMode=android.animation.ValueAnimator.REVERSE;repeatCount=android.animation.ValueAnimator.INFINITE;if(!options.optBoolean("reduceMotion"))start()}
@@ -600,7 +627,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    party!!.onPanel={open->panelBlur(open);if(open){handler.removeCallbacks(hide);overlay.visibility=View.GONE;skipButton.visibility=View.GONE;skipCountdown.visibility=View.GONE;nextEpisodeButton.visibility=View.GONE}else showControls()}
   }
   setContentView(root)
-  focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build()).setOnAudioFocusChangeListener{if(it<0)command("set","pause","yes")}.build()
+  focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build()).setOnAudioFocusChangeListener{if(it<0){resumeReplacement=false;command("set","pause","yes")}}.build()
   audio.requestAudioFocus(focus)
  }
  private fun installGestures(layer:View) {
@@ -726,7 +753,9 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   seekFeedback.visibility=View.VISIBLE;seekFeedback.alpha=1f
   handler.postDelayed(fadeSeekFeedback,500);handler.postDelayed(clearSeekFeedback,750)
  }
+ override fun dispatchTouchEvent(event:MotionEvent):Boolean = holdingEpisode || super.dispatchTouchEvent(event)
  override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+  if(holdingEpisode&&event.keyCode!=KeyEvent.KEYCODE_BACK)return true
   // Focused Android views consume directional events before Activity.onKeyDown.
   if(television && event.action==KeyEvent.ACTION_DOWN && sheet==null && party?.showing!=true &&
      ::overlay.isInitialized && event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER){
@@ -755,7 +784,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private fun feedback(value:String){gestureLabel.text=value;gestureLabel.visibility=View.VISIBLE;handler.removeCallbacks(clearGesture);handler.postDelayed(clearGesture,1000)}
  private var restorePaused=false
  override fun surfaceCreated(holder:SurfaceHolder){
-  if(handle!=0L||isFinishing)return
+  if(handle!=0L||isFinishing||holdingEpisode)return
   try{
    loaded=false
    reportedError=false
@@ -856,7 +885,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   }.apply{isDaemon=true;name="primio-remote";start()}
  }
  private fun stopRemotePolling(){remotePolling=false;remoteThread?.interrupt()}
- private fun poll(){if(handle==0L)return;try{
+ private fun poll(){if(handle==0L||holdingEpisode)return;try{
   val deadline=options.optLong("stopAt",0L)
   if(deadline>0 && System.currentTimeMillis()>=deadline){finish();return}
   val wasPaused=last.optBoolean("paused")
@@ -881,10 +910,17 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    requestEpisode(last.getString("partyTransition"),true,true)
    return
   }
+  if(!loaded&&last.optBoolean("loaded")&&resumeReplacement){
+   // mpv can restore the old file's paused state as it closes. Resume only
+   // once the new file is active, unless focus has been lost since the tap.
+   resumeReplacement=false
+   if(!lifecycleStopped && hasWindowFocus() && last.optBoolean("paused"))command("set","pause","no")
+  }
   if(!loaded&&last.optBoolean("loaded")){loaded=true;showControls();if(options.optBoolean("sourceChanged"))feedback(tr("Lecture reprise · Nouvelle source"));if(options.optString("language")=="original"){val tracks=last.optJSONArray("tracks")?:JSONArray();val original=(0 until tracks.length()).map{tracks.getJSONObject(it)}.firstOrNull{it.optString("type")=="audio"&&Regex("(?i)\\boriginal\\b|\\bVO\\b").containsMatchIn(it.optString("title"))};original?.let{command("set","aid",it.optInt("id").toString())}};val subs=options.optJSONArray("subtitles")?:JSONArray();if(options.optBoolean("showSubtitles",true)&&options.optJSONObject("trackPreferences")?.optJSONObject("subtitle")==null){val preferred=options.optString("subtitleLanguage");val sub=(0 until subs.length()).map{subs.getJSONObject(it)}.firstOrNull{it.optString("lang")==preferred};if(sub!=null)selectExternalSubtitle(sub)};restoreTrackPreferences()}
   if(loaded)restoreTrackPreferences()
   preview.playbackState(duration,loaded,depleting||last.optBoolean("buffering"),position,last.optDouble("bufferedUntil",position))
-  loading.visibility=if(!reportedError&&!loaded)View.VISIBLE else View.GONE;buffering.visibility=if(loaded&&!scrubbing&&!reportedError&&last.optBoolean("buffering"))View.VISIBLE else View.GONE;if(!loaded)overlay.visibility=View.GONE
+  val showLoading=!options.optBoolean("continuingEpisode")||SystemClock.elapsedRealtime()-openedAt>=350
+  loading.visibility=if(!reportedError&&!loaded&&showLoading)View.VISIBLE else View.GONE;buffering.visibility=if(loaded&&!scrubbing&&!reportedError&&last.optBoolean("buffering"))View.VISIBLE else View.GONE;if(!loaded)overlay.visibility=View.GONE
   if(!dragging){seek.fraction=if(duration>0)(position/duration).toFloat() else 0f;seek.buffered=if(duration>0)(last.optDouble("bufferedUntil",position)/duration).toFloat() else 0f;time.text=format(position);remaining.text="−"+format((duration-position).coerceAtLeast(0.0));finishAt.text=remainingTime();finishAt.visibility=if(finishAt.text.isNotEmpty())View.VISIBLE else View.GONE}
   if(!last.isNull("error")&&!reportedError){showError(last.getString("error"));return}
   if(reportedError)return
@@ -1017,7 +1053,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   if(picker!=null && picker.isShowing)sheet=picker
  }
  private fun showControls(){
-  if(screenLocked||party?.showing==true||panelVisible||sheet is EpisodeGallery||scrubbing||isInPictureInPictureMode||!loaded||last.optBoolean("buffering")||reportedError)return
+  if(holdingEpisode||screenLocked||party?.showing==true||panelVisible||sheet is EpisodeGallery||scrubbing||isInPictureInPictureMode||!loaded||last.optBoolean("buffering")||reportedError)return
   val opening=overlay.visibility!=View.VISIBLE
   overlay.visibility=View.VISIBLE
   if(television && sheet==null && (opening||currentFocus==null) && pause.isShown)pause.requestFocus()
@@ -1090,13 +1126,84 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   for(y in 0 until bitmap.height)for(x in 0 until bitmap.width)if(Color.alpha(pixels[y*bitmap.width+x])>16){left=min(left,x);top=min(top,y);right=max(right,x);bottom=max(bottom,y)}
   return if(right>=left&&bottom>=top)android.graphics.Bitmap.createBitmap(bitmap,left,top,right-left+1,bottom-top+1)else bitmap
  }
+ // Reuse the decoder surface only for the same queue, session owner and
+ // playback configuration. A resume, changed headers or a different player
+ // setup still receives an isolated native player.
+ internal fun advanceEpisode(next:JSONObject,launch:android.content.Intent):Boolean {
+  if(!holdingEpisode||!finalProgressSent||handle==0L||!loaded||!surface.holder.surface.isValid||
+     lifecycleStopped||isInPictureInPictureMode||sheet!=null||scrubbing||dragging||
+     next.optDouble("position",0.0)!=0.0||next.has("party")||next.optLong("stopAt")>0||
+     options.has("downloadId")||next.has("downloadId")||options.optBoolean("ultrawide")||
+     (options.optJSONObject("headers")?.length()?:0)>0||(next.optJSONObject("headers")?.length()?:0)>0)return false
+  val stable=listOf("offline","hardwareDecoding","language","subtitleLanguage","showSubtitles",
+   "cacheSizeGb","syncCues","chapterIntros","chapterRecaps","nightAudio","ultrawide",
+   "displayTitle","canCast","canTransfer","canLearn","logo","subtitleFont","customFont",
+   "subtitleColor","subtitleOutline","subtitleSize","subtitleBackground","forceSubtitleStyle")
+  if(stable.any{options.optString(it)!=next.optString(it)})return false
+  try{
+   nativeCommand(handle,JSONArray().put("primio-next").put(next.getString("url")).toString())
+  }catch(_:Exception){return false}
+  handler.removeCallbacks(timer)
+  PlayerLaunch.release(intent)
+  intent=launch
+  for(key in listOf("caFile","cacheDir","audioSession"))if(options.has(key))next.put(key,options.get(key))
+  options=next
+  holdingEpisode=false
+  resumeReplacement=true
+  requestedVideoId="";actionId="";autoPlay=false;finalProgressSent=false
+  loaded=false;reportedError=false;restorePaused=false;resumeAfterPause=false
+  last=JSONObject();duration=0.0;position=0.0;lastSentPosition=Double.NaN
+  nextProgress=0L;nextHeartbeat=0L;openedAt=SystemClock.elapsedRealtime();stalledAt=openedAt
+  supplyAt=0L;lastSupply=0.0;drops=0;depleting=false
+  currentSegment=null;chapters=JSONArray();supplied=null;countdownKey="";countdownSeekFrom=null
+  skipped.clear();cancelledSkips.clear();cancelledNext=false
+  watchedChanges.clear();inferredPrevious=false;restoredPreferences.clear();recentLines.clear()
+  stopHold();seekBurstAt=0L
+  episodeLabel.text=options.optString("episodeLabel")
+  episodeLabel.visibility=if(episodeLabel.text.isBlank())View.GONE else View.VISIBLE
+  loadingLabel.text=options.optString("title","Primio")
+  buffering.visibility=View.GONE
+  preview.close()
+  preview=PrimioPreview(options,previewImage)
+  preview.setActive(true)
+  command("set","speed",options.optDouble("playbackSpeed",1.0).toString())
+  command("set","aid","auto")
+  command("set","sid","auto")
+  command("set","secondary-sid","no")
+  command("set","sub-visibility",if(options.optBoolean("showSubtitles",true))"yes" else "no")
+  if(opening==options.optString("mediaSession"))pending.forEach{applyMediaUpdate(it)}
+  openingSession("")
+  startRemotePolling()
+  handler.post(timer)
+  return true
+ }
  private fun requestEpisode(id:String,automatic:Boolean,fromParty:Boolean=false){
   if(requestedVideoId.isNotBlank()||id.isBlank())return
   if(!fromParty&&party!=null&&id!=options.optString("currentVideoId")){
    command("primio-party",JSONObject().put("action","episode").put("videoId",id).toString())
    return
   }
-  requestedVideoId=id;autoPlay=automatic;actionId=java.util.UUID.randomUUID().toString();emit(true);finish()
+  requestedVideoId=id;autoPlay=automatic;actionId=java.util.UUID.randomUUID().toString()
+  holdingEpisode=automatic && !fromParty && party==null && !isInPictureInPictureMode &&
+   options.optBoolean("allowEpisodeHandoff") && options.optString("mediaSession").isNotBlank() &&
+   id==options.optString("nextVideoId") && id!=options.optString("currentVideoId")
+  if(holdingEpisode){
+   // Keep the last frame on screen while the client resolves the next session.
+   // A suspended WebView can also recover the final request from its journal.
+   command("set","pause","yes")
+   stopRemotePolling()
+   handler.removeCallbacks(hide)
+   overlay.visibility=View.GONE
+   nextEpisodeButton.visibility=View.GONE
+   skipCountdown.visibility=View.GONE
+   skipButton.visibility=View.GONE
+   if(supportsPip && Build.VERSION.SDK_INT>=31)runCatching{setPictureInPictureParams(pipParams(false))}
+   val request=actionId
+   handler.postDelayed({if(actionId==request&&holdingEpisode&&!isFinishing)buffering.visibility=View.VISIBLE},350)
+   handler.postDelayed({if(actionId==request&&holdingEpisode&&!isFinishing)finish()},2000)
+  }
+  emit(true)
+  if(!holdingEpisode)finish()
  }
  private fun episodes(){
   handler.removeCallbacks(hide)
@@ -1426,6 +1533,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   showPlayerSheet(dialog)
  }
  private fun unfinished():Boolean {
+  if(holdingEpisode)return false
   if(!loaded||reportedError||duration<=0||position/duration>=0.99||last.optBoolean("eof"))return false
   val segments=options.optJSONArray("skipSegments")?:JSONArray()
   return (0 until segments.length()).none{val s=segments.getJSONObject(it);val start=s.optDouble("start",-1.0);val end=s.optDouble("end",-1.0);val reference=s.optDouble("episodeLength",0.0);s.optString("kind")=="outro"&&!cancelledSkips.contains(start)&&start>=0&&end>start&&end<=duration&&position>=start&&(reference==0.0||abs(duration-reference)<max(10.0,duration*0.03))}
@@ -1479,7 +1587,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private var lifecycleStopped=false
  override fun onStart(){super.onStart();lifecycleStopped=false;startRemotePolling()}
  override fun onStop(){super.onStop();lifecycleStopped=true;stopRemotePolling();if(isInPictureInPictureMode){command("set","pause","yes");emit(false)}}
- override fun onPause(){stopHold();if(::seek.isInitialized)seek.cancelDrag();if(::preview.isInitialized)preview.setActive(false);endScrub(false);if(isInPictureInPictureMode){emit(false);super.onPause();return};resumeAfterPause=handle!=0L&&!last.optBoolean("paused");command("set","pause","yes");emit(false);super.onPause()}
+ override fun onPause(){resumeReplacement=false;stopHold();if(::seek.isInitialized)seek.cancelDrag();if(::preview.isInitialized)preview.setActive(false);endScrub(false);if(isInPictureInPictureMode){emit(false);super.onPause();return};resumeAfterPause=!holdingEpisode&&handle!=0L&&!last.optBoolean("paused");command("set","pause","yes");emit(false);super.onPause()}
  override fun onResume(){super.onResume();if(::preview.isInitialized)preview.setActive(true);if(resumeAfterPause){command("set","pause","no");resumeAfterPause=false}}
  private fun showSeekPreview(fraction:Float){
   seek.previewFraction=fraction

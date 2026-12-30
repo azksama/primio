@@ -277,7 +277,8 @@ dialog.detail-options .watch-controls .status-choice{padding-right:12px}
  .feature-detail .detail-actions .detail-save,.feature-detail .detail-actions .detail-group{border:0;border-radius:13px;background:#ffffff17}
  .feature-detail .detail-toolbar .detail-trailer svg{width:20px;height:20px}
  .feature-detail .detail-toolbar .detail-download svg{width:21px;height:21px}
- .feature-detail[data-format=movie] .detail-copy>.description{display:block;order:4;margin-top:5px}
+ .feature-detail[data-format=movie] .detail-copy>.description{display:block;margin-top:5px}
+ .feature-detail[data-format=movie]:not([data-tablet]) .detail-copy>.description{order:4}
  .feature-detail[data-format=movie] .detail-copy>.description .synopsis{display:-webkit-box;overflow:hidden;-webkit-line-clamp:3;-webkit-box-orient:vertical;font-size:.95rem;line-height:1.45}
  .feature-detail .detail-copy>.description .description-toggle,.feature-detail .film-facts h2,.feature-detail .reviews-feed .reviews-count{display:none}
  .feature-detail .detail-sections{order:5;margin-top:14px}
@@ -486,3 +487,28 @@ dialog.episode-detail-dialog[open] {
 html.native-android:not(.tv-mode) .cinema-nav[data-page=detail] {display:none}
 html.native-android:not(.tv-mode) .feature-detail {--nav:0px}
 html.native-android:not(.tv-mode) .feature-detail .detail-toolbar {z-index:2}
+
+/* Keep Back in the Android artwork. The two rows below use the PC controls. */
+.feature-detail[data-tablet] .detail-toolbar .back-button {margin-right:auto}
+.feature-detail[data-tablet] .detail-toolbar .detail-download {display:flex}
+.feature-detail[data-tablet] .detail-actions .detail-trailer {margin-left:auto;white-space:nowrap}
+.feature-detail[data-tablet] .detail-sections .watch-controls {flex:none;margin-left:auto}
+.feature-detail[data-tablet] .detail-sections nav {min-width:0}
+@media (max-width: 960px) {
+  .feature-detail[data-tablet] .detail-actions {flex-wrap:nowrap;gap:8px}
+  .feature-detail[data-tablet] .detail-actions .detail-play {min-width:0;flex:0 1 auto;padding-inline:14px;white-space:normal}
+  .feature-detail[data-tablet] .detail-actions .detail-group {width:48px;min-width:48px;padding:0}
+  .feature-detail[data-tablet] .detail-actions .detail-group span {display:none}
+  .feature-detail[data-tablet] .detail-actions .detail-trailer {padding:0;gap:8px;font-size:.95rem}
+  .feature-detail[data-tablet] .detail-sections {flex-direction:row;gap:10px;justify-content:space-between}
+  .feature-detail[data-tablet] .detail-sections .watch-controls {gap:12px}
+  .feature-detail[data-tablet] .detail-sections .status-choice {padding-right:12px}
+  .feature-detail[data-tablet] .detail-sections nav button {font-size:.92rem;padding-inline:8px}
+}
+@media (min-width: 760px) and (max-width: 799px) {
+  .feature-detail[data-tablet] .detail-sections nav {width:auto;justify-content:flex-start}
+}
+@media (max-width: 759px) {
+  .feature-detail[data-tablet] .detail-sections {flex-direction:column;gap:0}
+  .feature-detail[data-tablet] .detail-sections .watch-controls {order:-1}
+}

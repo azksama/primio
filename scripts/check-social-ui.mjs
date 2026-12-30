@@ -3,8 +3,9 @@ import { prepareDiscoveryFixtures } from './fixtures/discovery.mjs'
 
 const browser=await chromium.launch()
 try {
- for(const width of [390,1440]) {
-  const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<600,...(width<600?{userAgent:'Mozilla/5.0 (Linux; Android 16) Mobile'}:{})})
+ for(const width of [390,768,1024,1440]) {
+  const android=width!==1440
+  const page=await browser.newPage({viewport:{width,height:844},hasTouch:android,...(android?{userAgent:'Mozilla/5.0 (Linux; Android 16) Mobile'}:{})})
   page.setDefaultTimeout(5800)
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
@@ -72,7 +73,7 @@ try {
   await input.press('Enter')
   await expect(page.locator('.primio-average')).toHaveAttribute('title',/7\/10/)
   await expect.poll(()=>page.evaluate(()=>window.lookups.length)).toBeGreaterThan(0)
-  const mobile=width<800
+  const mobile=width<600
   const tools=page.locator('.watch-controls')
   const comments=tools.locator('.reviews-toggle')
   const openActions=async()=>{if(mobile)await page.locator('.detail-more').click()}
@@ -130,7 +131,7 @@ try {
   expect(await page.evaluate(()=>window.copied)).toBe('https://primio.azks.fr/watch#ABCDEFGHIJKLMNOP')
   await capture('party')
   await page.keyboard.press('Escape')
-  if(width>600){
+  if(!android){
     await page.locator('.nav-back').click()
     await page.locator('.nav-profile').click()
     await page.locator('.profile-menu [data-destination=settings]').click()

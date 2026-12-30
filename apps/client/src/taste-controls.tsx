@@ -1,7 +1,8 @@
 import { useState,useRef,useEffect,type MouseEvent,type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Ban, Undo2, ThumbsDown, ThumbsUp, CircleHelp, Play, Info } from 'lucide-react'
+import { Ban, Undo2, Clock3, Ellipsis, ThumbsDown, ThumbsUp, CircleHelp, Play, Info } from 'lucide-react'
 import { Dialog } from './app-ui'
+import { RecommendationMenu } from './recommendation-menu'
 import { t } from './i18n'
 import { causes,express } from './taste'
 import { collectionKey } from './library-key'
@@ -50,13 +51,27 @@ export function TasteButtons({meta,settings,change}:{meta:Meta;settings:Settings
     onClick={()=>change(express(settings,meta,like))}>{like?<ThumbsUp/>:<ThumbsDown/>}{t(like?'J’aime':'Je déteste')}</button>)}</div>
 }
 const fields:Record<string,string>={title:'Ce titre',actor:'Distribution',director:'Réalisation',genre:'Genre',saga:'Toute la saga'}
-export function Why({meta,evidence,reasons,dismiss,children}:{children:(open:()=>void)=>ReactNode;meta:Meta;evidence:{seed:Meta}[];reasons:string[];dismiss:(key:string)=>void}){
+export function Why({meta,evidence,reasons,dismiss,postpone,dislike,children}:{postpone:()=>void;dislike:()=>void;children:(open:()=>void)=>ReactNode;meta:Meta;evidence:{seed:Meta}[];reasons:string[];dismiss:(key:string)=>void}){
   const [mode,set]=useState<'why'|'exclude'>()
+  const [anchor, setAnchor] = useState<HTMLButtonElement>()
+  const close = () => setAnchor(undefined)
   const [selected,choose]=useState('')
   const options=causes(meta)
   return <>
     {children(()=>set('why'))}
-    <button className="why-title" aria-label={t('Pourquoi ce titre ?')+' · '+meta.name} title={t('Pourquoi ce titre ?')} onClick={()=>set('why')}><CircleHelp size={17}/></button>
+    <button className="recommendation-more" aria-label={t('Options')+' · '+meta.name}
+      aria-haspopup="dialog" aria-expanded={!!anchor} onClick={e => setAnchor(e.currentTarget)}>
+      <Ellipsis />
+    </button>
+    {anchor && <RecommendationMenu anchor={anchor} title={meta.name} onClose={close}>
+      <button onClick={() => { close(); set('why') }}><CircleHelp />{t('Pourquoi ce titre ?')}</button>
+      <button onClick={() => { close(); postpone() }}><Clock3 />
+        <span>{t('Pas maintenant')}<small>{t('Masquer pendant 7 jours')}</small></span>
+      </button>
+      <button onClick={() => { close(); dislike() }}><ThumbsDown />
+        <span>{t('Pas intéressé')}<small>{t('Ne plus proposer ce titre')}</small></span>
+      </button>
+    </RecommendationMenu>}
     {mode&&<Dialog className="extension-sheet why" title={t(mode==='why'?'Pourquoi ce titre ?':'Exclure des suggestions')} onClose={()=>set(undefined)}>
       <h3>{meta.name}</h3>
       {mode==='why'?<>

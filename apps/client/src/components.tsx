@@ -259,18 +259,16 @@ export function Toggle({
   onChange: (v: boolean) => void
 }) {
   return (
-    <div className={'row' + (unlined ? ' unlined' : '')}>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      className={'row toggle-row' + (unlined ? ' unlined' : '')}
+      onClick={() => onChange(!checked)}
+    >
       <span>{label}</span>
-      <button
-        role="switch"
-        aria-label={label}
-        aria-checked={checked}
-        className={'switch ' + (checked ? 'on' : '')}
-        onClick={() => onChange(!checked)}
-      >
-        <span />
-      </button>
-    </div>
+      <span className={'switch ' + (checked ? 'on' : '')} aria-hidden="true"><span /></span>
+    </button>
   )
 }
 export function NextAir({meta}:{meta:Meta}) {

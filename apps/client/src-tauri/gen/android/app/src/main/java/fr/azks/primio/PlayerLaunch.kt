@@ -15,9 +15,15 @@ internal object PlayerLaunch {
     }
 
     fun start(activity: Activity, options: JSONObject) {
+        val previous = PlayerActivity.waitingFor(options)
+        if (previous != null) options.put("continuingEpisode", true)
         val intent = prepare(activity, options)
         try {
-            activity.startActivity(intent)
+            if (previous != null) {
+                if (previous.advanceEpisode(options, intent)) return
+                intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            }
+            (previous ?: activity).startActivity(intent)
         } catch (e: Exception) {
             release(intent)
             throw e

@@ -77,3 +77,17 @@ it('retains the next episode lookup through the 3m30 lead time but expires after
   await cache.consume('series', 'ep3', vi.fn())
   expect(streams).toHaveBeenCalledTimes(3)
 })
+
+it('keeps the working episode provider when another addon fails, but retries an empty lookup', async () => {
+  const cache = sourcePreloader([])
+  vi.mocked(streams).mockResolvedValueOnce({ ...snapshot, failed: 1, providers: 2 })
+    .mockResolvedValueOnce({ ...snapshot, items: [], failed: 1 })
+    .mockResolvedValue(snapshot)
+  await cache.prepare('series', 'ep2', nextEpisodeTtl, true)
+  const result = await cache.consume('series', 'ep2', vi.fn())
+  expect(result.items[0]).toBe(snapshot.items[0])
+  expect(streams).toHaveBeenCalledTimes(1)
+  await cache.prepare('series', 'ep3', nextEpisodeTtl, true)
+  expect((await cache.consume('series', 'ep3', vi.fn())).items).toHaveLength(1)
+  expect(streams).toHaveBeenCalledTimes(3)
+})

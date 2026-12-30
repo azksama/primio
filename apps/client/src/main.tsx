@@ -19,6 +19,7 @@ import './feature-detail.css'
 import './home-navigation.css'
 import './catalog-navigation.css'
 import './primio-next.css'
+import './recommendations.css'
 import { installRailDrag } from './rail-drag'
 import { trackInput } from './motion'
 trackInput()

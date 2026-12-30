@@ -67,7 +67,7 @@ function move(el?: HTMLElement | null) {
 // Neighbouring cards and rail buttons are ordered. Never measure the catalogue
 // for a move along a row, even when the next item is outside its scrollport.
 const rowSelector = '.poster-rail,.continue-grid,.episode-list,.related-titles,.cast-list'
-const insideCard = '.continue-more,.why-title,.not-now,.recommendation-dismiss'
+const insideCard = '.continue-more,.recommendation-more'
 function neighbour(active: HTMLElement, row: Element, forward: boolean) {
   let item: Element | null = active
   while (item && item.parentElement !== row) item = item.parentElement

@@ -18,6 +18,9 @@ export function DialogShell({
   className?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  // The keyboard/pointer modality changes during a dialog. Only the opening
+  // input should decide whether the sheet animates into place.
+  const animateEntry = useRef(allowMotion())
   const closing = useRef(false)
   const close = useRef(onClose)
   const dismiss = () => {
@@ -213,9 +216,9 @@ export function DialogShell({
       dialog.showModal()
       return () => {
         dialog.close()
-        // A detached modal no longer restores the remote's focus automatically.
-        if (document.documentElement.classList.contains('tv-mode') &&
-          document.activeElement === document.body && previous instanceof HTMLElement &&
+        // Detached native dialogs lose the browser's automatic focus restoration.
+        if (document.activeElement === document.body && previous instanceof HTMLElement &&
+          (document.documentElement.classList.contains('tv-mode') || previous.matches('button[aria-haspopup="dialog"]')) &&
           previous.isConnected && !previous.closest('[inert], [hidden]')) {
           previous.focus({ preventScroll: true })
         }
@@ -266,6 +269,7 @@ export function DialogShell({
   const dialog = (
     <dialog
       ref={ref}
+      data-enter={animateEntry.current || undefined}
       className={className}
       open={isDesktop() || undefined}
       aria-label={title}

@@ -1,0 +1,144 @@
+.shelf.for-you .section-head {justify-content:flex-start;gap:24px;min-height:44px}
+.shelf.for-you .section-head .recommendation-all {margin-left:auto;gap:6px;min-height:44px}
+.shelf.for-you .section-head .recommendation-filters {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  max-width:48%;
+  min-width:0;
+  min-height:40px;
+  padding:0 14px;
+  border-radius:22px;
+  color:var(--text);
+  background:var(--surface);
+  border:1px solid var(--line);
+  font-weight:600;
+}
+.recommendation-filters svg {flex:none}
+.recommendation-filters span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recommendation-filters .compact-filters {display:none}
+.shelf.for-you .recommendation-filters:is(:hover,[aria-expanded=true],[data-active=true]) {
+  color:var(--accent-ui);
+  background:color-mix(in srgb,var(--accent) 10%,var(--surface));
+  border-color:color-mix(in srgb,var(--accent) 32%,transparent);
+}
+.recommendation-filters[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+
+.recommendation-item {position:relative;min-width:0;scroll-snap-align:start}
+.recommendation-item > .poster {width:100%}
+.recommendation-item > .poster small {display:none}
+.recommendation-item .watched-badge {inset:auto 8px 40px auto}
+.recommendation-item .taste-match {
+  position:absolute;
+  inset:8px auto auto 8px;
+  pointer-events:none;
+  width:40px;
+  aspect-ratio:1;
+  display:grid;
+  place-items:center;
+  background:linear-gradient(145deg,#27344291,#080d16b8);
+  backdrop-filter:blur(14px) saturate(135%);
+  border:1px solid #ffffff42;
+  border-radius:50%;
+  box-shadow:none;
+  text-shadow:none;
+  color:#ffce58;
+  font-size:14px;
+  font-weight:800;
+  letter-spacing:-.025em;
+  font-variant-numeric:tabular-nums;
+}
+.recommendation-item .recommendation-more {
+  position:absolute;
+  inset:6px 6px auto auto;
+  padding:0;
+  width:44px;
+  height:44px;
+  display:grid;
+  place-items:center;
+  border:0;
+  background:none;
+  color:#fff;
+  border-radius:50%;
+}
+.recommendation-more svg {
+  background:#090d13cf;
+  border-radius:50%;
+  width:38px;
+  height:38px;
+  padding:8px;
+}
+.recommendation-more:is(:hover,:focus-visible,[aria-expanded=true]) svg {color:#0b0e12;background:#fff}
+
+/* Anchor to the button while escaping the horizontal rail and the window bar. */
+.desktop .desktop-modal:has(> .recommendation-menu),dialog.recommendation-menu::backdrop {
+  background:#05080d57;
+  backdrop-filter:none;
+}
+html body dialog.recommendation-menu[open],
+html body .desktop-modal dialog.recommendation-menu[open] {
+  position:fixed;
+  inset:auto;
+  margin:0;
+  width:min(284px,calc(100vw - 24px));
+  min-width:0;
+  height:auto;
+  padding:8px;
+  border:1px solid var(--line);
+  border-radius:18px;
+  background:var(--control);
+  color:var(--text);
+  overflow:auto;
+  overscroll-behavior:contain;
+  animation:none;
+  transform:none;
+  scrollbar-width:thin;
+}
+dialog.recommendation-menu[open] button {
+  display:flex;
+  align-items:center;
+  width:100%;
+  gap:12px;
+  min-height:44px;
+  border-radius:11px;
+  padding:10px 12px;
+  font-weight:600;
+  font-size:.94rem;
+  text-align:left;
+  color:inherit;
+  background:none;
+  border:none;
+}
+dialog.recommendation-menu button small {display:block;margin-top:3px;color:var(--muted);font-size:.83rem;font-weight:500}
+dialog.recommendation-menu button svg {color:var(--muted);width:19px;height:19px;flex:none}
+dialog.recommendation-menu button[aria-pressed] {justify-content:space-between;font-weight:500}
+dialog.recommendation-menu button:is(:hover,:focus-visible) {background:var(--raised)}
+dialog.recommendation-menu button[aria-pressed=true] {
+  background:color-mix(in srgb,var(--accent) 14%,transparent);
+  color:var(--accent-ui);
+  font-weight:700;
+}
+dialog.recommendation-menu button[aria-pressed=true] svg {color:inherit}
+dialog.recommendation-menu .duration-choice {margin-top:5px;border-top:1px solid var(--line);border-radius:0;padding-top:14px}
+dialog.recommendation-menu .duration-choice span {margin-left:auto;font-size:.85rem;color:var(--caption)}
+
+@media(max-width:599px) {
+  .shelf.for-you .section-head {gap:0}
+  .shelf.for-you .section-head h2 {font-size:1.25rem}
+  .shelf.for-you .section-head .recommendation-all {order:1;margin:0 12px 0 0;padding-inline:2px}
+  .shelf.for-you .recommendation-all span {display:none}
+  .shelf.for-you .section-head .recommendation-filters {order:2;margin-left:auto;gap:7px;min-height:38px;padding-inline:11px;font-size:.84rem}
+  .recommendation-filters svg:first-child {display:none}
+  .recommendation-filters[data-compact=true] .mood-label {display:none}
+  .recommendation-filters[data-compact=true] .compact-filters {display:inline}
+  .recommendation-filters[data-compact=true] svg:first-child {display:block}
+  .cinema .for-you .poster-rail {grid-auto-columns:calc((100% - 12px) / 2.45)}
+  .recommendation-item .taste-match {top:6px;left:6px;width:36px;font-size:12px}
+  .recommendation-item .recommendation-more {top:2px;right:2px}
+  .recommendation-more svg {width:32px;height:32px;padding:6px}
+}
+@media(max-width:375px) {
+  .recommendation-filters .mood-label {display:none}
+  .recommendation-filters .compact-filters {display:inline}
+  .shelf.for-you .section-head h2 {font-size:1.15rem}
+}

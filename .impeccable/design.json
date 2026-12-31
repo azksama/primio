@@ -1,0 +1,273 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-31T15:05:48.731Z",
+  "title": "Primio · Système de design",
+  "extensions": {
+    "colorMeta": {
+      "background": {
+        "role": "neutral",
+        "displayName": "Fond graphite",
+        "canonical": "#0B0E12",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#232426",
+          "#404346",
+          "#606468",
+          "#7F8489",
+          "#A4A8AE",
+          "#C7CBCF",
+          "#EDEEF0"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface des commandes",
+        "canonical": "#14191F",
+        "tonalRamp": [
+          "#0A0B0C",
+          "#222427",
+          "#3F4348",
+          "#5E646B",
+          "#7D848C",
+          "#A2A8B1",
+          "#C6CBD1",
+          "#EDEFF0"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Texte clair",
+        "canonical": "#F7F9FA",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#232424",
+          "#414243",
+          "#626364",
+          "#828384",
+          "#A6A8A9",
+          "#C9CBCB",
+          "#EEEEEF"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Texte secondaire",
+        "canonical": "#A6AFBB",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#212429",
+          "#3D434A",
+          "#5D646E",
+          "#7B848F",
+          "#A0A9B4",
+          "#C4CBD4",
+          "#ECEFF1"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Jaune Primio",
+        "canonical": "#FFCE58",
+        "tonalRamp": [
+          "#100A00",
+          "#2F2202",
+          "#543F06",
+          "#7D5E03",
+          "#A47D06",
+          "#CFA019",
+          "#EAC675",
+          "#F8EED7"
+        ]
+      },
+      "accent-ink": {
+        "role": "neutral",
+        "displayName": "Encre sur jaune",
+        "canonical": "#101110",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#242424",
+          "#424342",
+          "#626362",
+          "#828382",
+          "#A7A8A7",
+          "#CACBCA",
+          "#EEEEEE"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Mise en avant",
+        "purpose": "Titre court de la sélection en vedette, en capitales sur grand écran."
+      },
+      "headline": {
+        "displayName": "Titre de page",
+        "purpose": "En-tête de page avec ou sans retour."
+      },
+      "title": {
+        "displayName": "Titre de rangée",
+        "purpose": "Introduit une rangée ou une section."
+      },
+      "body": {
+        "displayName": "Texte courant",
+        "purpose": "Base relative à la taille choisie dans le profil."
+      },
+      "label": {
+        "displayName": "Action",
+        "purpose": "Libellé des actions principales et secondaires."
+      },
+      "affinity": {
+        "displayName": "Affinité",
+        "purpose": "Pourcentage sur une affiche à partir de 600 px."
+      }
+    },
+    "shadows": [
+      {
+        "name": "navigation",
+        "value": "0 8px 26px #0005, inset 0 1px 1px #ffffff18",
+        "purpose": "Détacher la navigation flottante des affiches."
+      },
+      {
+        "name": "affinity",
+        "value": "none",
+        "purpose": "Le flou suffit à isoler le pourcentage."
+      }
+    ],
+    "motion": [
+      {
+        "name": "motion-out",
+        "value": "cubic-bezier(0.23, 1, 0.32, 1)",
+        "purpose": "Entrées et transitions courtes."
+      },
+      {
+        "name": "motion-drawer",
+        "value": "cubic-bezier(0.32, 0.72, 0, 1)",
+        "purpose": "Déplacement des panneaux."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "filtres-compacts",
+        "value": "375px"
+      },
+      {
+        "name": "tablette",
+        "value": "600px"
+      },
+      {
+        "name": "guide-empilé",
+        "value": "760px"
+      },
+      {
+        "name": "navigation-large",
+        "value": "800px"
+      },
+      {
+        "name": "grille-intermédiaire",
+        "value": "960px"
+      },
+      {
+        "name": "grille-large",
+        "value": "1200px"
+      },
+      {
+        "name": "grille-étendue",
+        "value": "1650px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Action principale",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Lancer une lecture.",
+      "html": "<button type=\"button\" class=\"ds-button-primary\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 4 L20 12 6 20 Z\"/></svg>Lire</button>",
+      "css": ".ds-button-primary{display:inline-flex;box-sizing:border-box;align-items:center;justify-content:center;max-width:100%;cursor:pointer;font-family:var(--user-font,var(--plugin-font,\"DM Sans Variable\",Inter,sans-serif));color:var(--text,#f7f9fa);gap:9px;padding:12px 22px;min-height:50px;border-radius:var(--radius,12px);border:1px solid transparent;box-shadow:none;font-size:1.05rem;font-weight:700;line-height:1.2;background:var(--accent,#ffce58);color:var(--accent-ink,#101110)}.ds-button-primary svg{fill:currentColor;stroke-width:1}.ds-button-primary:focus-visible{outline:3px solid var(--accent-ui,#ffce58);outline-offset:3px}.ds-button-primary:enabled:active{opacity:.78}.ds-button-primary:disabled{opacity:.5;cursor:default}@media(hover:hover){.ds-button-primary:enabled:hover{background:color-mix(in srgb,var(--accent,#ffce58) 78%,white)}}"
+    },
+    {
+      "name": "Action secondaire",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Fermer une étape sans valider.",
+      "html": "<button type=\"button\" class=\"ds-button-secondary\">Annuler</button>",
+      "css": ".ds-button-secondary{display:inline-flex;box-sizing:border-box;align-items:center;justify-content:center;max-width:100%;cursor:pointer;font-family:var(--user-font,var(--plugin-font,\"DM Sans Variable\",Inter,sans-serif));color:var(--text,#f7f9fa);gap:9px;padding:12px 22px;min-height:50px;border-radius:var(--radius,12px);border:1px solid transparent;box-shadow:none;font-size:1.05rem;font-weight:700;line-height:1.2;background:var(--control,color-mix(in srgb,var(--surface,#14191f) 96%,var(--text,#f7f9fa)));color:var(--text,#f7f9fa)}.ds-button-secondary svg{fill:currentColor;stroke-width:1}.ds-button-secondary:focus-visible{outline:3px solid var(--accent-ui,#ffce58);outline-offset:3px}.ds-button-secondary:enabled:active{opacity:.78}.ds-button-secondary:disabled{opacity:.5;cursor:default}@media(hover:hover){.ds-button-secondary:enabled:hover{background:var(--raised,color-mix(in srgb,var(--surface,#14191f) 91%,var(--text,#f7f9fa)))}}"
+    },
+    {
+      "name": "Filtre disponible",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Changer de catégorie.",
+      "html": "<button type=\"button\" aria-pressed=\"false\" class=\"ds-chip\">Cinéma</button>",
+      "css": ".ds-chip{display:inline-flex;box-sizing:border-box;align-items:center;justify-content:center;max-width:100%;cursor:pointer;font-family:var(--user-font,var(--plugin-font,\"DM Sans Variable\",Inter,sans-serif));color:var(--text,#f7f9fa);font-size:.94rem;font-weight:600;min-height:44px;padding:8px 19px;border:0;border-radius:24px;color:var(--text,#f7f9fa);background:var(--surface,#14191f)}.ds-chip:focus-visible{outline:3px solid var(--accent-ui,#ffce58);outline-offset:3px}.ds-chip:enabled:active{opacity:.78}.ds-chip:disabled{opacity:.5;cursor:default}@media(hover:hover){.ds-chip:enabled:hover{outline:1px solid var(--accent-ui,#ffce58);outline-offset:1px}}"
+    },
+    {
+      "name": "Filtre sélectionné",
+      "kind": "chip",
+      "refersTo": "chip-selected",
+      "description": "Indiquer la catégorie active dans le guide.",
+      "html": "<button type=\"button\" aria-pressed=\"true\" class=\"ds-chip-selected\">Toutes</button>",
+      "css": ".ds-chip-selected{display:inline-flex;box-sizing:border-box;align-items:center;justify-content:center;max-width:100%;cursor:pointer;font-family:var(--user-font,var(--plugin-font,\"DM Sans Variable\",Inter,sans-serif));color:var(--text,#f7f9fa);font-size:.94rem;font-weight:600;min-height:44px;padding:8px 19px;border:0;border-radius:24px;color:var(--background,#0b0e12);background:var(--text,#f7f9fa)}.ds-chip-selected:focus-visible{outline:3px solid var(--accent-ui,#ffce58);outline-offset:3px}.ds-chip-selected:enabled:active{opacity:.78}.ds-chip-selected:disabled{opacity:.5;cursor:default}@media(hover:hover){.ds-chip-selected:enabled:hover{outline:1px solid var(--accent-ui,#ffce58);outline-offset:1px}}"
+    },
+    {
+      "name": "Recherche dans le Direct",
+      "kind": "input",
+      "refersTo": "live-search",
+      "description": "Filtrer les chaînes au clavier ou au toucher.",
+      "html": "<label class=\"ds-search\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6\"/></svg><input type=\"search\" aria-label=\"Chercher une chaîne\" placeholder=\"Chercher une chaîne\"></label>",
+      "css": ".ds-search{display:flex;align-items:center;box-sizing:border-box;width:min(266px,100%);min-height:44px;gap:12px;background:#ffffff09;color:#bdc4cd;border:1px solid #ffffff12;border-radius:24px;padding:0 16px}.ds-search input{font:400 16px var(--user-font,var(--plugin-font,\"DM Sans Variable\",Inter,sans-serif));flex:1;min-width:0;min-height:42px;border:0;background:none;color:var(--text,#f7f9fa);padding:0}.ds-search input::placeholder{color:#bdc4cd}.ds-search:hover{border-color:var(--line,#ffffff1f)}.ds-search:focus-within,.ds-search:active{border-color:var(--accent-ui,#ffce58)}.ds-search input:focus-visible{outline:0}.ds-search svg{flex:none}"
+    },
+    {
+      "name": "Filtre de recommandations",
+      "kind": "button",
+      "refersTo": "recommendation-filters",
+      "description": "Ouvrir les critères de « Pour vous ».",
+      "html": "<button type=\"button\" aria-expanded=\"false\" aria-haspopup=\"menu\" class=\"ds-filter\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 7h6m4 0h8M3 17h12m4 0h2M9 5v4m8 6v4\"/></svg>Filtres<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 9l6 6 6-6\"/></svg></button>",
+      "css": ".ds-filter{display:inline-flex;box-sizing:border-box;align-items:center;justify-content:center;max-width:100%;cursor:pointer;font-family:var(--user-font,var(--plugin-font,\"DM Sans Variable\",Inter,sans-serif));color:var(--text,#f7f9fa);gap:10px;min-height:40px;padding:0 14px;border:1px solid var(--line,#ffffff1f);border-radius:22px;font-size:.92rem;font-weight:600;background:var(--surface,#14191f)}.ds-filter:focus-visible{outline:3px solid var(--accent-ui,#ffce58);outline-offset:3px}.ds-filter:enabled:active{opacity:.78}.ds-filter:disabled{opacity:.5;cursor:default}@media(hover:hover){.ds-filter:enabled:hover{color:var(--accent-ui,#ffce58);background:color-mix(in srgb,var(--accent,#ffce58) 10%,var(--surface,#14191f));border-color:color-mix(in srgb,var(--accent,#ffce58) 32%,transparent)}}"
+    },
+    {
+      "name": "Navigation flottante",
+      "kind": "nav",
+      "refersTo": "floating-nav",
+      "description": "Présenter les quatre destinations principales.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Navigation principale\"><button type=\"button\" class=\"ds-tab\" aria-current=\"page\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 10 12 3 21 10V21H15V14H9V21H3Z\"/></svg><span>Accueil</span></button><button type=\"button\" class=\"ds-tab\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M16 8l-2.5 5.5L8 16l2.5-5.5Z\"/></svg><span>Explorer</span></button><button type=\"button\" class=\"ds-tab\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 4Q5 3 7 3H17Q19 3 19 5V21L12 16 5 21Z\"/></svg><span>Ma liste</span></button><button type=\"button\" class=\"ds-tab\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 5H21V21H3ZM3 10H21M8 3V7M16 3V7M8 14H9M14 14H15M8 17H9\"/></svg><span>Sorties</span></button></nav>",
+      "css": ".ds-nav{box-sizing:border-box;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:66px;width:min(430px,100%);padding:6px 7px;border-radius:40px;box-shadow:0 8px 26px #0005,inset 0 1px 1px #ffffff18;background:linear-gradient(164deg,#ffffff12,transparent 58%),#101318cb;backdrop-filter:blur(22px) saturate(140%)}.ds-tab{display:inline-flex;box-sizing:border-box;align-items:center;justify-content:center;max-width:100%;cursor:pointer;font-family:var(--user-font,var(--plugin-font,\"DM Sans Variable\",Inter,sans-serif));color:var(--text,#f7f9fa);flex-direction:column;min-width:0;gap:3px;padding:0 2px;background:none;border:0;border-radius:32px;color:#f6fafc;font-size:clamp(11px,3.1vw,13px);line-height:1.15;font-weight:650}.ds-tab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.ds-tab[aria-current]{background:color-mix(in srgb,var(--accent,#ffce58) 14%,transparent);color:var(--accent,#ffce58)}.ds-tab:focus-visible{outline:3px solid var(--accent-ui,#ffce58);outline-offset:3px}.ds-tab:enabled:active{opacity:.78}.ds-tab:disabled{opacity:.5;cursor:default}@media(hover:hover){.ds-tab:enabled:hover{color:var(--accent-ui,#ffce58)}}"
+    },
+    {
+      "name": "Collection Lumio",
+      "kind": "card",
+      "refersTo": "lumio",
+      "description": "Un visuel de démonstration et le titre de la collection en dessous.",
+      "html": "<button type=\"button\" class=\"ds-lumio\"><svg aria-hidden=\"true\" viewBox=\"0 0 224 126\" width=\"224\" height=\"126\"><rect width=\"224\" height=\"126\" fill=\"#222e3d\"/><circle cx=\"158\" cy=\"51\" r=\"26\" fill=\"#ffce58\"/><path d=\"M0 94 64 42 129 88 196 60 224 88V126H0Z\" fill=\"#506376\"/><path d=\"M0 112 46 80 96 103 166 75 224 98V126H0Z\" fill=\"#14191f\"/></svg><strong>Grands espaces</strong></button>",
+      "css": ".ds-lumio{display:inline-flex;box-sizing:border-box;align-items:center;justify-content:center;max-width:100%;cursor:pointer;font-family:var(--user-font,var(--plugin-font,\"DM Sans Variable\",Inter,sans-serif));color:var(--text,#f7f9fa);display:block;width:min(224px,100%);padding:0;text-align:left;background:none;border:0;align-self:start}.ds-lumio svg{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:var(--radius,12px);background:var(--surface,#14191f)}.ds-lumio strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:10px;font-size:1.08rem;line-height:1.28;letter-spacing:-.02em;font-weight:700;overflow-wrap:anywhere}.ds-lumio:focus-visible{outline:3px solid var(--accent-ui,#ffce58);outline-offset:3px}.ds-lumio:enabled:active{opacity:.78}.ds-lumio:disabled{opacity:.5;cursor:default}@media(hover:hover){.ds-lumio:enabled:hover{color:var(--accent-ui,#ffce58)}}"
+    },
+    {
+      "name": "Affinité",
+      "kind": "custom",
+      "refersTo": "affinity",
+      "description": "Indication seule sur une affiche, sans ombre ni action.",
+      "html": "<span class=\"ds-affinity\" role=\"img\" aria-label=\"Affinité de 92 %\">92%</span>",
+      "css": ".ds-affinity{box-sizing:border-box;display:inline-grid;place-items:center;pointer-events:none;width:40px;aspect-ratio:1;border:1px solid #ffffff42;border-radius:50%;background:linear-gradient(145deg,#27344291,#080d16b8);backdrop-filter:blur(14px) saturate(135%);color:#ffce58;box-shadow:none;text-shadow:none;font:800 14px var(--user-font,var(--plugin-font,\"DM Sans Variable\",Inter,sans-serif));letter-spacing:-.025em;font-variant-numeric:tabular-nums}@media(max-width:599px){.ds-affinity{width:36px;font-size:12px}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Les affiches au premier plan",
+    "overview": "Sur l’accueil, le visuel identifie le titre et la commande de lecture donne la prochaine action. Dans une rangée, chaque affiche garde sa silhouette et le titre se lit au-dessous. En revenant d’une fiche, on retrouve le même titre au même endroit.\n\nLa référence est le thème Cinéma du client. Laisser les préférences du profil remplacer la police, la couleur et le rayon quand le composant les accepte. Les lecteurs natifs et les thèmes optionnels ont leurs propres adaptations.",
+    "keyCharacteristics": [
+      "Une image lisible même lorsque le titre est long.",
+      "Des commandes regroupées près du contenu qu’elles modifient.",
+      "Une sélection et un focus repérables sans survol."
+    ],
+    "rules": [],
+    "dos": [
+      "Conserver les dimensions de l’affiche pendant le chargement, en cas d’image absente et après un retour.",
+      "Vérifier la recherche au clavier, le défilement tactile et le retour du focus à la télécommande.",
+      "Tester un libellé long et une liste vide avec les mêmes commandes de retour et de filtre."
+    ],
+    "donts": [
+      "Ne pas ajouter de navigation globale ni de marge résiduelle en haut de Direct ou d’une fiche Android hors TV.",
+      "Ne pas ajouter d’ombre au pourcentage d’affinité ni au disque qui le porte.",
+      "Ne pas superposer le titre à la vignette Lumio ni ouvrir la collection dans une modale."
+    ]
+  }
+}

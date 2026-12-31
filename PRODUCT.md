@@ -1,28 +1,60 @@
 # Primio
 
-Primio est une application de découverte, de bibliothèque et de lecture de films, séries et animes sur Android et Windows. Son interface partagée utilise React dans Tauri ; les sessions de lecture natives utilisent libmpv sur Android et mpv sur Windows. L’aperçu navigateur sert au développement et ne reproduit pas toutes les fonctions natives.
+<!-- impeccable:product-schema 1 -->
 
-## Parcours et contenu
+## Platform
 
-L’utilisateur installe des addons Stremio, explore leurs catalogues, recherche un titre, consulte ses informations puis choisit une source pour lancer la lecture. Il organise sa liste, retrouve sa progression et gère ses profils. Les réglages couvrent notamment les addons, les services connectés, le lecteur, les sous-titres, les téléchargements et les extensions. Les données et préférences peuvent rester locales ; les comptes ajoutent une synchronisation avec gestion des conflits.
+web
 
-Les catalogues, métadonnées, sources et sous-titres proviennent des addons ou services configurés. Leur disponibilité et leur compatibilité sont distinctes de celles de l’interface. Voir [la compatibilité Stremio](docs/STREMIO-COMPATIBILITY.md) et les [limites de validation](docs/RELEASE-0.2.16.md).
+## Users
 
-## Contrat de personnalisation
+Primio s’adresse aux personnes qui cherchent un film, suivent une série ou un anime, organisent leur bibliothèque et reprennent une lecture sur Android ou Windows. Sur un appareil partagé, chaque profil retrouve ses choix et sa progression.
 
-Les plugins installables sont des manifestes déclaratifs validés par le [SDK](packages/sdk/README.md). L’application présente leurs permissions avant installation. Le moteur possède les composants, les interactions et les rendus natifs ; un thème apporte des propriétés, sans charger de CSS ou de code exécutable.
+## Product Purpose
 
-Neo Graphite est une extension facultative locale de ce système, issue du code existant et de la demande d’un thème néomorphique complet. Son périmètre est la matière des surfaces, commandes et états dans l’interface partagée et les lecteurs Android/Windows. La structure du produit, ses parcours et son thème par défaut restent les références de l’application.
+Faire passer d’une envie de visionnage à la lecture, puis retrouver le bon titre, le bon épisode et la bonne position. Une source lente ou indisponible doit laisser la possibilité de revenir au catalogue ou de choisir une autre source.
 
-L’activation suit **Paramètres → Plugins → Thèmes → Neo Graphite → Installer → Autoriser et installer**. Installer ou réactiver un thème désactive les autres thèmes installés. Le choix persiste localement ; les nouvelles sessions de lecture reçoivent le thème actif. La désactivation ou la désinstallation restaure le rendu par défaut lorsqu’aucun autre thème n’est actif. Les palettes, géométries et états sont documentés dans [Neo Graphite](docs/THEME-NEO-GRAPHITE.md).
+## Positioning
 
-## Contraintes durables
+Le spectateur choisit ses fournisseurs et ses extensions. Primio réunit leurs catalogues, les collections Lumio, les univers et la bibliothèque du profil dans une même application. Les lecteurs intégrés réutilisent les préférences de pistes et peuvent préparer le titre suivant.
 
-- Préserver la lecture, la navigation, les profils, les préférences et la compatibilité des plugins lors d’une évolution visuelle.
-- Conserver des libellés et états de sélection lisibles, un focus explicite, les descriptions accessibles, des commandes tactiles adaptées et la réduction des animations.
-- Maintenir la distinction entre vérification de l’interface sur données simulées, essais des lecteurs natifs, essai Android sur appareil et publication publique.
-- Traiter cette intervention comme une extension visuelle locale guidée par le code. Le `DESIGN.md` et les livrables Prisme restent l’archive de la maquette initiale ; les modifier ou remplacer l’identité globale constitue un travail distinct.
+## Operating Context
 
-## Sources
+Le client partagé est une interface web React embarquée dans Tauri. Le téléphone et la tablette utilisent le tactile, Windows la souris et le clavier, Android TV la télécommande. Le lecteur Android utilise libmpv, le lecteur Windows utilise mpv. Un aperçu dans le navigateur vérifie la partie web. Les parcours natifs se vérifient séparément.
 
-Cette description reflète les fonctionnalités et contrats présents dans [README.md](README.md), [App.tsx](apps/client/src/App.tsx), [plugin-store.tsx](apps/client/src/plugin-store.tsx), [themes.ts](apps/client/src/themes.ts) et la [documentation des plugins](docs/PLUGINS.md). Elle ne constitue pas une validation de livraison de chaque plateforme.
+## Capabilities and Constraints
+
+### Parcours et contenu
+
+- **Accueil et Explorer.** Parcourir les recommandations, chercher un titre ou ouvrir une collection. Consulter la fiche, choisir une source et lancer la lecture.
+- **Ma liste.** Organiser les titres en collections, retrouver les univers et réordonner les films à lire à la suite. Conserver la progression par profil et par épisode, indépendamment de l’adresse du flux.
+- **Direct.** Importer une liste M3U autorisée, associer un guide XMLTV et suivre ses favoris. Le rappel fonctionne dans Primio ouvert sur le profil concerné.
+- **Réglages.** Gérer les extensions, téléchargements, services connectés, pistes audio et sous-titres. Les données peuvent rester locales. Un compte permet la synchronisation avec gestion des conflits.
+
+Les catalogues, métadonnées, sources et sous-titres dépendent des services configurés. Prévoir un état vide, une attente et une erreur récupérable. Respecter les [capacités des addons](docs/STREMIO-COMPATIBILITY.md).
+
+### Contrat de personnalisation
+
+Les plugins sont des manifestes déclaratifs validés par le [SDK](packages/sdk/README.md). Primio affiche les permissions avant installation. Un thème fournit des propriétés. L’application garde la maîtrise des composants et des interactions et ne charge ni CSS ni code exécutable fourni par le thème.
+
+[Neo Graphite](docs/THEME-NEO-GRAPHITE.md) est facultatif. Le parcours **Plugins → Magasin → Thèmes → Neo Graphite → Installer → Autoriser et installer** active le thème localement et désactive les autres. Les nouvelles lectures reprennent le thème actif. Sa désactivation ou sa désinstallation rétablit le rendu par défaut si aucun autre thème n’est actif.
+
+## Brand Commitments
+
+Employer le nom Primio et les libellés de l’application, dont « Pour vous », « Explorer », « Ma liste » et « Direct ». Utiliser les traductions existantes et décrire l’action attendue. Garder distincts les termes profil, collection, univers et source.
+
+## Evidence on Hand
+
+- [Navigation et état](apps/client/src/App.tsx), [gestion des plugins](apps/client/src/plugin-store.tsx), [thèmes](apps/client/src/themes.ts) et [contrat des plugins](docs/PLUGINS.md).
+- [Catalogue](scripts/check-catalog-ui.mjs), [recommandations et fiches](scripts/check-recommendations-ui.mjs), [Direct et file de lecture](scripts/check-media-ui.mjs), [navigation TV](scripts/check-tv.mjs) et [enchaînement](scripts/check-episode-transition-ui.mjs). Ces scénarios utilisent des données simulées.
+
+## Product Principles
+
+1. Donner accès aux titres dès que leurs informations utiles arrivent.
+2. Préserver la position de lecture, la sélection et le point de retour.
+3. Respecter les choix explicites du profil, y compris lors de l’enchaînement automatique.
+4. Signaler les limites d’une source et permettre d’en changer sans perdre le contexte.
+
+## Accessibility & Inclusion
+
+Conserver des commandes tactiles adaptées, des libellés accessibles, une sélection lisible et un focus visible au clavier comme à la télécommande. Accepter la saisie au clavier dans les filtres. Respecter la réduction des animations et les préférences typographiques du profil.

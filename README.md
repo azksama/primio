@@ -14,6 +14,8 @@ La [version stable](https://github.com/azksama/primio/releases/latest) et les [p
 
 ## Développement
 
+Consulter le [contrat produit](PRODUCT.md), le [résumé du thème Cinéma](DESIGN.md) et le [guide des composants](.impeccable/design-full.md) avant de modifier l’interface.
+
 Node 24+, Rust stable. Android : SDK 36, NDK 29, JDK 21. Windows : outils Visual Studio C++.
 
 ```powershell

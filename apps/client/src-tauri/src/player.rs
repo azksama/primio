@@ -205,6 +205,9 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
                 )?;
             }
             m.set_option("ao", "audiotrack")?;
+            if o["trackPolicy"]["output"] == "passthrough" && o["nightAudio"] != true {
+                let _ = m.set_option("audio-spdif", "ac3,eac3,dts,dts-hd,truehd");
+            }
             if let Some(id) = o["audioSession"].as_i64().filter(|id| *id > 0) {
                 let _ = m.set_option("audiotrack-session-id", id);
             }
@@ -318,7 +321,13 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeCreate(
         })
         .map_err(|e| e.to_string())?;
         let position = o["position"].as_f64().unwrap_or(0.0);
-        if position > 0.0 {
+        if let Some(percent) = o["resumePercent"]
+            .as_f64()
+            .filter(|v| position == 0.0 && *v > 0. && *v < 100.)
+        {
+            mpv.set_property("start", format!("{percent}%"))
+                .map_err(|e| e.to_string())?;
+        } else if position > 0.0 {
             mpv.set_property("start", position.to_string())
                 .map_err(|e| e.to_string())?;
         }
@@ -588,7 +597,7 @@ pub extern "system" fn Java_fr_azks_primio_PlayerActivity_nativeState(
                 .clamp(0, 100);
             Some((0..count).map(|i|{
    let field=|name:&str|format!("track-list/{i}/{name}");
-   json!({"id":p.mpv.get_property::<i64>(&field("id")).unwrap_or(0),"type":p.mpv.get_property::<String>(&field("type")).unwrap_or_default(),"lang":p.mpv.get_property::<String>(&field("lang")).unwrap_or_default(),"title":p.mpv.get_property::<String>(&field("title")).unwrap_or_default(),"codec":p.mpv.get_property::<String>(&field("codec")).unwrap_or_default(),"channels":p.mpv.get_property::<i64>(&field("demux-channel-count")).unwrap_or(0),"external":p.mpv.get_property::<bool>(&field("external")).unwrap_or(false),"externalUrl":p.mpv.get_property::<String>(&field("external-filename")).unwrap_or_default(),"forced":p.mpv.get_property::<bool>(&field("forced")).unwrap_or(false),"selected":p.mpv.get_property::<bool>(&field("selected")).unwrap_or(false)})
+   json!({"id":p.mpv.get_property::<i64>(&field("id")).unwrap_or(0),"type":p.mpv.get_property::<String>(&field("type")).unwrap_or_default(),"lang":p.mpv.get_property::<String>(&field("lang")).unwrap_or_default(),"title":p.mpv.get_property::<String>(&field("title")).unwrap_or_default(),"codec":p.mpv.get_property::<String>(&field("codec")).unwrap_or_default(),"channels":p.mpv.get_property::<i64>(&field("demux-channel-count")).unwrap_or(0),"external":p.mpv.get_property::<bool>(&field("external")).unwrap_or(false),"externalUrl":p.mpv.get_property::<String>(&field("external-filename")).unwrap_or_default(),"descriptive":p.mpv.get_property::<bool>(&field("visual-impaired")).unwrap_or(false),"forced":p.mpv.get_property::<bool>(&field("forced")).unwrap_or(false),"selected":p.mpv.get_property::<bool>(&field("selected")).unwrap_or(false)})
   }).collect::<Vec<_>>())
         } else {
             None

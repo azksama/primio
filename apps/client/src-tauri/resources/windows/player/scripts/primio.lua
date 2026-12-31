@@ -35,6 +35,16 @@ cache_guard = mp.add_periodic_timer(0.1, function()
         cache_guard:kill()
     end
 end)
+local function timer_state()
+    return mp.get_property_native('user-data/primio/sleep') or config.sleepSession or {}
+end
+local function auto_advance()
+    return config.autoNextEpisode and timer_state().count~=1
+end
+mp.add_periodic_timer(.4,function()
+    local deadline=timer_state().deadline or 0
+    if deadline>0 and os.time()*1000>=deadline then mp.commandv('quit') end
+end)
 local function episode(id, auto, completed)
     if requested or not id or id == '' then return end
     if config.party and not mp.get_property_native('user-data/primio/party-ended') and id~=config.currentVideoId then
@@ -42,7 +52,10 @@ local function episode(id, auto, completed)
         return
     end
     requested = true
-    mp.set_property_native('user-data/primio/request', {id=id,auto=auto == true,completed=completed==true})
+    local sleep=timer_state()
+    sleep.count=math.max(0,(sleep.count or 0)-1)
+    sleep.shift=math.floor(mp.get_property_number('audio-delay',0)*1000+.5)
+    mp.set_property_native('user-data/primio/request', {id=id,auto=auto == true,completed=completed==true,sleep=sleep})
     mp.add_timeout(0.8, function() mp.commandv('quit') end)
 end
 mp.register_script_message('episode', function(id) episode(id, false) end)
@@ -128,17 +141,17 @@ mp.observe_property('time-pos', 'number', function(_, pos)
         if not handled[segment.start] and segment.start>=0 and segment['end']<=duration and pos >= segment.start and pos < segment['end'] and (not segment.episodeLength or segment.episodeLength==0 or math.abs(duration-segment.episodeLength)<math.max(10,duration*.03)) then
             handled[segment.start]=true
             if segment.kind=='outro' then
-                if not cancelled_next and not cancelled_segments[segment.start] and config.autoNextEpisode then episode(config.nextVideoId,true,true) else offer_next() end
+                if not cancelled_next and not cancelled_segments[segment.start] and auto_advance() then episode(config.nextVideoId,true,true) else offer_next() end
             elseif not cancelled_segments[segment.start] and ((segment.kind=='intro' and config.autoSkipIntro) or (segment.kind=='recap' and config.autoSkipRecap)) then mp.commandv('seek',segment['end'],'absolute') end
         end
     end
     if duration>0 and duration-pos<=30 then offer_next() end
-    if not cancelled_next and config.autoNextEpisode and duration>0 and duration-pos<=0.5 then episode(config.nextVideoId,true,true) end
+    if not cancelled_next and auto_advance() and duration>0 and duration-pos<=0.5 then episode(config.nextVideoId,true,true) end
 end)
 
 local function lang(value)
-    local v=(value or ''):lower()
-    return ({fra='fr',fre='fr',eng='en',jpn='ja',kor='ko',zho='zh',chi='zh',deu='de',ger='de',spa='es',por='pt'})[v] or v
+    local v=(value or ''):lower():match('^[^_%-]+') or ''
+    return ({fra='fr',fre='fr',eng='en',jpn='ja',kor='ko',zho='zh',chi='zh',deu='de',ger='de',spa='es',por='pt',ita='it',ara='ar',hin='hi',rus='ru',ukr='uk',pol='pl',nld='nl',tur='tr',swe='sv',dan='da',nor='no',fin='fi',ell='el',ces='cs'})[v] or v
 end
 local function forced(track)
     local title=(track.title or ''):lower()
@@ -146,6 +159,61 @@ local function forced(track)
 end
 local preferences=config.trackPreferences or {}
 local restored={}
+local policy=config.trackPolicy or {}
+local selected_audio=false
+local subtitle_key=''
+mp.register_script_message('local-sub',function() restored.subtitle=true end)
+local function audio_rank(track)
+    local score=track.selected and 1 or 0
+    local language=lang(track.lang)
+    local title=((track.title or '')..' '..(track.lang or '')..' '..(track.codec or '')):lower()
+    for i,code in ipairs({config.audioLanguage or '',policy.fallback or '',policy.third or ''}) do
+        if code=='original' then code=config.originalTrackLanguage or code end
+        if code~='' and code~='auto' and (language==lang(code) or (code=='original' and title:find('original'))) then score=score+(4-i)*10000;break end
+    end
+    if track['visual-impaired'] or title:find('audio[ %-]?description') or title:find('descriptive') or title:find('%f[%w]ad%f[%W]') then
+        score=score+(policy.description=='prefer' and 3000 or policy.description=='avoid' and -3000 or 0)
+    end
+    if language=='fr' and (policy.region=='ca' or policy.region=='fr') then
+        local ca=title:find('canad') or title:find('québec') or title:find('quebec') or title:find('vfq') or title:find('fr[a]?%-ca')
+        local fr=title:find('france') or title:find('vff') or title:find('truefrench') or title:find('fr[a]?%-fr')
+        if ca or fr then score=score+((not not ca)==(policy.region=='ca') and 1000 or -1000) end
+    end
+    if policy.quality then
+        score=score+math.min(16,tonumber(track['demux-channel-count'] or track['audio-channels']) or 0)*10
+        if title:find('truehd') or title:find('dts%-hd') or title:find('atmos') or title:find('flac') then score=score+200 end
+    end
+    return score
+end
+local function auto_tracks()
+    local tracks=mp.get_property_native('track-list',{})
+    local best,rank,audio=nil,-100000,nil
+    for _,track in ipairs(tracks) do if track.type=='audio' then
+        local r=audio_rank(track)
+        if r>rank then best=track;rank=r end
+        if track.selected then audio=track end
+    end end
+    if not audio then return end
+    if not selected_audio and not preferences.audio and not restored.audio and best then
+        selected_audio=true
+        if best.id~=audio.id and (policy.fallback or policy.third or policy.region or policy.description or policy.quality) then
+            mp.set_property_number('aid',best.id);return
+        end
+    end
+    if not policy.smart or config.showSubtitles==false or restored.subtitle or preferences.subtitle then return end
+    local wanted=lang(config.subtitleLanguage)
+    local key=tostring(audio.id)..'/'..#tracks
+    if wanted=='' or wanted=='auto' or key==subtitle_key then return end
+    subtitle_key=key
+    for _,track in ipairs(tracks) do
+        if track.type=='sub' and lang(track.lang)==wanted and forced(track)==(lang(audio.lang)==wanted) then
+            mp.set_property_number('sid',track.id)
+            mp.set_property_native('sub-visibility',true)
+            return
+        end
+    end
+    mp.set_property_native('sub-visibility',false)
+end
 mp.register_script_message('remember-track',function(kind,id)
     restored[kind=='audio' and 'audio' or 'subtitle']=true
     local choice
@@ -172,5 +240,10 @@ local function restore_preferences()
         end
     end
 end
-mp.register_event('file-loaded',restore_preferences)
+mp.register_event('file-loaded',function()
+    restore_preferences()
+    if config.sleepSession then mp.set_property_number('audio-delay',(config.sleepSession.shift or 0)/1000) end
+    auto_tracks()
+end)
+mp.observe_property('track-list','native',auto_tracks)
 mp.observe_property('track-list','native',restore_preferences)

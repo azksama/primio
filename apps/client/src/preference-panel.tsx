@@ -47,6 +47,8 @@ export function Preferences({
             checked={settings.subtitles}
             onChange={(v) => update('subtitles', v)}
           />
+          {settings.subtitles && <Toggle label={t('Adapter les sous-titres à la langue audio')} checked={!!settings.smartSubtitles} onChange={v=>update('smartSubtitles',v)}/>}
+          {settings.subtitles && settings.smartSubtitles && <p className="muted">{t('Si le son est déjà dans la langue des sous-titres, seuls les passages étrangers sont traduits lorsqu’une piste forcée existe.')}</p>}
           <Toggle label={t('Synchroniser avec une piste intégrée')} checked={settings.syncCues !== false} onChange={v => update('syncCues', v)} />
           <Choice
             label={t('Langue des sous-titres')}
@@ -165,6 +167,19 @@ export function Preferences({
               }
             />
           ))}
+          <h2>{t('Priorité des pistes')}</h2>
+          {(['audioFallback','audioThird'] as const).map((field,i)=><Choice key={field}
+            label={t(i ? 'Dernier choix' : 'Langue de repli')} value={settings[field] ?? 'auto'} flags
+            options={[[ 'auto', t('Piste par défaut') ],['original',t('Langue d’origine')], ...languages]}
+            onChange={v=>update(field,v)}/>)}
+          <Choice label={t('Variante du français')} value={settings.audioRegion??'auto'} options={[['auto',t('Automatique')],['fr',t('France')],['ca',t('Canada')]]} onChange={v=>update('audioRegion',v as Settings['audioRegion'])}/>
+          <Choice label={t('Audiodescription')} value={settings.descriptionMode??'auto'} options={[['auto',t('Automatique')],['avoid',t('Éviter')],['prefer',t('Privilégier')]]} onChange={v=>update('descriptionMode',v as Settings['descriptionMode'])}/>
+          <Toggle label={t('À langue égale, privilégier la qualité audio')} checked={!!settings.audioQuality} onChange={v=>update('audioQuality',v)}/>
+          <h2>{t('Écran et son')}</h2>
+          <Choice label={t('Sortie audio')} value={settings.audioOutput??'auto'} options={[['auto',t('Automatique')],['decode',t('Décoder dans Primio')],['passthrough',t('Transmettre à l’ampli')]]} onChange={v=>update('audioOutput',v as Settings['audioOutput'])}/>
+          {settings.audioOutput==='passthrough' && <p className="muted">{t('Réservé aux appareils compatibles. En cas de silence, choisissez Décoder dans Primio. La normalisation nécessite le décodage.')}</p>}
+          <Toggle label={t('Adapter la fréquence de l’écran à la vidéo')} checked={!!settings.matchRate} onChange={v=>update('matchRate',v)}/>
+          <p className="muted">{t('Un changement de fréquence peut brièvement éteindre un écran compatible.')}</p>
           {(['seekBackward', 'seekForward'] as const).map((key) => (
             <label className="range-field" key={key}>
               <span>

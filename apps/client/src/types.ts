@@ -100,6 +100,7 @@ export interface Progress extends Pick<Meta, 'id' | 'type' | 'name' | 'poster' |
   season?: number
   seasonCount?: number
   watched?: boolean
+  resumePercent?: number
   videoId: string
   position: number
   duration: number
@@ -113,6 +114,14 @@ export interface Settings {
   homeRows?: import('./home-layout').RowChoice[]
   syncCues?: boolean
   nightAudio?: boolean
+  audioFallback?: string
+  audioThird?: string
+  audioRegion?: 'auto' | 'fr' | 'ca'
+  descriptionMode?: 'auto' | 'prefer' | 'avoid'
+  audioQuality?: boolean
+  smartSubtitles?: boolean
+  audioOutput?: 'auto' | 'decode' | 'passthrough'
+  matchRate?: boolean
   interfaceFont?: 'inter' | 'manrope' | 'nunito' | 'lora' | 'jetbrains'
   oledAccent?: string
   dismissedRecommendations?: string[]

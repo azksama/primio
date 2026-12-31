@@ -1,3 +1,4 @@
+import {QueueButton} from './play-queue'
 import type { PrimioPlugin } from '@primio/sdk'
 import { useMemo, useState } from 'react'
 import { BookMarked, Check, ChevronRight, Play, X } from 'lucide-react'
@@ -75,6 +76,7 @@ export function Universes({state,pool,plugins,open,play,follow}:{state:UserState
           <div className="universe-actions"><button className="primary" onClick={()=>{select('');play(next)}}><Play size={16} fill="currentColor"/>{t(current.status==='watching'?'Reprendre':'Regarder')} · {next.name}</button>
           <button className="secondary" aria-pressed={subscribed} onClick={()=>follow(id)}>{subscribed?<Check/>:<BookMarked/>}{t(subscribed?'Suivi':'Suivre')}</button></div></div>
       </div>
+      <QueueButton items={items} close={()=>select('')}/>
       <div className="route-bar"><strong>{t('Parcours')}</strong><span>{order.filter(v=>v.status==='completed').length} / {items.length} {t('terminés')}{total>0&&' · '+total+' min '+t('restantes')}</span>
         {group.ordered?<button className="secondary" onClick={()=>sort(!release)}>{t(release?'Ordre de sortie':'Ordre du plugin')}<ChevronRight/></button>:<small>{t('Ordre de sortie')}</small>}</div>
       <div className="poster-rail">{order.map(({m,status},i)=><button key={collectionKey(m)} aria-current={m===next} onClick={()=>{select('');open(m)}}>

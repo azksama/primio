@@ -176,6 +176,8 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
         .map(|(k, v)| format!("{k}: {}", v.as_str().unwrap_or("")))
         .collect::<Vec<_>>());
     settings["audioLanguage"] = args["language"].clone();
+    settings["subtitleLanguage"] = args["subtitleLanguage"].clone();
+    settings["showSubtitles"] = args["showSubtitles"].clone();
     settings["logoPath"] = json!(player_path(&logo_dir));
     let episode_image_dir = logo_dir.join("episodes");
     settings["episodeImagePath"] = json!(player_path(&episode_image_dir));
@@ -194,6 +196,9 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
         return Err(error.to_string());
     }
     let mut command = Command::new(executable);
+    if extra["trackPolicy"]["output"] == "passthrough" && extra["nightAudio"] != true {
+        command.arg("--audio-spdif=ac3,eac3,dts,dts-hd,truehd");
+    }
     if let Some(index) = display.and_then(|name| {
         monitors
             .iter()
@@ -258,7 +263,18 @@ pub fn start(app: &tauri::AppHandle, args: Value) -> Result<Value, String> {
         ))
         .arg(format!(
             "--start={}",
-            args["position"].as_f64().unwrap_or(0.0).max(0.0)
+            match extra["resumePercent"].as_f64() {
+                Some(v)
+                    if v > 0.0
+                        && v < 100.0
+                        && args["position"].as_f64().unwrap_or_default() == 0.0 =>
+                    format!("{v}%"),
+                _ => args["position"]
+                    .as_f64()
+                    .unwrap_or(0.0)
+                    .max(0.0)
+                    .to_string(),
+            }
         ))
         .arg(format!(
             "--alang={}",
@@ -543,6 +559,8 @@ async fn run(
         (28, "user-data/primio/listener"),
         (29, "current-tracks/audio/lang"),
         (30, "user-data/primio/cast"),
+        (31, "user-data/primio/pick-sub"),
+        (32, "container-fps"),
     ] {
         send(&mut pipe, json!(["observe_property", id, prop])).await?;
     }
@@ -615,6 +633,8 @@ async fn run(
     let mut receivers: Vec<oxicast::DeviceInfo> = vec![];
     let mut cast_discovery = tokio::task::JoinSet::<Vec<oxicast::DeviceInfo>>::new();
     let mut cast_load = tokio::task::JoinSet::<Option<crate::windows_cast::Session>>::new();
+    let mut frame_rate = None;
+    let mut picker = tokio::task::JoinSet::new();
     let mut known_subtitles: HashSet<String> = args["subtitles"]
         .as_array()
         .into_iter()
@@ -624,6 +644,13 @@ async fn run(
     loop {
         while image_jobs.try_join_next().is_some() {}
         tokio::select! {
+            result=picker.join_next(), if !picker.is_empty()=>{
+                if let Some(Ok(Some(path)))=result {
+                    send(&mut writer,json!(["script-message-to","primio","local-sub"])).await?;
+                    send(&mut writer,json!(["sub-add",path,"select","Fichier local"])).await?;
+                    send(&mut writer,json!(["set_property","sub-visibility",true])).await?;
+                }
+            },
             list=cast_discovery.join_next(), if !cast_discovery.is_empty()=>{
                 receivers=list.and_then(Result::ok).unwrap_or_default();
                 let devices:Vec<_>=receivers.iter().map(|d|json!({"name":d.name,"ip":d.ip})).collect();
@@ -721,6 +748,15 @@ async fn run(
                         "user-data/primio/search" if event["data"].is_number() && generation==GENERATION.load(Ordering::SeqCst)=>{
                             if let Some(window)=app.get_webview_window("main"){let _=window.unminimize();let _=window.set_focus();let _=window.emit("player-search",());}
                         },
+                        "container-fps" if options["trackPolicy"]["rate"]==true && frame_rate.is_none()=>{
+                            let screen=DISPLAY.lock().ok().and_then(|d| d.clone()).or_else(||app.get_webview_window("main").and_then(|w|w.current_monitor().ok().flatten()).and_then(|m|m.name().cloned()));
+                            if let (Some(fps),Some(name))=(event["data"].as_f64(),screen){
+                                frame_rate=crate::desktop_media::FrameRate::adapt(&name,fps);
+                            }
+                        },
+                        "user-data/primio/pick-sub" if event["data"].is_number() && picker.is_empty()=>{
+                            picker.spawn_blocking(crate::desktop_media::pick_subtitle);
+                        },
                         "eof-reached"=>at_end=event["data"]==true,
                         "user-data/primio/display"=>if let Some(name)=event["data"].as_str() {
                             if app.available_monitors().unwrap_or_default().iter().any(|monitor| monitor.name().is_some_and(|current| current == name)) {
@@ -729,7 +765,7 @@ async fn run(
                         },
                         "time-pos"=>if let Some(v)=event["data"].as_f64(){if v != *position {last_advance=std::time::Instant::now();} *position=v},
                         "duration"=>if let Some(v)=event["data"].as_f64(){*duration=v},
-                        "user-data/primio/request"=>if event["data"]["id"].as_str().is_some(){if event["data"]["completed"]==true && *duration>0.0 {*position = *duration;}context["episodeRequest"]=event["data"].clone();break},
+                        "user-data/primio/request"=>if event["data"]["id"].as_str().is_some(){if event["data"]["completed"]==true && *duration>0.0 {*position = *duration;}context["sleepSession"]=event["data"]["sleep"].clone();context["episodeRequest"]=event["data"].clone();break},
                         "user-data/primio/track-preferences"=>if event["data"].is_object(){context["trackPreferences"]=event["data"].clone();publish(app,context,*position,*duration,false,None);},
                         "user-data/primio/watched"=>if event["data"]["videoId"].is_string() && event["data"]["watched"].is_boolean() {
                             let mut change=event["data"].clone();change["updatedAt"]=json!(desktop::now());

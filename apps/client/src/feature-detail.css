@@ -483,8 +483,18 @@ dialog.episode-detail-dialog[open] {
   .feature-detail .detail-actions:has(.detail-tv) {gap:clamp(4px,1.8vw,9px)}
 }
 
-/* The tablet keeps the title's own back and action buttons in both orientations. */
-html.native-android:not(.tv-mode) .cinema-nav[data-page=detail] {display:none}
+/* Full-page views with their own back and action buttons, in both orientations. */
+html.native-android:not(.tv-mode) .cinema-nav:is([data-page=detail],[data-page=direct]) {display:none}
+html.native-android:not(.tv-mode) .page-slide[data-page=direct] {
+  --nav:0px;
+  padding-top:var(--inset);
+  scroll-padding-top:var(--inset);
+}
+html.native-android:not(.tv-mode) .live-main .page-head {
+  min-height:68px;
+  padding:12px var(--gutter);
+}
+html.native-android:not(.tv-mode) .live-main .live-tv {padding-top:10px}
 html.native-android:not(.tv-mode) .feature-detail {--nav:0px}
 html.native-android:not(.tv-mode) .feature-detail .detail-toolbar {z-index:2}
 

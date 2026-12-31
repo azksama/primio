@@ -39,6 +39,16 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
   val input=org.json.JSONObject(invoke.parseArgs(TextArgs::class.java).text)
   activity.runOnUiThread{(activity as? MainActivity)?.headphones?.handle(input,invoke)?:invoke.reject("No audio output")}
  }
+ @Command fun exportPreferences(invoke:Invoke){
+  (activity as MainActivity).savePreferences(invoke,invoke.parseArgs(TextArgs::class.java).text)
+ }
+ @Command fun television(invoke:Invoke){
+  val params=invoke.parseArgs(CastArgs::class.java)
+  PrimioWatchNext.worker.execute{
+   try{PrimioWatchNext.update(activity,org.json.JSONArray(params.data));invoke.resolve(JSObject())}
+   catch(_:Exception){invoke.reject("Watch Next unavailable")}
+  }
+ }
  @Command fun voiceReply(invoke:Invoke){
   val a=org.json.JSONObject(invoke.parseArgs(TextArgs::class.java).text)
   (activity as? MainActivity)?.say(invoke,a.optString("text"),a.optString("language"))?:invoke.reject("Voice unavailable")
@@ -132,7 +142,7 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
       .put("headers",org.json.JSONObject(args.headers)).put("subtitles",org.json.JSONArray(args.subtitles))
     val extra=org.json.JSONObject(args.playerExtra)
     PlayerActivity.openingSession(extra.optString("mediaSession"))
-    for(key in listOf("mediaSession","allowEpisodeHandoff","canCast","canTransfer","canLearn","stopAt","ultrawide","sourceChanged","displayTitle","episodeLabel","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
+    for(key in listOf("resumePercent","trackPolicy","originalTrackLanguage","movieNext","sleepSession","mediaSession","allowEpisodeHandoff","canCast","canTransfer","canLearn","stopAt","ultrawide","sourceChanged","displayTitle","episodeLabel","party","nightAudio","syncCues","chapterIntros","chapterRecaps","shuffleEpisode","theme","episodes","currentVideoId","nextVideoId","logo","reduceMotion","autoNextEpisode","forceSubtitleStyle","autoSkipRecap","trackPreferences","subtitleFont","customFont","subtitleColor","subtitleOutline","subtitleBackground")){if(extra.has(key))options.put(key,extra.get(key))}
     PlayerLaunch.start(activity,options)
    }
    invoke.resolve()

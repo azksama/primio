@@ -172,6 +172,32 @@ class PlayerFlowTest {
         assertFalse(overlay.showing)
     }
 
+    @Test fun audioPriorityAndForcedSubtitles() {
+        val options=JSONObject().put("language","fra").put("trackPolicy",JSONObject()
+            .put("fallback","eng").put("third","jpn").put("region","fr").put("quality",true).put("description","avoid"))
+        fun track(lang:String,title:String)=JSONObject().put("lang",lang).put("title",title).put("type","audio")
+        val audio=listOf(track("fra","VFQ"),track("fre","VFF Audiodescription"),track("fr","VFF"),track("eng","Atmos"))
+        assertSame(audio[2],TrackPolicy.audio(audio,options))
+        assertSame(audio[3],TrackPolicy.audio(audio.takeLast(1)+track("jpn","VO"),options))
+        val forced=JSONObject().put("lang","fre").put("title","Signs & Songs")
+        val full=JSONObject().put("lang","fra").put("title","Français")
+        assertSame(forced,TrackPolicy.subtitle(listOf(full,forced),"fr-CA","fra"))
+        assertSame(full,TrackPolicy.subtitle(listOf(forced,full),"jpn","fra"))
+        assertNull(TrackPolicy.subtitle(listOf(full),"fra","fra"))
+    }
+    @Test fun timerAndAudioDelayAreAccessibleDuringPlayback(){
+        start(multiTrack=true)
+        waitUntil("Player not ready"){playerState().optBoolean("loaded")}
+        click("Audio et sous-titres")
+        waitUntil("Missing file picker"){find("Ouvrir un fichier de sous-titres")!=null}
+        assertNotNull(find("Minuteur"))
+        click("Décalage audio")
+        click("+ 50 ms")
+        val options=PlayerActivity::class.java.getDeclaredField("options").apply{isAccessible=true}.get(activity) as JSONObject
+        waitUntil("Shift not applied"){options.optInt("audioShift")==50}
+        click("− 50 ms")
+        waitUntil("Shift not reset"){options.optInt("audioShift")==0}
+    }
     @Test fun timingAndStreamInfo(){
         start(next=false,tools=true)
         waitUntil("Missing actual video width"){playerState().optJSONObject("info")?.optInt("width",0)?.let{it>0}==true}

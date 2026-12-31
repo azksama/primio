@@ -1,6 +1,6 @@
 [package]
 name = "primio"
-version = "1.9.6"
+version = "1.10.0"
 description = "Primio streaming client"
 edition = "2021"
 license = "MIT"
@@ -33,7 +33,7 @@ libc = "0.2"
 libmpv2-sys = { version = "4.0.1", features = ["use-bindgen"] }
 [target.'cfg(target_os = "windows")'.dependencies]
 oxicast = "=0.0.5"
-windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Graphics_Gdi", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging"] }
 windows = { version = "0.61", features = ["Networking_Connectivity"] }
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-opener = "2"

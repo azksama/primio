@@ -175,6 +175,7 @@ export function ProgressiveList<T>({
 
 // Remount with a new key when the query, provider selection or category changes.
 export function CatalogFeed({
+  toolbar,
   targets,
   query,
   genre = '',
@@ -183,6 +184,7 @@ export function CatalogFeed({
   filterItem,
   sort,
 }: {
+  toolbar?:(items:Meta[])=>ReactNode
   targets: CatalogTarget[]
   query: string
   genre?: string
@@ -254,6 +256,7 @@ export function CatalogFeed({
   }, [state.items, state.batches, sort?.key, sort?.direction, filterItem])
   return (
     <>
+      {toolbar?.(items)}
       {state.failed && (
         <p className="muted" role="status">
           {t('Certains catalogues sont indisponibles.')}

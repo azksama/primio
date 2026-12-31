@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { SimklPanel,type SyncProps } from './simkl-panel'
 import { api, openLink } from './platform'
 import { t } from './i18n'
 type Status = {
+  simklClientId?:string|null
   connections: {
     provider: string
     profile_id: string
@@ -13,8 +15,9 @@ type Status = {
 export function IntegrationsPanel({
   token,
   profileId,
-  prepareProfile,
+  prepareProfile, sync,
 }: {
+  sync:SyncProps
   token: string
   profileId: string
   prepareProfile: () => Promise<void>
@@ -74,6 +77,7 @@ export function IntegrationsPanel({
           'Les épisodes et films vus dans ce profil sont envoyés automatiquement aux services connectés. La progression déjà présente sur ces services est conservée.',
         )}
       </p>
+      {status && sync.enabled && <SimklPanel key={sync.scope+status.simklClientId} {...sync} clientId={status.simklClientId}/>}
       {[
         ['trakt', 'Trakt'],
         ['anilist', 'AniList'],

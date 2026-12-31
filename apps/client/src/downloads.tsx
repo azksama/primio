@@ -19,6 +19,8 @@ export interface OfflineItem {
 export async function playerOptions(s: Settings) {
   return {
     locale: s.uiLanguage,
+    trackPolicy: { fallback:s.audioFallback, third:s.audioThird, region:s.audioRegion, description:s.descriptionMode,
+      quality:s.audioQuality, smart:s.smartSubtitles, output:s.audioOutput, rate:s.matchRate },
     ultrawide: !!s.ultrawide,
     syncCues: s.syncCues !== false,
     nightAudio: !!s.nightAudio,

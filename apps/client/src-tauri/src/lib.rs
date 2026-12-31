@@ -7,11 +7,14 @@ mod desktop_artwork;
 #[cfg(target_os = "windows")]
 mod desktop_downloads;
 #[cfg(target_os = "windows")]
+mod desktop_media;
+#[cfg(target_os = "windows")]
 mod desktop_player;
 #[cfg(target_os = "windows")]
 mod discord;
 mod extensions;
 mod lumio;
+mod media_extras;
 mod media_tools;
 mod network;
 mod party;
@@ -348,6 +351,8 @@ fn writable_storage_key(key: &str) -> bool {
         "lumioSessions",
         "discordConfig",
         "updateChannel",
+        "liveChannels",
+        "simklLinks",
     ]
     .contains(&key)
 }
@@ -681,6 +686,9 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            media_extras::simkl_request,
+            media_extras::television,
+            media_extras::export_preferences,
             subtitle_fonts::prepare_subtitle_font,
             subtitle_fonts::remove_subtitle_font,
             stream_warmup::probe_stream,

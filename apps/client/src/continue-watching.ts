@@ -14,7 +14,7 @@ export interface ContinueItem extends Progress {
 export function continueWatching(progress: Progress[], metas: Meta[], now = Date.now()): ContinueItem[] {
   const groups = new Map<string, Progress[]>()
   for (const item of [...progress].sort((a, b) => b.updatedAt - a.updatedAt)) {
-    if (item.position <= 0 && !isWatched(item)) continue
+    if (item.position <= 0 && !item.resumePercent && !isWatched(item)) continue
     const key = JSON.stringify([item.type, item.id])
     const list=groups.get(key)
     if(list)list.push(item)
@@ -75,7 +75,7 @@ export function useContinueWatching(
   const [now, setNow] = useState(Date.now())
   const known = useRef(knownMetas)
   known.current = knownMetas
-  const titles = useMemo(() => [...new Map(progress.filter(p => p.type !== 'movie' && (p.position > 0 || isWatched(p)))
+  const titles = useMemo(() => [...new Map(progress.filter(p => p.type !== 'movie' && (p.position > 0 || p.resumePercent || isWatched(p)))
     .map(p => [JSON.stringify([p.type, p.id]), p])).values()], [progress])
   const signature = JSON.stringify([scope, titles.map(p => [p.type, p.id]).sort(), addons.map(a => [a.url, a.enabled])])
   // Recheck while open, on return to the app, and after restart. A future episode

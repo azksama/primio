@@ -134,17 +134,42 @@ async function run(outro) {
       width = size.w / scale
     await command('script-message-to', 'primio_ui', 'open', 'speed')
     await delay(250)
-    const w = Math.min(412, width - 48),
-      x = (width - w) / 2
-    // 1.5x is the third row of the first column in the speed panel.
-    await command('mouse', Math.round((x + 75) * scale), Math.round(((height - 312) / 2 + 84 + 104 + 22) * scale))
-    await command('keypress', 'MBTN_LEFT')
+    // The full-height player menu is docked on the right, in logical coordinates.
+    const w = Math.min(width-20, Math.max(486,Math.min(648,width*.52)))
+    const x = Math.max(0,width-w-24)
+    const y = Math.min(26,height*.035)
+    const top = y+112
+    const clickRow = async (position) => {
+      await command('mouse', Math.round((x+w/2)*scale), Math.round(position*scale))
+      await command('keypress','mouse_move')
+      await delay(120)
+      await command('keypress','MBTN_LEFT')
+    }
+    await clickRow(top+8+4*66+31)
     await until(
       () => get('speed'),
       (v) => v === 1.5,
     )
+    const open=async panel=>{
+      await command('script-message-to','primio_ui','open',panel)
+      await until(()=>get('user-data/primio/ui'),v=>v?.panel===panel)
+    }
+    const step=Math.min(74,(height-2*y-114)/6)
+    const option=i=>clickRow(top+(i+.5)*step-2)
+    await open('playback')
+    await option(4)
+    await until(()=>get('audio-delay'),v=>Math.abs(v-.05)<.001)
+    await option(5)
+    await until(()=>get('audio-delay'),v=>v===0)
+    await option(0)
+    await until(()=>get('user-data/primio/ui'),v=>v?.panel==='timer')
+    await option(1)
+    await until(()=>get('user-data/primio/sleep'),v=>v?.deadline>Date.now()+890000&&v.deadline<Date.now()+905000)
+    await command('keypress','ESC')
+    await command('keypress','ESC')
+    await until(()=>get('user-data/primio/ui'),v=>!v?.panel)
     // Activate the center of the source icon.
-    await command('mouse', Math.round(49 * scale), Math.round((height - 48) * scale))
+    await command('mouse', Math.round(57 * scale), Math.round((height - 58) * scale))
     await command('keypress', 'mouse_move')
     await delay(150)
     await command('keypress', 'MBTN_LEFT')

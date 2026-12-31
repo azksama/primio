@@ -23,8 +23,9 @@ export const isWatched = (item?: Progress) =>
 export function findProgress(items: Progress[], type: string, videoId: string) {
   return items.find(item => item.type === type && item.videoId === videoId)
 }
-export function viewingFraction(item?: Pick<Progress, 'position' | 'duration' | 'watched'>) {
+export function viewingFraction(item?: Pick<Progress, 'position' | 'duration' | 'watched' | 'resumePercent'>) {
   if (item?.watched === true) return 1
+  if(item?.resumePercent)return item.resumePercent / 100
   if (!item || !Number.isFinite(item.duration) || item.duration <= 0 || !Number.isFinite(item.position)) return 0
   return Math.max(0, Math.min(1, item.position / item.duration))
 }
@@ -123,6 +124,7 @@ export interface NativeProgress {
   actionId?: string
   autoPlay?: boolean
   context: {
+    sleepSession?: {count?:number;until?:number;deadline?:number;shift?:number}
     trackPreferences?: {
       audio?: import('./types').TrackPreference
       subtitle?: import('./types').TrackPreference

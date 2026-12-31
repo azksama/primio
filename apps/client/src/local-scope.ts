@@ -4,6 +4,8 @@ import { opaqueId } from './source-identity'
 const buckets = [
   'catalogPages',
   'lumioSessions',
+  'liveChannels',
+  'simklLinks',
   'profileTools',
   'homeSnapshot',
   'searchHistory',
@@ -13,6 +15,7 @@ const buckets = [
   'familyRules',
 ] as const
 export type Bucket = (typeof buckets)[number]
+const durable = (bucket:Bucket) => bucket==='familyRules'||bucket==='liveChannels'||bucket==='simklLinks'
 export type Owner = { owner?: string; member?: string }
 export const accountOwner = (account: string) => opaqueId('account:' + account.trim().toLowerCase())
 export const memberOwner = (owner: string, profile: string) =>
@@ -56,7 +59,7 @@ async function entries(bucket: Bucket, read = readSecure): Promise<Entry[]> {
     ? data.filter((v) => typeof v?.id === 'string' && Number.isFinite(v.at))
     : []
   if (
-    bucket === 'familyRules' &&
+    durable(bucket) &&
     (!Array.isArray(data) ||
       data.length !== valid.length ||
       valid.some((v) => !v.value || !/^[a-f0-9]{64}$/.test(v.id)))
@@ -107,13 +110,13 @@ export function changeScopes<T>(
     })
     const parts: string[] = []
     let used = 2
-    // Do not evict an older profile's parental rules to admit a new one.
-    if (bucket === 'familyRules' && next.length > 500) throw Error('Profile limit')
-    for (const entry of next.slice(0, bucket === 'familyRules' ? 500 : 40)) {
+    // Never evict another profile’s rules, linked accounts or playlists.
+    if (durable(bucket) && next.length > 500) throw Error('Profile limit')
+    for (const entry of next.slice(0, durable(bucket) ? 500 : 40)) {
       const part = JSON.stringify(entry)
       const size = bytes.encode(part).length + 1
       if (used + size > 1_900_000) {
-        if (!parts.length || bucket === 'familyRules') throw Error('Local entry is too large')
+        if (!parts.length || durable(bucket)) throw Error('Local entry is too large')
         continue
       }
       parts.push(part)

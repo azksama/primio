@@ -4,19 +4,19 @@ Depuis la fiche d’un film, d’une série ou d’un anime, choisissez **Ajoute
 
 ## Installer les extensions
 
-Installez d’abord [Primio 1.9.6 bêta pour Windows](https://github.com/azksama/primio/releases/download/v1.9.6-preview.1/Primio-1.9.6-windows-x64-setup.exe). Ouvrez l’application, configurez vos catalogues et sélectionnez le profil qui doit recevoir les titres. L’installation enregistre les liens `primio://`.
+Installez d’abord [Primio 1.10.0 bêta pour Windows](https://github.com/azksama/primio/releases/download/v1.10.0-preview.1/Primio-1.10.0-windows-x64-setup.exe). Ouvrez l’application, configurez vos catalogues et sélectionnez le profil qui doit recevoir les titres. L’installation enregistre les liens `primio://`.
 
-Les deux archives s’installent manuellement. Vous pouvez vérifier leurs empreintes avec [SHA256SUMS.txt](https://github.com/azksama/primio/releases/download/v1.9.6-preview.1/SHA256SUMS.txt). Conservez le dossier décompressé tant que vous utilisez l’extension.
+Les deux archives s’installent manuellement. Vous pouvez vérifier leurs empreintes avec [SHA256SUMS.txt](https://github.com/azksama/primio/releases/download/v1.10.0-preview.1/SHA256SUMS.txt). Conservez le dossier décompressé tant que vous utilisez l’extension.
 
 ### Chrome
 
-1. Décompressez [l’archive Chrome](https://github.com/azksama/primio/releases/download/v1.9.6-preview.1/Primio-Collections-1.9.6-chrome.zip) dans un nouveau dossier.
+1. Décompressez [l’archive Chrome](https://github.com/azksama/primio/releases/download/v1.10.0-preview.1/Primio-Collections-1.10.0-chrome.zip) dans un nouveau dossier.
 2. Ouvrez `chrome://extensions` et activez le mode développeur.
 3. Choisissez **Charger l’extension non empaquetée** puis le dossier qui contient `manifest.json`.
 
 ### Firefox
 
-1. Décompressez [l’archive Firefox](https://github.com/azksama/primio/releases/download/v1.9.6-preview.1/Primio-Collections-1.9.6-firefox.zip).
+1. Décompressez [l’archive Firefox](https://github.com/azksama/primio/releases/download/v1.10.0-preview.1/Primio-Collections-1.10.0-firefox.zip).
 2. Dans Firefox 140 ou plus récent, ouvrez `about:debugging#/runtime/this-firefox`.
 3. Choisissez **Charger un module complémentaire temporaire** et ouvrez `manifest.json`. Cette extension sans signature Mozilla doit être rechargée à chaque redémarrage du navigateur.
 

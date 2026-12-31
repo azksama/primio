@@ -119,7 +119,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   options.put("subtitles",subs)
   if(!loaded||!options.optBoolean("showSubtitles",true)||"subtitle" in restoredPreferences)return
   if(options.optJSONObject("trackPreferences")?.optJSONObject("subtitle")!=null)restoreTrackPreferences()
-  else if(!hadPreferred&&preferred.isNotBlank()){
+  else if(options.optJSONObject("trackPolicy")?.optBoolean("smart")!=true&&!hadPreferred&&preferred.isNotBlank()){
    (0 until subs.length()).map{subs.getJSONObject(it)}.firstOrNull{it.optString("lang")==preferred}?.let{selectExternalSubtitle(it)}
   }
  }
@@ -574,7 +574,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   skipButton=PrimioShortcut(this,tr("Passer l’intro")){currentSegment?.let{command("seek",it.optDouble("end").toString(),"absolute");skipped.add(it.optDouble("start"))}}
   skipButton.visibility=View.GONE
   root.addView(skipButton,FrameLayout.LayoutParams(-2,dp(48),Gravity.BOTTOM or Gravity.END).apply{rightMargin=dp(28);bottomMargin=dp(144)})
-  nextEpisodeButton=PrimioShortcut(this,tr("Épisode suivant")){if(party==null)position=duration;requestEpisode(options.optString("nextVideoId"),true)}
+  nextEpisodeButton=PrimioShortcut(this,tr(if(options.has("movieNext"))"Film suivant" else "Épisode suivant")){if(party==null)position=duration;requestEpisode(options.optString("nextVideoId"),true)}
   nextEpisodeButton.visibility=View.GONE
   root.addView(nextEpisodeButton,FrameLayout.LayoutParams(-2,dp(48),Gravity.BOTTOM or Gravity.END).apply{rightMargin=dp(28);bottomMargin=dp(144)})
   skipCountdown=PrimioShortcut(this,"",countdown=true){
@@ -791,6 +791,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    restoredPreferences.clear()
    openedAt=SystemClock.elapsedRealtime()
    stalledAt=openedAt
+   options.put("audioShift",sleep.optInt("shift"));command("set","audio-delay",(options.optInt("audioShift")/1000.0).toString())
    prepareNightAudio()
    handle=nativeCreate(holder.surface,applicationContext,PlayerLaunch.playbackOptions(options))
    if(overlay.visibility==View.VISIBLE)updateBlur(true)
@@ -886,6 +887,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  }
  private fun stopRemotePolling(){remotePolling=false;remoteThread?.interrupt()}
  private fun poll(){if(handle==0L||holdingEpisode)return;try{
+  val until=sleep.optLong("until")
+  if(until>0&&System.currentTimeMillis()>=until){emit(true);finish();return}
   val deadline=options.optLong("stopAt",0L)
   if(deadline>0 && System.currentTimeMillis()>=deadline){finish();return}
   val wasPaused=last.optBoolean("paused")
@@ -916,15 +919,15 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    resumeReplacement=false
    if(!lifecycleStopped && hasWindowFocus() && last.optBoolean("paused"))command("set","pause","no")
   }
-  if(!loaded&&last.optBoolean("loaded")){loaded=true;showControls();if(options.optBoolean("sourceChanged"))feedback(tr("Lecture reprise · Nouvelle source"));if(options.optString("language")=="original"){val tracks=last.optJSONArray("tracks")?:JSONArray();val original=(0 until tracks.length()).map{tracks.getJSONObject(it)}.firstOrNull{it.optString("type")=="audio"&&Regex("(?i)\\boriginal\\b|\\bVO\\b").containsMatchIn(it.optString("title"))};original?.let{command("set","aid",it.optInt("id").toString())}};val subs=options.optJSONArray("subtitles")?:JSONArray();if(options.optBoolean("showSubtitles",true)&&options.optJSONObject("trackPreferences")?.optJSONObject("subtitle")==null){val preferred=options.optString("subtitleLanguage");val sub=(0 until subs.length()).map{subs.getJSONObject(it)}.firstOrNull{it.optString("lang")==preferred};if(sub!=null)selectExternalSubtitle(sub)};restoreTrackPreferences()}
-  if(loaded)restoreTrackPreferences()
+  if(!loaded&&last.optBoolean("loaded")){loaded=true;showControls();if(options.optBoolean("sourceChanged"))feedback(tr("Lecture reprise · Nouvelle source"));if(options.optString("language")=="original"&&options.optJSONObject("trackPolicy")?.optString("fallback").isNullOrEmpty()){val tracks=last.optJSONArray("tracks")?:JSONArray();val original=(0 until tracks.length()).map{tracks.getJSONObject(it)}.firstOrNull{it.optString("type")=="audio"&&Regex("(?i)\\boriginal\\b|\\bVO\\b").containsMatchIn(it.optString("title"))};original?.let{command("set","aid",it.optInt("id").toString())}};val subs=options.optJSONArray("subtitles")?:JSONArray();if(options.optJSONObject("trackPolicy")?.optBoolean("smart")!=true&&options.optBoolean("showSubtitles",true)&&options.optJSONObject("trackPreferences")?.optJSONObject("subtitle")==null){val preferred=options.optString("subtitleLanguage");val sub=(0 until subs.length()).map{subs.getJSONObject(it)}.firstOrNull{it.optString("lang")==preferred};if(sub!=null)selectExternalSubtitle(sub)};restoreTrackPreferences()}
+  if(loaded){restoreTrackPreferences();adjustTracks()}
   preview.playbackState(duration,loaded,depleting||last.optBoolean("buffering"),position,last.optDouble("bufferedUntil",position))
   val showLoading=!options.optBoolean("continuingEpisode")||SystemClock.elapsedRealtime()-openedAt>=350
   loading.visibility=if(!reportedError&&!loaded&&showLoading)View.VISIBLE else View.GONE;buffering.visibility=if(loaded&&!scrubbing&&!reportedError&&last.optBoolean("buffering"))View.VISIBLE else View.GONE;if(!loaded)overlay.visibility=View.GONE
   if(!dragging){seek.fraction=if(duration>0)(position/duration).toFloat() else 0f;seek.buffered=if(duration>0)(last.optDouble("bufferedUntil",position)/duration).toFloat() else 0f;time.text=format(position);remaining.text="−"+format((duration-position).coerceAtLeast(0.0));finishAt.text=remainingTime();finishAt.visibility=if(finishAt.text.isNotEmpty())View.VISIBLE else View.GONE}
   if(!last.isNull("error")&&!reportedError){showError(last.getString("error"));return}
   if(reportedError)return
-  if(last.optBoolean("eof")){if(duration>0)position=duration;if(!cancelledNext&&options.optBoolean("autoNextEpisode",true)&&options.optString("nextVideoId").isNotBlank())requestEpisode(options.getString("nextVideoId"),true)else{emit(true);finish()};return}
+  if(last.optBoolean("eof")){if(duration>0)position=duration;if(!cancelledNext&&autoAdvance()&&options.optString("nextVideoId").isNotBlank())requestEpisode(options.getString("nextVideoId"),true)else{emit(true);finish()};return}
   if(!options.optBoolean("shuffleEpisode")&&!inferredPrevious&&duration>0&&position/duration>0.5){
    inferredPrevious=true
    inferPreviousEpisodes()
@@ -945,7 +948,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   if(!scrubbing)currentSegment?.let{
    val kind=it.optString("kind")
    val cancelled=cancelledSkips.contains(it.optDouble("start"))
-   if(!cancelled&&!cancelledNext&&kind=="outro"&&options.optBoolean("autoNextEpisode",true)&&options.optString("nextVideoId").isNotBlank()){position=duration;requestEpisode(options.getString("nextVideoId"),true);return}
+   if(!cancelled&&!cancelledNext&&kind=="outro"&&autoAdvance()&&options.optString("nextVideoId").isNotBlank()){position=duration;requestEpisode(options.getString("nextVideoId"),true);return}
    skipButton.fraction=((position-it.optDouble("start"))/(it.optDouble("end")-it.optDouble("start"))).toFloat()
    val caption=segmentCaption(it)
    if(skipButton.text.toString()!=caption)skipButton.text=caption
@@ -1068,6 +1071,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   if(loaded&&duration>0)lastSentPosition=position
   if(watchedChanges.size>=500)trimWatchedChanges()
   val sourceFailed=reportedError||(closed&&!loaded)
+  if(requestedVideoId.isNotBlank())options.optJSONObject("context")?.put("sleepSession",JSONObject()
+   .put("until",sleep.optLong("until")).put("count",(sleep.optInt("count")-1).coerceAtLeast(0)).put("shift",options.optInt("audioShift")))
   val payload=JSONObject().put("context",options.optJSONObject("context")?:JSONObject()).put("position",position).put("duration",duration).put("updatedAt",System.currentTimeMillis()).put("closed",closed).put("paused",last.optBoolean("paused")).put("requestedVideoId",requestedVideoId).put("actionId",actionId).put("autoPlay",autoPlay).put("sourceFailed",sourceFailed).put("watchedChanges",JSONArray(watchedChanges.values.toList()))
   val json=payload.toString()
   var durable=true
@@ -1148,6 +1153,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   intent=launch
   for(key in listOf("caFile","cacheDir","audioSession"))if(options.has(key))next.put(key,options.get(key))
   options=next
+  options.put("audioShift",sleep.optInt("shift"));command("set","audio-delay",(options.optInt("audioShift")/1000.0).toString())
+  smartAudioDone=false;smartCueKey="";rateChecked=false
   holdingEpisode=false
   resumeReplacement=true
   requestedVideoId="";actionId="";autoPlay=false;finalProgressSent=false
@@ -1380,6 +1387,9 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    }
   }
   dialog.content.addView(columns)
+  dialog.link("clock",tr("Minuteur"),sleepLabel()){dialog.dismiss();sleepMenu()}
+  dialog.link("clock",tr("Décalage audio"),options.optInt("audioShift").toString()+" ms"){dialog.dismiss();audioShift()}
+  dialog.link("subtitles",tr("Ouvrir un fichier de sous-titres"),"SRT · ASS"){dialog.dismiss();pickSubtitle()}
   dialog.link("audio",tr("Normaliser le volume"),tr(if(options.optBoolean("nightAudio"))"Activé" else "Désactivé")){
    val enable=!options.optBoolean("nightAudio")
    applyNormalization(enable)
@@ -1448,6 +1458,126 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   dialog.section(tr("Seul le mot sélectionné est transmis à Google Traduction à votre demande."))
   dialog.option(tr("Traduire")){action(true)}
   showPlayerSheet(dialog)
+ }
+ private var smartAudioDone=false
+ private var smartCueKey=""
+ private var rateChecked=false
+ private val localSubs=mutableListOf<File>()
+ private val sleep get()=options.optJSONObject("sleepSession")?:JSONObject().also {options.put("sleepSession",it)}
+ private fun autoAdvance()=sleep.optInt("count")!=1 && options.optBoolean("autoNextEpisode",true)
+ private fun sleepLabel():String {
+  val until=sleep.optLong("until")
+  return when {
+   until>0 -> (((until-System.currentTimeMillis()).coerceAtLeast(0)+59999)/60000).toString()+" min"
+   sleep.optInt("count")==1 -> tr("Fin de la lecture")
+   sleep.optInt("count")==2 -> tr("Après deux épisodes")
+   else -> tr("Désactivé")
+  }
+ }
+ private fun sleepMenu(){
+  val d=PrimioSheet(this,tr("Minuteur"),true)
+  d.backTo{tracks()}
+  fun set(minutes:Int=0,count:Int=0){
+   options.put("sleepSession",JSONObject().put("until",if(minutes>0)System.currentTimeMillis()+minutes*60000L else 0L).put("count",count))
+   d.dismiss();feedback(sleepLabel())
+  }
+  d.option(tr("Désactivé")){set()}
+  if(party==null){
+   d.option(tr("Fin de la lecture")){set(count=1)}
+   if(options.optString("nextVideoId").isNotEmpty())d.option(tr("Après deux épisodes")){set(count=2)}
+  }
+  listOf(15,30,60).forEach{m->d.option("$m min"){set(m)}}
+  showPlayerSheet(d)
+ }
+ private fun audioShift(){
+  val d=PrimioSheet(this,tr("Décalage audio"),true)
+  d.backTo{tracks()}
+  val label=text("",23f).apply{gravity=Gravity.CENTER}
+  fun change(delta:Int){
+   val ms=if(delta==0)0 else (options.optInt("audioShift")+delta).coerceIn(-10000,10000)
+   options.put("audioShift",ms)
+   command("set","audio-delay",(ms/1000.0).toString())
+   label.text="$ms ms"
+  }
+  label.text=options.optInt("audioShift").toString()+" ms";d.content.addView(label)
+  for(delta in listOf(-50,50))d.content.addView(d.row((if(delta<0)"− 50 ms" else "+ 50 ms")){change(delta)})
+  d.content.addView(d.row(tr("Réinitialiser")){change(0)})
+  showPlayerSheet(d)
+ }
+ private fun pickSubtitle(){
+  val intent=android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply{
+   addCategory(android.content.Intent.CATEGORY_OPENABLE);type="*/*"
+  }
+  try{startActivityForResult(intent,925)}catch(_:Exception){feedback(tr("Indisponible"))}
+ }
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?){
+  super.onActivityResult(requestCode,resultCode,data)
+  if(requestCode!=925||resultCode!=RESULT_OK)return
+  val uri=data?.data?:return
+  if(uri.scheme!="content")return
+  val owner=options
+  Thread{
+   var temp:File?=null
+   try{
+    val ext=contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{c->if(c.moveToFirst())c.getString(0)?.substringAfterLast('.')?.lowercase() else null}
+    require(ext=="srt"||ext=="ass")
+    val file=File.createTempFile("primio-sub-","."+ext,cacheDir);temp=file
+    requireNotNull(contentResolver.openInputStream(uri)).use{input->
+     file.outputStream().use{out->
+      val buf=ByteArray(16384);var total=0
+      while(true){val n=input.read(buf);if(n<0)break;total+=n;require(total<=8*1024*1024);out.write(buf,0,n)}
+      require(total>0)
+     }
+    }
+    runOnUiThread{
+     if(isDestroyed||isFinishing||owner!==options){file.delete();return@runOnUiThread}
+     localSubs.add(file);restoredPreferences.add("subtitle")
+     command("sub-add",file.absolutePath,"select",tr("Fichier local"))
+     command("set","sub-visibility","yes")
+    }
+   }catch(_:Exception){temp?.delete();runOnUiThread{if(!isDestroyed)feedback(tr("Choisissez un fichier SRT ou ASS de moins de 8 Mio."))}}
+  }.start()
+ }
+ private fun adjustTracks(){
+  val policy=options.optJSONObject("trackPolicy")?:return
+  if(policy.optBoolean("rate") && !rateChecked){
+   val fps=last.optJSONObject("info")?.optDouble("fps")?.toFloat()?:0f
+   if(fps in 10f..120f && surface.holder.surface.isValid){
+    rateChecked=true
+    runCatching{
+     val target=surface.holder.surface
+     if(Build.VERSION.SDK_INT>=31)target.setFrameRate(fps,Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,Surface.CHANGE_FRAME_RATE_ALWAYS)
+     else if(Build.VERSION.SDK_INT>=30)target.setFrameRate(fps,Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+     else {
+      @Suppress("DEPRECATION") val screen=windowManager.defaultDisplay
+      val mode=screen.mode
+      val best=screen.supportedModes.filter{it.physicalWidth==mode.physicalWidth&&it.physicalHeight==mode.physicalHeight&&abs(it.refreshRate/fps-round(it.refreshRate/fps))<0.005f}.minByOrNull{abs(it.refreshRate-mode.refreshRate)}
+      if(best!=null)window.attributes=window.attributes.apply{preferredDisplayModeId=best.modeId}
+     }
+    }
+   }
+  }
+  val list=last.optJSONArray("tracks")?:return
+  val entries=(0 until list.length()).map{list.getJSONObject(it)}
+  val active=entries.firstOrNull{it.optString("type")=="audio" && it.optBoolean("selected")}?:return
+  if(!smartAudioDone){
+   smartAudioDone=true
+   if("audio" !in restoredPreferences && options.optJSONObject("trackPreferences")?.has("audio")!=true){
+    val choice=TrackPolicy.audio(entries,options)
+    if(choice!=null && choice!==active){command("set","aid",choice.getInt("id").toString());return}
+   }
+  }
+  if(!policy.optBoolean("smart")||!options.optBoolean("showSubtitles",true)||"subtitle" in restoredPreferences||options.optJSONObject("trackPreferences")?.has("subtitle")==true)return
+  val preferred=options.optString("subtitleLanguage")
+  if(preferred.isBlank()||preferred=="auto")return
+  val ext=options.optJSONArray("subtitles")?:JSONArray()
+  val key=active.optString("id")+":"+entries.size+":"+ext.length()
+  if(key==smartCueKey)return
+  smartCueKey=key
+  val selected=TrackPolicy.subtitle(entries.filter{it.optString("type")=="sub"}+(0 until ext.length()).map{ext.getJSONObject(it)},active.optString("lang"),preferred)
+  if(selected==null){command("set","sub-visibility","no");return}
+  if(selected.has("url"))selectExternalSubtitle(selected)
+  else{command("set","sid",selected.getInt("id").toString());command("set","sub-visibility","yes")}
  }
  private fun subtitleDelay(){
   val dialog=PrimioSheet(this,tr("Décalage des sous-titres"),true)
@@ -1618,6 +1748,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
   }
  }
  override fun onDestroy(){
+  localSubs.forEach{it.delete()}
   stopRemotePolling()
   if(isFinishing)PlayerLaunch.release(intent)
   imageWorker.shutdownNow()

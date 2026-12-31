@@ -1,3 +1,4 @@
+import {QueueButton} from './play-queue'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Search, X, Link2, LoaderCircle, Unlink } from 'lucide-react'
@@ -145,6 +146,7 @@ function PublicTitles({
         </div>
       )}
       {result.retry}
+      {items && <QueueButton items={items}/>}
       {items?.length === 0 && <p>{t('Aucun résultat')}</p>}
       <ProgressiveList
         key={index}
@@ -393,6 +395,7 @@ function RemoteFolder({
   }
   return (
     <>
+      <QueueButton items={page.rows.flatMap(row=>row.meta&&matches(row.label)?[row.meta]:[])}/>
       {unavailable && <p role="status">{t('Ce titre ne fournit pas d’identifiant compatible.')}</p>}
       <div className="lumio-grid">
         {page.rows
@@ -688,13 +691,14 @@ function LumioCollection({
         <Tiles folders={folder.children} open={open} matches={matches} />
       ) : local ? (
         local.length ? (
-          <ProgressiveList items={local} className="poster-grid" renderItem={poster} />
+          <><QueueButton items={local}/><ProgressiveList items={local} className="poster-grid" renderItem={poster} /></>
         ) : (
           <p>{t('Aucun résultat')}</p>
         )
       ) : folder.targets ? (
         <CatalogFeed
           targets={folder.targets}
+          toolbar={items=><QueueButton items={items}/>}
           filterItem={filterItem}
           genre={folder.genre}
           renderItem={poster}

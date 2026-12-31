@@ -664,7 +664,7 @@ local function render_episodes(a,party)
 end
 -- One control for an upcoming segment, its manual skip and the next episode.
 local function segment_caption(s)
-    if not s then return tr('Next episode','Épisode suivant') end
+    if not s then return config.movieNext and tr('Next movie','Film suivant') or tr('Next episode','Épisode suivant') end
     if type(s.label)=='string' and s.label~='' then return s.label end
     if s.kind=='outro' then return tr('Skip credits','Passer le générique') end
     if s.kind=='recap' then return tr('Skip recap','Passer le récap') end
@@ -720,8 +720,8 @@ local function render_panel(a)
     -- The GPU samples the film. This feathered neutral shade also provides
     -- contrast on renderers where user shaders are not available.
     rect(a,x-18,-340,w+420,height+680,0,'000000','93',0,74)
-    local title=panel=='cast' and 'Chromecast' or (panel=='lesson' or panel=='lesson-line') and tr('Learning mode','Mode apprentissage') or panel=='info' and tr('Stream information','Informations du flux') or panel=='displays' and tr('Playback screen','Écran de lecture') or panel=='style' and tr('Subtitle style','Style des sous-titres') or panel=='subtitle-delay' and tr('Subtitle delay','Décalage des sous-titres') or panel=='speed' and tr('Playback speed','Vitesse de lecture') or tr('Audio and subtitles','Audio et sous-titres')
-    local subpage=panel=='style' or panel=='subtitle-delay' or panel=='lesson' or panel=='lesson-line'
+    local title=panel=='playback' and tr('Playback','Lecture') or panel=='timer' and tr('Sleep timer','Minuteur') or panel=='cast' and 'Chromecast' or (panel=='lesson' or panel=='lesson-line') and tr('Learning mode','Mode apprentissage') or panel=='info' and tr('Stream information','Informations du flux') or panel=='displays' and tr('Playback screen','Écran de lecture') or panel=='style' and tr('Subtitle style','Style des sous-titres') or panel=='subtitle-delay' and tr('Subtitle delay','Décalage des sous-titres') or panel=='speed' and tr('Playback speed','Vitesse de lecture') or tr('Audio and subtitles','Audio et sous-titres')
+    local subpage=panel=='playback' or panel=='timer' or panel=='style' or panel=='subtitle-delay' or panel=='lesson' or panel=='lesson-line'
     if subpage then icon_button(a,x+14,y+20,48,'back',function()open(panel=='lesson-line' and 'lesson' or 'tracks')end)end
     local offset=subpage and 72 or 24
     local size=math.min(44,(w-offset-72)/math.max(1,#title*.44))
@@ -809,6 +809,38 @@ local function render_panel(a)
                 panel=nil;last_move=mp.get_time()
             end}
         end end
+    elseif panel=='playback' or panel=='timer' then
+        local sleep=mp.get_property_native('user-data/primio/sleep') or config.sleepSession or {}
+        local function set_timer(minutes,episodes)
+            mp.set_property_native('user-data/primio/sleep',{deadline=minutes>0 and (os.time()+minutes*60)*1000 or 0,count=episodes})
+            open('playback')
+        end
+        local step=math.min(74,(h-114)/6)
+        local function option(i,name,detail,action)
+            row(x+24,top+i*step,w-48,step-4,name,detail,action,false)
+        end
+        if panel=='timer' then
+            option(0,tr('Off','Désactivé'),nil,function()set_timer(0,0)end)
+            for i,m in ipairs({15,30,60})do option(i,tostring(m)..' min',nil,function()set_timer(m,0)end)end
+            if not config.party then
+                option(4,tr('End of playback','Fin de la lecture'),nil,function()set_timer(0,1)end)
+                if (config.nextVideoId or '')~='' then option(5,tr('After two episodes','Après deux épisodes'),nil,function()set_timer(0,2)end)end
+            end
+        else
+            local remaining=math.ceil(((sleep.deadline or 0)/1000-os.time())/60)
+            local state=remaining>0 and (remaining..' min') or sleep.count==1 and tr('End of playback','Fin de la lecture') or sleep.count==2 and tr('After two episodes','Après deux épisodes') or tr('Off','Désactivé')
+            option(0,tr('Sleep timer','Minuteur')..'  ·  '..state,nil,function()open('timer')end)
+            option(1,tr('Open subtitles','Ouvrir des sous-titres')..'  ·  SRT / ASS',nil,function()
+                mp.set_property_number('user-data/primio/pick-sub',mp.get_time())
+                panel=nil
+            end)
+            local ms=math.floor(mp.get_property_number('audio-delay',0)*1000+.5)
+            local function change(n)mp.set_property_number('audio-delay',math.max(-10,math.min(10,n/1000)))end
+            option(2,tr('Audio delay','Décalage audio')..'  ·  '..ms..' ms',nil,function()change(0)end)
+            option(3,'− 50 ms',nil,function()change(ms-50)end)
+            option(4,'+ 50 ms',nil,function()change(ms+50)end)
+            option(5,tr('Reset audio delay','Réinitialiser le décalage'),nil,function()change(0)end)
+        end
     elseif panel=='tracks' then
         local col=(w-76)/2
         local tracks=mp.get_property_native('track-list',{})
@@ -850,7 +882,8 @@ local function render_panel(a)
         end)
         link(bottom+76,'style',tr('Subtitle style','Style des sous-titres'),forced and 'Primio' or tr('Embedded style','Style intégré'),function()open('style')end)
         link(bottom+152,'clock',tr('Subtitle delay','Décalage des sous-titres'),string.format('%+.1f s',mp.get_property_number('sub-delay',0)),function()open('subtitle-delay')end)
-        link(bottom+228,'subtitles',tr('Learning mode','Mode apprentissage'),lesson.id>0 and tr('On','Activé') or '',function()open('lesson')end)
+        row(x+24,bottom+228,(w-54)/2,70,tr('Learning mode','Apprentissage'),nil,function()open('lesson')end,lesson.id>0,'subtitles')
+        row(x+30+(w-54)/2,bottom+228,(w-54)/2,70,tr('Playback','Lecture'),nil,function()open('playback')end,false,'clock')
     elseif panel=='lesson' then
         local options={}
         local function add(name,detail,action,active)
@@ -1471,13 +1504,13 @@ mp.add_forced_key_binding('MBTN_LEFT','primio-click',function(event)
         local hit=hit_at();if hit then hit.action(mx,my)elseif not panel and not pip and mp.get_time()-seek_feedback_at<.7 and (mx<width/3 or mx>width*2/3) and (seek_feedback>0)==(mx>width/2)then jump(mx>width/2)end;last_move=mp.get_time();render()
     end
 end,{complex=true})
-mp.add_forced_key_binding('ESC','primio-close',function()if panel=='party' then party.escape() elseif scrub then end_scrub(false)elseif panel=='lesson-line' then open('lesson')elseif panel=='lesson' or panel=='style' or panel=='subtitle-delay' then open('tracks')elseif panel then panel=nil else leave_player()end end)
+mp.add_forced_key_binding('ESC','primio-close',function()if panel=='party' then party.escape() elseif scrub then end_scrub(false)elseif panel=='timer' then open('playback')elseif panel=='playback' then open('tracks')elseif panel=='lesson-line' then open('lesson')elseif panel=='lesson' or panel=='style' or panel=='subtitle-delay' then open('tracks')elseif panel then panel=nil else leave_player()end end)
 mp.add_forced_key_binding('WHEEL_UP','primio-wheel-up',function()if panel=='party' then party.wheel(-1) elseif panel=='episodes' then move_selection(-1) elseif panel then scroll=math.max(0,scroll-1)else mp.commandv('add','volume',5)end end)
 mp.add_forced_key_binding('WHEEL_DOWN','primio-wheel-down',function()if panel=='party' then party.wheel(1) elseif panel=='episodes' then move_selection(1) elseif panel then scroll=scroll+1 else mp.commandv('add','volume',-5)end end)
 mp.add_key_binding('i','primio-info',function()if panel=='info' then panel=nil else open('info')end end)
 mp.add_key_binding('a','primio-tracks',function()open('tracks')end)
 mp.register_script_message('close',function()panel=nil end)
-mp.register_script_message('open',function(name)if name=='cast' then cast.discover();return end;open(name=='info' and 'info' or name=='episodes' and 'episodes' or name=='style' and 'style' or name=='subtitle-delay' and 'subtitle-delay' or name=='speed' and 'speed' or 'tracks')end)
+mp.register_script_message('open',function(name)if name=='cast' then cast.discover();return end;open(name=='playback' and 'playback' or name=='timer' and 'timer' or name=='info' and 'info' or name=='episodes' and 'episodes' or name=='style' and 'style' or name=='subtitle-delay' and 'subtitle-delay' or name=='speed' and 'speed' or 'tracks')end)
 mp.register_script_message('next-offer',function()next_offer=true end)
 mp.register_script_message('inferred-watched',function(raw)for _,change in ipairs(utils.parse_json(raw) or {})do for _,ep in ipairs(config.episodes or {})do if ep.id==change.videoId then ep.watched=true end end end end)
 mp.register_event('start-file',function()stop_hold();press=nil;dismissed=nil;loaded=false end)

@@ -1,3 +1,6 @@
+import './media-extra.css'
+import {tvKey,useTvResume} from './tv-resume'
+import {QueueButton,QueueContext,type MovieQueue} from './play-queue'
 import { libraryLimit, validTitle } from './library-key'
 import './features-19.css'
 import { useProfilePin, PinSettings } from './profile-pin'
@@ -229,6 +232,9 @@ const UpdatePanel = panel(() => import('./update-panel').then(m => m.UpdatePanel
 const ImportPanel = panel(() => import('./import-panel').then(m => m.ImportPanel))
 const PluginConfigurationDialog = panel(() => import('./plugin-configuration-dialog').then(m => m.PluginConfigurationDialog))
 const DiagnosticsPanel = panel(() => import('./diagnostics-panel').then(m => m.DiagnosticsPanel))
+const LiveTv=panel(()=>import('./live-tv').then(m=>m.LiveTv))
+const LiveReminders=panel(()=>import('./live-tv').then(m=>m.LiveReminders))
+const BackupPanel=panel(()=>import('./backup-panel').then(m=>m.BackupPanel))
 const IntegrationsPanel = panel(() => import('./integrations-panel').then(m => m.IntegrationsPanel))
 const MetadataSettings = panel(() => import('./metadata-settings').then(m => m.MetadataSettings))
 const PluginCatalog = panel(() => import('./plugin-catalog').then(m => m.PluginCatalog))
@@ -257,6 +263,7 @@ const InstalledPlugins = panel(() => import('./plugin-store').then(m => m.Instal
 
 const empty = createState()
 type Tab =
+  | 'direct'
   | 'diagnostics'
   | 'integrations'
   | 'calendar'
@@ -276,7 +283,7 @@ type Tab =
   | 'history'
   | 'downloads'
 type SourceTarget = { partner?:string;meta: Meta; id: string; party?: Room }
-type Playback = { rated?:boolean;lastFamilyUpdate?:number;partner?:string;party?: Room; sessionId?: string; recovery?: Recovery; lastEvent?: number; closed?: boolean; meta: Meta; videoId: string; stream: Stream; subs: Subtitle[]; url: string; fingerprint?: string; startedAt: number; profileId: string; accountId: string }
+type Playback = {simklSent?:boolean; rated?:boolean;lastFamilyUpdate?:number;partner?:string;party?: Room; sessionId?: string; recovery?: Recovery; lastEvent?: number; closed?: boolean; meta: Meta; videoId: string; stream: Stream; subs: Subtitle[]; url: string; fingerprint?: string; startedAt: number; profileId: string; accountId: string }
 const message = (e: unknown) =>
   e instanceof Error
     ? e.message
@@ -378,6 +385,8 @@ export default function App() {
   const [selected, setSelected] = useState<Meta | null>(null),
     [sourceTarget, setSourceTarget] = useState<SourceTarget | null>(null)
   const [advancing, setAdvancing] = useState(false)
+  const movieQueue=useRef<MovieQueue|null>(null)
+  const sessionCarry=useRef<{scope:string;id:string;sleep:NativeProgress['context']['sleepSession']}|null>(null)
   const autoQueue=useRef<(()=>void)|null>(null)
   const [stage,setStage]=useState<{code:string;stream:Stream}>()
   const [invitation, setInvitation] = useState<Invitation | null>(null)
@@ -461,6 +470,7 @@ export default function App() {
   useLayoutEffect(() => {
     if (previousPlaybackScope.current === playbackScope) return
     previousPlaybackScope.current = playbackScope
+    movieQueue.current=null;sessionCarry.current=null
     setInvitation(invite => invite?.code ? {code:invite.code} : null)
     bindCircle(undefined)
     setCircles(previous => previous?.invite ? { invite: previous.invite } : null)
@@ -595,6 +605,8 @@ export default function App() {
     token ? email : 'local',
     useMemo(() => [...catalogue, ...state.library, ...releases.metas], [catalogue,state.library,releases.metas]),
   )
+  const allowTvHome=ready&&family.loaded&&!family.limit&&!guest&&!activeProfile?.pin&&!loggingOut&&!expired&&!profileLocked&&!profileGate&&!onboarding
+  const tvResume=useTvResume(playbackScope,ready,allowTvHome&&state.settings.showContinue,continuing)
   currentPlayback.current = playback
   const notify = (text: string) => {
     setToast(text)
@@ -799,6 +811,18 @@ export default function App() {
     if (!ready || !pendingLink||!family.loaded) return
     if (onboarding || profileGate || profileLocked) return
     try {
+      const resume=/^primio:\/\/resume\/([a-f0-9]{64})\/?$/.exec(pendingLink)
+      if(resume){
+        if(addonsLoading||tvResume.supported===undefined)return
+        const item=tvResume.active&&continuing.find(p=>tvKey(playbackScope,p)===resume[1])
+        if(!item&&tvResume.active){
+          const timeout=setTimeout(()=>{setPendingLink('');notify(t('Ce programme n’est plus disponible.'))},6000)
+          return ()=>clearTimeout(timeout)
+        }
+        setPendingLink('')
+        if(item)void chooseSources(item.meta??item,item.videoId,true,false,undefined,undefined,false,true)
+        return
+      }
       const link = parseDeepLink(pendingLink)
       if(family.limit&&!['meta','collection'].includes(link.kind)){setPendingLink('');return}
       if (link.kind === 'meta' && addonsLoading) return
@@ -836,7 +860,7 @@ export default function App() {
       setPendingLink('')
       fail(e)
     }
-  }, [pendingLink, ready, family.loaded, addons, addonsLoading, onboarding, profileGate, profileLocked, state.library, catalogue])
+  }, [pendingLink, tvResume.active,tvResume.supported,continuing,playbackScope,ready, family.loaded, addons, addonsLoading, onboarding, profileGate, profileLocked, state.library, catalogue])
   useEffect(() => {
     if (!isTauri()) return
     const off = listen<string>('party-closed', event => {
@@ -923,7 +947,7 @@ export default function App() {
     else {
       const previous = navigationHistory.current.pop()
       if (previous) navigate(previous, false)
-      else if (tab !== 'home') navigate(tab === 'calendar' ? 'library' : ['explore', 'library', 'settings', 'notifications', 'continue'].includes(tab) ? 'home' : 'settings', false)
+      else if (tab !== 'home') navigate(tab==='direct'?'explore':tab === 'calendar' ? 'library' : ['explore', 'library', 'settings', 'notifications', 'continue'].includes(tab) ? 'home' : 'settings', false)
     }
   }
   function navigate(next: Tab, remember = true, approved=false) {
@@ -1123,6 +1147,38 @@ export default function App() {
   // Native players live outside the WebView, so a PiP session can coexist with search.
   const searchAvailable = profileAvailable && (!playback || isTauri())
   const unlocked = profileAvailable && !playback
+  const simklEnabled=!!token && profileAvailable && family.loaded && !family.limit && !guest && !loggingOut && !expired && isTauri()
+  const simklSession=useRef<{scope:string;clientId:string}|null>(null)
+  useEffect(()=>{
+    if(!simklEnabled||!online)return
+    let generation=0
+    async function check(){
+      const seq=++generation
+      simklSession.current=null
+      const simkl=await import('./simkl')
+      const link=await simkl.getConnection(playbackScope)
+      if(!link||seq!==generation)return
+      const {clientId}=link
+      const config=await api<{simklClientId?:string}>('/account/integrations','GET',undefined,token)
+      if(seq!==generation||config.simklClientId!==clientId)return
+      simklSession.current={scope:playbackScope,clientId}
+      if(!link.cursor)return
+      const changes=await simkl.pullSimkl(playbackScope,clientId)
+      if(seq!==generation||changes.cursor===link.cursor)return
+      setState(s=>s.activeProfileId===state.activeProfileId?simkl.mergeSimkl(s,changes):s)
+      await simkl.acceptChanges(playbackScope,clientId,changes.cursor)
+    }
+    const refresh=()=>void check().catch(()=>{})
+    refresh()
+    window.addEventListener('primio-simkl',refresh)
+    return ()=>{generation++;simklSession.current=null;window.removeEventListener('primio-simkl',refresh)}
+  },[playbackScope,simklEnabled,online,token])
+  function sendViewing(meta:Meta,videoId?:string){
+    const session=simklSession.current
+    if(session?.scope!==playbackScope||!simklEnabled)return
+    void import('./simkl').then(m=>m.sendSimkl(playbackScope,session.clientId,meta,videoId))
+      .catch(()=>{if(simklSession.current===session)notify(t('Envoi à SIMKL impossible.'))})
+  }
   useEffect(() => {
     if (!searchAvailable || !isDesktop()) return
     let current = true
@@ -1327,6 +1383,7 @@ export default function App() {
     }
     if(!validTitle(meta)){notify(t('Fiche invalide.'));return}
     if(state.library.length>=libraryLimit){notify(t('Limite de 2 000 titres atteinte.'));return}
+    sendViewing(meta)
     setQuickAdd({meta,open:false})
     setState((s) => s.library.some(x=>x.type===meta.type&&x.id===meta.id)?s:({
       ...s,
@@ -1387,6 +1444,8 @@ export default function App() {
     party?: Room,
     partner?:string,soloApproved=false,fromDevice=false,
   ) {
+    if(!fromDevice&&movieQueue.current?.items[0]!==meta||party||partner)movieQueue.current=null
+    if(!advance||party||partner)sessionCarry.current=null
     const releaseRoom = () => {
       if (party) void partyRequest(token,'leave',{code:party.code}).catch(()=>{})
     }
@@ -1579,6 +1638,10 @@ export default function App() {
     })
     if (!matches || current.closed || (current.lastEvent ?? 0) > event.updatedAt) return
     current.lastEvent = event.updatedAt
+    if(!restored && !current.simklSent && !event.context.sourceError && current.profileId===state.activeProfileId && event.duration>0 && event.position>=event.duration*.95){
+      current.simklSent=true
+      sendViewing(current.meta,current.videoId)
+    }
     if(!restored && (event.closed || event.requestedVideoId) && !current.rated && (event.context.sourceError || event.updatedAt-current.startedAt>15000 && event.duration>0)){
       current.rated=true
       void health.record(current.stream,event.context.sourceError?'error':event.context.stalled?'stall':'ok').catch(()=>{})
@@ -1602,6 +1665,8 @@ export default function App() {
       return
     }
     current.closed = true
+    movieQueue.current=null
+    sessionCarry.current=null
     // On Android the focus restore may deliver this exact playback's final
     // snapshot before the live event. The matching session and closed guard above
     // keep the handoff single-use in either order.
@@ -1655,6 +1720,14 @@ export default function App() {
         ? { videoId: current.videoId, position: event.position }
         : null
     setPlayback(null)
+    sessionCarry.current={scope:playbackScope,id:event.requestedVideoId,sleep:event.context.sleepSession}
+    const movies=movieQueue.current
+    if(movies?.scope===playbackScope && movies.items[0]?.id===current.videoId && movies.items[1]?.id===event.requestedVideoId&&!party&&!current.partner){
+      const next=movies.items[1]
+      movieQueue.current={scope:playbackScope,items:movies.items.slice(1)}
+      void chooseSources(next,next.id,true,false,undefined,undefined,false,true)
+      return
+    }
     if (party && event.requestedVideoId !== current.videoId) {
       const nextId = event.requestedVideoId
       const sequence = ++sourceSequence.current
@@ -1704,10 +1777,10 @@ export default function App() {
       const native = isTauri()
       const external = state.settings.player === 'external' && isAndroid()
       const { aniSkip, skipIntro, skipRecaps, autoNextEpisode } = state.settings
-      const extrasKey = (id: string) => JSON.stringify([playbackScope, target.meta.type, target.meta.id, id,
+      const extrasKey = (id: string,meta=target.meta) => JSON.stringify([playbackScope, meta.type, meta.id, id,
         catalogAddons.map(a => a.url), aniSkip, skipIntro, skipRecaps])
-      const prepare = (id: string) => prepareExtras(
-        subtitles(catalogAddons, target.meta.type, id), skipSegments(target.meta, id, state.settings))
+      const prepare = (id: string,meta=target.meta) => prepareExtras(
+        subtitles(catalogAddons, meta.type, id), skipSegments(meta, id, state.settings))
       const cached = warmed.current && warmed.current.key === extrasKey(target.id) &&
         Date.now() - warmed.current.at < nextEpisodeTtl ? warmed.current : null
       warmed.current = null
@@ -1753,14 +1826,19 @@ export default function App() {
       setPlayback(p)
       if (native) {
         const queue = episodeQueue(target.meta, target.id, Date.now(), hideSpoilers, state.progress, target.party ? undefined : guides.skip(target.meta))
+        const movies=movieQueue.current
+        const movieNext=movies?.scope===playbackScope && target.meta.type==='movie' && movies.items[0]?.id===target.id &&
+          !external&&!access.controlled&&!target.party&&!target.partner&&!guest ? movies.items[1] : undefined
+        if(movieNext)queue.nextVideoId=movieNext.id
+        const nextMeta=movieNext??target.meta
         const currentEpisode = queue.episodes.find(item => item.current)
         const current = () => currentPlayback.current === p && previousPlaybackScope.current === playbackScope
-        autoQueue.current=smart.now.current.next && queue.nextVideoId && !external && !target.party && !access.controlled ? ()=>{
+        autoQueue.current=!movieNext && smart.now.current.next && queue.nextVideoId && !external && !target.party && !access.controlled ? ()=>{
           void smartDownload(target.meta,queue.nextVideoId,p.profileId,p.accountId,state.progress,catalogAddons,remembered,
             ()=>current()&&smart.now.current.next,items=>ranking?ranking.rankSources(items,plugins):items)
             .catch(()=>recordDiagnostic('download','Automatic episode download unavailable'))
         }:null
-        warmNext.current = state.settings.smartPreload!==false && autoNextEpisode && queue.nextVideoId && !external && !target.party && !access.controlled && !target.meta.shuffleEpisode ? event => {
+        warmNext.current = state.settings.smartPreload!==false && (autoNextEpisode||!!movieNext) && queue.nextVideoId && !external && !target.party && !access.controlled && !target.meta.shuffleEpisode ? event => {
           if (!current() || event.updatedAt < p.startedAt || event.context?.videoId !== p.videoId ||
               event.context.profileId !== p.profileId || (event.context.accountId ?? 'local') !== p.accountId ||
               event.context.depleting || !nearEnd(event.position, event.duration, extras.segments, event.context.chapterOutro) || !navigator.onLine ||
@@ -1770,20 +1848,20 @@ export default function App() {
           void invoke<boolean>('unmetered_connection').then(async allowed => {
             if (!allowed || !current() || p.closed) return
             const warmKey=crypto.randomUUID?.()
-            warmed.current = { warmKey, key: extrasKey(id), at: Date.now(), extras: prepare(id) }
-            const result=await preloader.prepare(target.meta.type,id,nextEpisodeTtl,true)
+            warmed.current = { warmKey, key: extrasKey(id,nextMeta), at: Date.now(), extras: prepare(id,nextMeta) }
+            const result=await preloader.prepare(nextMeta.type,id,nextEpisodeTtl,true)
             if (!current() || p.closed || warmed.current?.warmKey !== warmKey) return
             const saved = remembered.sourcePreferences?.find(choice =>
-              choice.contentId === target.meta.type + ':' + target.meta.id && choice.videoId === id)
+              choice.contentId === nextMeta.type + ':' + nextMeta.id && choice.videoId === id)
             if (saved?.failedAt) return
             const ranked = rank(result.items)
-            const s = await previouslyUsedSource(ranked, remembered, target.meta, id) ??
-              equivalentSources(ranked, remembered, target.meta).equivalent
+            const s = await previouslyUsedSource(ranked, remembered, nextMeta, id) ??
+              equivalentSources(ranked, remembered, nextMeta).equivalent ?? (movieNext ? ranked.find(stream=>stream.url) : undefined)
             // The preloader retains the Stream instance. Its probe is shared
             // with autoplay, including a tap while the check is still running.
             if (!s || !measurable(s) || !await health.mayAutoplay(s)) return
             if (warmKey && current() && !p.closed && !smart.now.current.next && warmed.current?.warmKey === warmKey &&
-                resumePosition(state.progress,target.meta.type,id) <= 0) {
+                resumePosition(state.progress,nextMeta.type,id) <= 0) {
               await invoke('warm_episode',{url:s.url,key:warmKey})
             }
           }).catch(()=>{})
@@ -1813,11 +1891,15 @@ export default function App() {
             shuffleEpisode: target.meta.shuffleEpisode,
             ...queue,
             ...options,
+            resumePercent: !target.party && !target.partner && !retry && !position ? state.progress.find(p=>p.type===target.meta.type&&p.videoId===target.id)?.resumePercent : undefined,
+            originalTrackLanguage: target.meta.originalLanguage,
             displayTitle: target.meta.name.toLocaleUpperCase(language),
             episodeLabel: currentEpisode?.episode
               ? t('Saison {n}', {n:currentEpisode.season}) + '  ·  ' + t('Épisode {n}', {n:currentEpisode.episode})
               : undefined,
-            autoNextEpisode: !target.party && !target.meta.shuffleEpisode && autoNextEpisode,
+            movieNext: movieNext?.name,
+            sleepSession: sessionCarry.current?.scope===playbackScope && sessionCarry.current.id===target.id ? sessionCarry.current.sleep : undefined,
+            autoNextEpisode: !target.party && !target.meta.shuffleEpisode && (!!movieNext||autoNextEpisode),
             trackPreferences: state.settings.trackPreferences?.find(
               (p) => p.contentId === target.meta.id && (!p.contentType || p.contentType===target.meta.type),
             ),
@@ -2405,6 +2487,7 @@ export default function App() {
     title: string,
     back = !['home', 'explore', 'library', 'calendar'].includes(tab),
     library = false,
+    more?: import('react').ReactNode,
   ) => (
     <header className="page-head">
       {back && (
@@ -2420,6 +2503,9 @@ export default function App() {
           </small>
         )}
       </h1>
+      {more}
+      {title===t('Explorer')&&tab==='explore'&&family.loaded&&!family.limit&&!guest&&
+        <button className="secondary live-entry" onClick={()=>navigate('direct')}><TvMinimalPlay size={18}/>{t('Direct')}</button>}
       {library && (
           <div className="library-header-actions">
           <button className="icon" aria-label={t('Historique')} title={t('Historique')} onClick={() => navigate('history')}>
@@ -2470,7 +2556,7 @@ export default function App() {
       </button>
     </aside>
   )
-  const navigationTab = tab === 'history' ? 'library' : tab === 'anime' ? 'explore'
+  const navigationTab = tab==='direct'?'explore':tab === 'history' ? 'library' : tab === 'anime' ? 'explore'
     : ['notifications', 'continue'].includes(tab) ? 'home' : tab
   const page = selected ? 'detail' : pluginPage ? 'plugin' : lumio ? 'lumio' : tab
   useEffect(() => { if (page !== 'home') setDockOpen(false) }, [page])
@@ -2981,6 +3067,10 @@ export default function App() {
     </main>
   )
   return (
+    <QueueContext.Provider value={!guest&&!family.limit&&family.loaded&&!(isAndroid()&&state.settings.player==='external')?items=>{
+      movieQueue.current={scope:playbackScope,items}
+      void chooseSources(items[0],items[0].id,undefined,false,undefined,undefined,false,true)
+    }:null}>
     <DetailPreloadProvider enabled={canPreloadDetails} preload={preloadDetail} unqueue={unqueueDetail}>
     <div
       className={
@@ -3005,6 +3095,7 @@ export default function App() {
           </> : <span className="boot-spinner" />}
         </div>
       )}
+      {profileAvailable&&family.loaded&&!family.limit&&!guest&&<LiveReminders key={playbackScope} scope={playbackScope} notify={notify}/>}
       <div className="app-notices">
         {!online && <div className="offline" role="status">
           <WifiOff size={19} /><span>{t('Hors connexion · votre liste reste disponible')}</span>
@@ -3311,6 +3402,10 @@ export default function App() {
               ) : <Empty title={t('Aucun contenu en cours')}>{t('Aucun résultat')}</Empty>}
             </section>
           </>
+        ) : tab==='direct' && family.loaded && !family.limit && !guest ? (
+          <main className="live-main">
+           <LiveTv header={more=>heading(t('Direct'),true,false,more)} key={playbackScope} scope={playbackScope} settings={state.settings}/>
+          </main>
         ) : tab === 'calendar' ? (
           <main>
             {heading(t('Sorties'))}
@@ -3537,6 +3632,7 @@ export default function App() {
                 }
               />
               </div>
+              {!selectingLibrary&&<QueueButton items={visibleLibrary}/>}
               {visibleLibrary.length ? (
                 <ProgressiveList
                   key={state.activeProfileId + libraryFilter + collectionId}
@@ -3827,9 +3923,15 @@ export default function App() {
                   token={token}
                   profileId={state.activeProfileId}
                   prepareProfile={prepareIntegrationProfile}
+                  sync={{scope:playbackScope,change:setState,enabled:simklEnabled}}
                 />
                 </>
               )}
+              {tab==='options'&&allowTvHome&&tvResume.supported&&<section className="media-extra">
+                <Toggle label={t('Afficher les lectures et épisodes suivants sur l’accueil Android TV')} checked={tvResume.enabled} onChange={tvResume.toggle}/>
+                <p className="muted">{t(tvResume.failed?'Le lanceur TV n’a pas accepté la mise à jour.':state.settings.showContinue?'Les titres seront visibles sur ce téléviseur pour tous ses utilisateurs.':'Activez Reprendre pour afficher les lectures sur le téléviseur.')}</p>
+              </section>}
+              {tab==='options'&&family.loaded&&!family.limit&&!guest&&<BackupPanel key={playbackScope} state={state} change={setState}/>}
               {tab==='subtitles'&&!family.limit&&<Vocabulary scope={playbackScope} language={language}/>}
               {(tab === 'player' || tab === 'options' || tab === 'subtitles') && (
                 <Preferences
@@ -3879,7 +3981,7 @@ export default function App() {
       {ready && !onboarding && !profileGate && !profileLocked && (
         <Navigation connectTv={!tv && !guest && isAndroid() ? connectTv : undefined} tv={tv} circleName={boundCircle?.name} search={()=>setQuickSearch('')} quickAccess={()=>setDockOpen(true)} circles={()=>showCircles()} pendingInvites={evenings.some(event=>event.attending===null)} back={selected && isDesktop() ? goBack : undefined} page={page} tab={navigationTab} navigate={navigate} profile={activeProfile} profiles={() => setProfileGate(true)} />
       )}
-      {unlocked && !tv && isTauri() && !['settings','options','integrations','player','subtitles','diagnostics','account','addons','plugins','downloads','history'].includes(page) &&
+      {unlocked && !tv && isTauri() && !['direct','settings','options','integrations','player','subtitles','diagnostics','account','addons','plugins','downloads','history'].includes(page) &&
         !dockOpen && quickSearch === null && !sourceTarget && !invitation && !circles && !authOpen &&
         <ChatButton key={'conversation:'+playbackScope} state={state} scope={playbackScope} enriched={libraryMetas}
           items={searchItems} open={m=>void details(m)} search={setQuickSearch} configure={()=>navigate('integrations')}/>}
@@ -4012,6 +4114,7 @@ export default function App() {
             ++sourceSequence.current
             preloader.cancel()
             sourceResume.current = null
+            movieQueue.current=null;sessionCarry.current=null
             setSourceTarget(null)
           }}
         >
@@ -4473,5 +4576,6 @@ export default function App() {
       )}
     </div>
     </DetailPreloadProvider>
+    </QueueContext.Provider>
   )
 }

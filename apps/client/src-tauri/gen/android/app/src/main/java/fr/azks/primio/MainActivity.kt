@@ -63,8 +63,30 @@ class MainActivity:TauriActivity(),PrimioThemeOwner {
    speech=invoke;startActivityForResult(intent,913);speechHandler.postDelayed(speechTimeout,60000)
   }catch(_:Exception){speech=null;invoke.reject("Voice recognition unavailable")}
  }}
+ private var saving:Pair<app.tauri.plugin.Invoke,String>?=null
+ fun savePreferences(call:app.tauri.plugin.Invoke,content:String)=runOnUiThread{
+  if(saving!=null){call.reject("Export en cours");return@runOnUiThread}
+  saving=Pair(call,content)
+  try {
+   startActivityForResult(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+    .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("application/json")
+    .putExtra(android.content.Intent.EXTRA_TITLE,"Primio.json"),924)
+  } catch(_:Exception){saving=null;call.reject("Export indisponible")}
+ }
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?){
   super.onActivityResult(requestCode,resultCode,data)
+  if(requestCode==924){
+   val (call,content)=saving?:return
+   saving=null
+   val uri=data?.data
+   if(resultCode!=RESULT_OK||uri==null){call.resolve(app.tauri.plugin.JSObject());return}
+   Thread{try{
+    require(uri.scheme=="content")
+    requireNotNull(contentResolver.openOutputStream(uri,"wt")).use{it.write(content.toByteArray())}
+    call.resolve(app.tauri.plugin.JSObject().apply{put("saved",true)})
+   }catch(_:Exception){call.reject("Écriture impossible")}}.start()
+   return
+  }
   if(requestCode==913){speechHandler.removeCallbacks(speechTimeout);val result=data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty();speech?.resolve(app.tauri.plugin.JSObject().put("text",if(resultCode==RESULT_OK)result else "") as app.tauri.plugin.JSObject);speech=null}
  }
  private var reader:android.speech.tts.TextToSpeech?=null
@@ -109,7 +131,7 @@ class MainActivity:TauriActivity(),PrimioThemeOwner {
    }
   }
  }}
- override fun onDestroy(){tvScan?.reject("Activity closed");tvScan=null;stopReader();speechHandler.removeCallbacks(speechTimeout);speech?.reject("Activity closed");speech=null;super.onDestroy()}
+ override fun onDestroy(){saving?.first?.reject("Activity closed");saving=null;tvScan?.reject("Activity closed");tvScan=null;stopReader();speechHandler.removeCallbacks(speechTimeout);speech?.reject("Activity closed");speech=null;super.onDestroy()}
 
  override fun onWebViewCreate(webView:WebView){
   super.onWebViewCreate(webView)

@@ -158,6 +158,19 @@ it('previews the first responsive provider, then honors priority and deduplicate
   expect((await pending).items.map(m => m.name)).toEqual(['preferred'])
 })
 
+it('previews the first matching page when a faster provider only has other genres', async () => {
+  const targets = ['other', 'match'].map((id) => ({
+    addon: a, catalog: { id, type: 'movie' }, localGenre: 'Comedy',
+  }))
+  const pager = createCatalogPager(targets, '', async (_addon, _type, id) => [
+    { id, type: 'movie', name: id, genres: [id === 'match' ? 'Comedy' : 'Drama'] },
+  ])
+  const previews: string[][] = []
+  const page = await pager.load((items) => previews.push(items.map((item) => item.id)))
+  expect(previews).toEqual([['match']])
+  expect(page.items.map((item) => item.id)).toEqual(['match'])
+})
+
 it('paginates short anime pages with raw offsets and stops on a repeated page', async () => {
   const target = {addon:a,anime:true,catalog:{id:'airing',type:'anime',extra:[{name:'skip'}]}}
   const offsets: string[] = []

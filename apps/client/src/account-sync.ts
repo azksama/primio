@@ -1,38 +1,25 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type Dispatch,
   type SetStateAction,
 } from 'react'
 import { api, readSecure } from './platform'
-import { normalizeState, snapshotState } from './preferences'
-import { mergePlaybackState } from './playback-sync'
+import { normalizeState, snapshotState, switchProfile } from './preferences'
+import { mergePlaybackState, playbackDelta } from './playback-sync'
 import type { UserState } from './types'
 import { createSyncQueue } from './sync-queue'
-import { persistAccountSync } from './sync-storage'
+import { persistAccountSync, sameSnapshot } from './sync-storage'
 import { readRevision, readSnapshot, validHistory } from './state-validation'
 
-const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-// The API validator can reorder object keys. A different field order must not
-// produce a PUT, advance the revision or wake every device. Array order matters.
-export function sameSnapshot(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length &&
-    a.every((value, i) => sameSnapshot(value, b[i]))
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(b)) return false
-  const left = a as Record<string, unknown>, right = b as Record<string, unknown>
-  const keys = Object.keys(left).filter(k => left[k] !== undefined)
-  return keys.length === Object.keys(right).filter(k => right[k] !== undefined).length &&
-    keys.every(k => Object.hasOwn(right, k) && sameSnapshot(left[k], right[k]))
-}
+export { sameSnapshot }
 
 const key = (v: any): string | undefined =>
   v && typeof v === 'object'
     ? v.contentId
-      ? JSON.stringify(['content', v.contentId, v.videoId])
+      ? JSON.stringify(['content', v.contentType, v.contentId, v.videoId])
       : v.videoId
         ? JSON.stringify([v.type, v.videoId])
         : v.id
@@ -40,29 +27,41 @@ const key = (v: any): string | undefined =>
           : v.url
     : undefined
 
+function keyed(items: any[]) {
+  const index = new Map<string, any>()
+  for (const item of items) {
+    const id = key(item)
+    if (!id) return
+    index.set(id, item)
+  }
+  return index
+}
+
 // Three-way merge: preserve remote edits, and apply only changes made locally
 // since the last successful sync. Absence relative to the baseline is a deletion.
 export function mergeValue(base: any, local: any, remote: any): any {
-  if (equal(local, base)) return remote
-  if (equal(remote, base) || equal(local, remote)) return local
-  if (
-    Array.isArray(local) &&
-    Array.isArray(remote) &&
-    [...local, ...remote].every((v) => typeof v === 'string')
-  ) {
-    const b = new Set(Array.isArray(base) ? base : []),
-      l = new Set(local),
-      r = new Set(remote)
-    return [...new Set([...local, ...remote])].filter((v) => !b.has(v) || (l.has(v) && r.has(v)))
-  }
-  if (Array.isArray(local) && Array.isArray(remote) && [...local, ...remote].every((v) => key(v))) {
-    const b = new Map((base ?? []).map((v: any) => [key(v), v]))
-    const l = new Map(local.map((v) => [key(v), v])),
-      r = new Map(remote.map((v) => [key(v), v]))
-    return [...new Set([...l.keys(), ...r.keys()])].flatMap((id) => {
-      if (b.has(id) && (!l.has(id) || !r.has(id))) return []
-      return [mergeValue(b.get(id), l.get(id), r.get(id))].filter((v) => v !== undefined)
-    })
+  if (sameSnapshot(local, base)) return remote
+  if (sameSnapshot(remote, base) || sameSnapshot(local, remote)) return local
+  if (Array.isArray(local) && Array.isArray(remote)) {
+    const previous = Array.isArray(base) ? base : []
+    const isString = (v: unknown) => typeof v === 'string'
+    if (local.every(isString) && remote.every(isString)) {
+      const b = new Set(previous), l = new Set(local), r = new Set(remote)
+      return [...new Set([...l, ...r])].filter((v) => !b.has(v) || (l.has(v) && r.has(v)))
+    }
+    const l = keyed(local), r = l && keyed(remote)
+    if (l && r) {
+      const b = keyed(previous)
+      const union = []
+      for (const [id, item] of l) {
+        if (r.has(id)) union.push(mergeValue(b?.get(id), item, r.get(id)))
+        else if (!b?.has(id)) union.push(item)
+      }
+      for (const [id, item] of r) {
+        if (!l.has(id) && !b?.has(id)) union.push(item)
+      }
+      return union
+    }
   }
   if (
     local &&
@@ -121,6 +120,7 @@ export function mergeAccount(
   base: UserState | null,
   local: UserState,
   remote: UserState | null,
+  mode: 'reconcile' | 'in-flight' = 'reconcile',
 ): UserState {
   // Use the server's chronological order and deletion rules on the very first
   // upload, too. Otherwise the playback queue immediately rewrites that state.
@@ -128,55 +128,59 @@ export function mergeAccount(
     const initial = syncSnapshot(local)
     return mergePlaybackState({ ...initial, collections: initial.collections ?? [] }, [])
   }
-  const l = syncSnapshot(local),
+  const common = base ? syncSnapshot(base) : undefined,
+    l = syncSnapshot(local),
     r = syncSnapshot(normalizeState(remote))
   // On the first connection, server preferences win; local titles are retained.
   const initial = !base
     ? {
         ...l,
-        settings: {
-          ...r.settings,
-          ...(r.settings.oledAccent === undefined && l.settings.oledAccent
-            ? { oledAccent: l.settings.oledAccent }
-            : {}),
-        },
-        profiles: l.profiles.map((p) => ({
-          ...p,
-          ...r.profiles.find((q) => q.id === p.id),
-          library: p.library,
-          progress: p.progress,
-          collections: p.collections,
-          settings: {
-            ...(r.profiles.find((q) => q.id === p.id)?.settings ?? p.settings),
-            ...(r.profiles.find((q) => q.id === p.id)?.settings.oledAccent === undefined &&
-            p.settings.oledAccent
-              ? { oledAccent: p.settings.oledAccent }
-              : {}),
-          },
-        })),
+        profiles: l.profiles.map((p) => {
+          const other = r.profiles.find((q) => q.id === p.id)
+          if (!other) return p
+          return {
+            ...p,
+            ...other,
+            library: p.library,
+            collections: p.collections,
+            settings: {
+              ...other.settings,
+              ...(other.settings.oledAccent === undefined && p.settings.oledAccent
+                ? { oledAccent: p.settings.oledAccent }
+                : {}),
+            },
+          }
+        }),
       }
     : l
-  // Playback is a timestamped history, not a set of independently editable
-  // fields. An absent row can have fallen out of the 500-entry window.
-  const withoutHistory = (s: UserState) => ({
+  // The root mirrors the active profile. Merge the profiles once, then
+  // reconstruct that projection below. Playback has separate timestamp rules.
+  const accountFields = (s: UserState) => ({
     ...s,
+    library: [],
+    settings: {},
+    collections: [],
     progress: [],
     deletedProgress: [],
     profiles: s.profiles.map(p => ({ ...p, progress: [], deletedProgress: [] })),
   })
   const merged = mergeValue(
-    base ? withoutHistory(syncSnapshot(base)) : undefined,
-    withoutHistory(initial),
-    withoutHistory(r),
+    common ? accountFields(common) : undefined,
+    accountFields(initial),
+    accountFields(r),
   ) as UserState
+  // A confirmed sync already reconciled every sent row, including those
+  // removed by tombstones outside the retained 2,000. Only replay newer edits.
+  const edits = mode === 'in-flight' && common ? playbackDelta(l.profiles, common.profiles) : undefined
   merged.profiles = merged.profiles.map(p => {
     const saved = l.profiles.find(item => item.id === p.id)
+    const history = edits ? edits.find(item => item.id === p.id) : saved
     const other = r.profiles.find(item => item.id === p.id)
     const latest = Math.max(saved?.lastPlaybackAt ?? 0, other?.lastPlaybackAt ?? 0)
     return {
       ...p,
-      progress: saved?.progress ?? [],
-      deletedProgress: saved?.deletedProgress,
+      progress: history?.progress ?? [],
+      deletedProgress: history?.deletedProgress,
       ...(latest ? { lastPlaybackAt: latest } : {}),
     }
   })
@@ -243,8 +247,14 @@ export async function synchronizeAccount(
     const remote = delta ?? readRevision(await request<Revision>('/account/sync', 'GET', undefined, token))
     options?.capability(remote.changes === 1)
     const state = mergeAccount(baseline, local, remote.state)
-    if (remote.state && sameSnapshot(syncSnapshot(remote.state), state))
-      return { state, version: remote.version }
+    if (remote.state) {
+      // Devices may be watching different profiles. Compare the same active
+      // projection so that their revision listeners cannot wake each other up.
+      const saved = syncSnapshot(remote.state)
+      const aligned = state.activeProfileId === saved.activeProfileId
+        ? state : switchProfile(state, saved.activeProfileId)
+      if (sameSnapshot(saved, aligned)) return { state, version: remote.version }
+    }
     try {
       const saved = await request<{ version: number }>(
         '/account/sync',
@@ -274,11 +284,13 @@ export function useAccountSync(
   const acknowledged = useRef<PlaybackFields[] | undefined>(undefined)
   const current = useRef(state)
   current.current = state
+  const lastChanges = useRef<unknown>(undefined)
   const run = useRef<() => Promise<void>>(async () => {})
   const [reauthenticate, setReauthenticate] = useState(false)
   const [status, setStatus] = useState({ syncing: false, error: '', lastSync: 0 })
   const trigger = useCallback(() => run.current(), [])
   useEffect(() => {
+    lastChanges.current = undefined
     setReauthenticate(false)
     setStatus({ syncing: false, error: '', lastSync: 0 })
     modern.current = false
@@ -337,13 +349,13 @@ export function useAccountSync(
           version !== result.version ||
           !sameSnapshot(baseline, result.state)
         ) {
-          const base = syncSnapshot(sent)
           const apply = (now: UserState) => {
-            const next = mergeAccount(base, now, result.state)
+            const next = now === sent
+              ? { ...result.state } : mergeAccount(sent, now, result.state, 'in-flight')
             next.pendingImports = now.pendingImports?.filter(
               (p) => p.account !== owner || !sent.pendingImports?.some((s) => s.id === p.id),
             )
-            return equal(now, next) ? now : next
+            return sameSnapshot(now, next) ? now : next
           }
           const merged = apply(local)
           current.current = merged
@@ -430,22 +442,20 @@ export function useAccountSync(
       document.removeEventListener('visibilitychange', visible)
     }
   }, [token, account, ready, setState, setVersion])
-  const changes = useMemo(
-    () =>
-      !ready || !token
-        ? ''
-        : JSON.stringify({
-            addons: state.addons,
-            profiles: snapshotState(state).profiles.map(
-              ({ progress: _p, lastPlaybackAt: _t, ...p }) => p,
-            ),
-            pending: state.pendingImports,
-          }),
-    [ready, token, state],
-  )
-  // Session activation and the initial state change are one request.
+  // Keep the immutable lists by reference. A playback tick does not require
+  // serializing every profile's library or public preferences during render.
   useEffect(() => {
-    void trigger()
-  }, [changes, trigger, ready, token, account, setState, setVersion])
+    if (!ready || !token || !account) return
+    const changes = {
+      addons: state.addons,
+      profiles: snapshotState(state).profiles.map(
+        ({ progress: _p, lastPlaybackAt: _t, ...p }) => p,
+      ),
+      pending: state.pendingImports,
+    }
+    const unchanged = sameSnapshot(lastChanges.current, changes)
+    lastChanges.current = changes
+    if (!unchanged) void trigger()
+  }, [state, trigger, ready, token, account, setState, setVersion])
   return { ...status, reauthenticate, sync: trigger, modern, acknowledged }
 }

@@ -1,5 +1,6 @@
 import type { Addon, Meta } from './types'
 import { catalog, metadata, mergeMetadata } from './addons'
+import { cancelled, type Lane } from './addon-queue'
 import { catalogTargets, explorerTargets, type CatalogTarget } from './catalog-pager'
 import { matchesCategory } from './preferences'
 import { canonicalGenre } from './genres'
@@ -235,9 +236,10 @@ export async function discoveryPool(
   preview?: (items: Meta[]) => void,
   onComplete?: () => void,
   signal?: AbortSignal,
-  lane?: import('./addon-queue').Lane,
+  lane?: Lane,
   genre = '',
 ): Promise<Meta[]> {
+  if (signal?.aborted) throw cancelled()
   const types = type && type !== 'all' ? [type] : ['movie', 'series', 'anime']
   const search = lane === 'search' || !!query
   const targets = discoveryTargets(addons, types, choice, query, genre, search)
@@ -258,34 +260,41 @@ export async function discoveryPool(
     }
     return [...result.values()]
   }
+  // Paint the first response immediately. Rebuilding the whole result set on
+  // each subsequent hit is quadratic for large bundles. Flush partial results
+  // while slow providers are pending; the returned promise delivers the final set.
+  let pending: ReturnType<typeof setTimeout> | undefined
+  const publish = () => {
+    pending = undefined
+    if (!signal?.aborted) preview?.(combine(pages))
+  }
   const results = await Promise.allSettled(
-    targets.map(async (target) =>
-      (
-        await catalog(
-          target.addon,
-          target.catalog.type,
-          target.catalog.id,
-          { ...(query ? { search: query } : {}), ...(target.genre ? { genre: target.genre } : {}) },
-          true,
-          signal, lane,
-        )
+    targets.map(async (target, index) => {
+      const page = await catalog(
+        target.addon,
+        target.catalog.type,
+        target.catalog.id,
+        { ...(query ? { search: query } : {}), ...(target.genre ? { genre: target.genre } : {}) },
+        true,
+        signal,
+        lane,
       )
-        .slice(0, 100)
-        .map(m => {
-          const card = target.anime ? { ...m, category: 'anime' as const } : m
-          return genre && target.genre && !card.genres?.length
-            ? { ...card, genres: [target.genre] } : card
-        }),
-    ).map(async (request, index) => {
-      const items = await request
-      if (preview && (search || !pages.length) && items.length) {
+      const items = page.slice(0, 100).map((m) => {
+        const card = target.anime ? { ...m, category: 'anime' as const } : m
+        return genre && target.genre && !card.genres?.length
+          ? { ...card, genres: [target.genre] } : card
+      })
+      if (preview && !signal?.aborted && (search || !pages.length) && items.length) {
+        const first = !pages.length
         pages[index] = items
-        preview(combine(pages))
+        if (first) publish()
+        else pending ??= setTimeout(publish, 100)
       }
       return items
-    }
-    ),
+    }),
   )
+  clearTimeout(pending)
+  if (signal?.aborted) throw cancelled()
   const map = new Map<string, Meta>()
   if (!search) {
     for (const m of seeds) map.set(m.type + ':' + m.id, m)
@@ -308,14 +317,15 @@ export async function discoveryPool(
 }
 export async function enrichDiscovery(addons: Addon[], pool: Meta[], limit = 36, active = () => true, verifyOrigin = false, signal?: AbortSignal, update?: (items: Meta[]) => void) {
   const enriched: Meta[] = []
-  for (let i = 0; active() && i < Math.min(pool.length, limit); i += 4) {
+  const running = () => !signal?.aborted && active()
+  for (let i = 0; running() && i < Math.min(pool.length, limit); i += 4) {
     const batch = await Promise.allSettled(pool.slice(i, Math.min(i + 4, limit)).map((m) => metadata(addons, m, { verifyOrigin, signal, lane: 'prefetch' })))
     batch.forEach((r, j) =>
       enriched.push(r.status === 'fulfilled'
         ? verifyOrigin ? mergeMetadata(r.value, pool[i + j]) : { ...pool[i + j], ...r.value }
         : pool[i + j]),
     )
-    if (active() && update) update([...enriched, ...pool.slice(enriched.length)])
+    if (running() && update) update([...enriched, ...pool.slice(enriched.length)])
   }
-  return [...enriched, ...pool.slice(limit)]
+  return [...enriched, ...pool.slice(enriched.length)]
 }

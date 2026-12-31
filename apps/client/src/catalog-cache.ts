@@ -4,7 +4,12 @@ import { opaqueId } from './source-identity'
 import type { Meta } from './types'
 
 type Page = { id: string; at: number; count: number; items: Meta[] }
-type Queue = { scope: string; pages: Map<string, Page>; timer?: ReturnType<typeof setTimeout> }
+type Queue = {
+  scope: string
+  pages: Map<string, Page>
+  timer?: ReturnType<typeof setTimeout>
+  read?: Promise<Page[] | undefined>
+}
 const week = 7 * 86400000
 let current: Queue | undefined
 const encoder = new TextEncoder()
@@ -29,6 +34,7 @@ export async function flushPages(queue = current) {
   queue.timer = undefined
   const updates = new Map(queue.pages)
   queue.pages.clear()
+  queue.read = undefined
   await changeLocal<Page[]>('catalogPages', queue.scope, (previous) => {
     const candidates = [...updates.values()].reverse()
     if (Array.isArray(previous))
@@ -46,6 +52,18 @@ export async function flushPages(queue = current) {
     return saved.length ? saved : undefined
   }).catch(() => {})
 }
+
+// All offline shelves for this scope live in the same encrypted value. Never
+// retain its contents across writes, profile changes, or failed reads.
+function storedPages(queue: Queue) {
+  if (queue.read) return queue.read
+  const request = loadLocal<Page[]>('catalogPages', queue.scope).finally(() => {
+    if (queue.read === request) queue.read = undefined
+  })
+  queue.read = request
+  return request
+}
+
 export function catalogSlot(rawKey: string, search: boolean) {
   if (!current || search) return
   const queue = current
@@ -68,9 +86,8 @@ export function catalogSlot(rawKey: string, search: boolean) {
       if (!queue.timer) queue.timer = setTimeout(() => void flushPages(queue), 950)
     },
     async read() {
-      const page =
-        queue.pages.get(id) ??
-        (await loadLocal<Page[]>('catalogPages', queue.scope))?.find((p) => p?.id === id)
+      if (queue !== current) return
+      const page = queue.pages.get(id) ?? (await storedPages(queue))?.find((p) => p?.id === id)
       if (
         queue !== current ||
         !page ||

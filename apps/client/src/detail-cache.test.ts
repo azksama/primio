@@ -122,6 +122,18 @@ it('serializes overlapping saves in a shared file', async () => {
   for (const [i, slot] of slots.entries()) expect((await slot.read())?.detail.id).toBe('id' + i)
 })
 
+it('shares only pending file reads and isolates each caller from edits and subsequent writes', async () => {
+  const slots = await Promise.all(Array.from({ length: 12 }, () => detailSlot([a], series, 'one')))
+  await slots[0].save(series)
+  vi.mocked(readSecure).mockClear()
+  const results = await Promise.all(slots.map((slot) => slot.read()))
+  expect(readSecure).toHaveBeenCalledTimes(1)
+  results[0]!.detail.videos![0].title = 'Changed locally'
+  expect(results[1]!.detail.videos![0].title).toBe('Pilot')
+  await slots[1].save({ ...series, name: 'Updated' })
+  expect((await slots[0].read())?.detail.name).toBe('Updated')
+})
+
 it('clears only detail pages, including pending saves, and rejects stale network responses', async () => {
   files.set('state', 'profiles')
   const slot = await detailSlot([a], series, 'one/fr')

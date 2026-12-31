@@ -20,57 +20,6 @@ import { t } from './i18n'
 const time = (x: number) =>
   new Date(x).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const hours = (p: Programme) => time(p.start) + ' – ' + time(p.end)
-export function LiveReminders({ scope, notify }: { scope: string; notify: (s: string) => void }) {
-  const ref = useRef(notify)
-  ref.current = notify
-  useEffect(() => {
-    let timer: number | undefined,
-      revision = 0
-    async function check() {
-      const seq = ++revision
-      clearTimeout(timer)
-      const data = await loadLocal<LiveData>('liveChannels', scope)
-      if (seq !== revision || !data?.reminders.length) return
-      const now = Date.now(),
-        reminders = data.programmes.filter((p) => data.reminders.includes(reminderId(p)))
-      const due = reminders.filter((p) => p.start <= now + 120000)
-      if (due.length) {
-        const labels = due
-          .filter((p) => p.end > now)
-          .map(
-            (p) =>
-              data.channels.find((c) => c.id === p.channel)?.name +
-              ' · ' +
-              p.name +
-              ' · ' +
-              time(p.start),
-          )
-        if (labels.length) ref.current(labels.join(' / '))
-        const ids = new Set(due.map(reminderId))
-        await changeLocal<LiveData>(
-          'liveChannels',
-          scope,
-          (d) => d && { ...d, reminders: d.reminders.filter((x) => !ids.has(x)) },
-        )
-        if (seq !== revision) return
-        window.dispatchEvent(new Event('live-reminded'))
-      }
-      const next = reminders.find((p) => p.start > now + 120000)
-      if (next) timer = window.setTimeout(schedule, next.start - now - 120000)
-    }
-    const schedule = () => void check().catch(() => {})
-    schedule()
-    window.addEventListener('live-updated', schedule)
-    window.addEventListener('focus', schedule)
-    return () => {
-      revision++
-      clearTimeout(timer)
-      window.removeEventListener('live-updated', schedule)
-      window.removeEventListener('focus', schedule)
-    }
-  }, [scope])
-  return null
-}
 export function LiveTv({
   scope,
   settings,

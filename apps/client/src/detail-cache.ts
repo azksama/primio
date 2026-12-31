@@ -10,6 +10,7 @@ import type { Addon, Meta } from './types'
 export const DETAIL_TTL = 3 * 24 * 60 * 60 * 1000
 const encoder = new TextEncoder()
 const pending = new Map<string, Promise<void>>()
+const reads = new Map<string, Promise<Page[]>>()
 let generation = 0
 let clearing: Promise<void> | undefined
 
@@ -28,6 +29,7 @@ export async function detailCacheSize() {
 export function clearDetailCache() {
   if (clearing) return clearing
   generation++
+  reads.clear()
   clearMetadataCache({ keepCatalogSubscribers: true })
   purgeCatalogBuffer()
   clearing = (async () => {
@@ -46,6 +48,7 @@ type Page = Owner & { key: string; at: number; members: Meta[] }
 export async function removeDetailPages(keep:(page:Owner)=>boolean,read=readSecure,write=writeSecure) {
   while(clearing) await clearing
   generation++
+  reads.clear()
   clearing=(async()=>{
     await Promise.all(pending.values())
     for(const suffix of '0123456789abcdef'){
@@ -85,6 +88,18 @@ async function pages(file: string): Promise<Page[]> {
   return []
 }
 
+// A prefetch and the visible detail can open the same encrypted file together.
+// Share the read and JSON parse only. Each caller still gets its own sanitized copy.
+function readPages(file: string) {
+  const pendingRead = reads.get(file)
+  if (pendingRead) return pendingRead
+  const request = pages(file).finally(() => {
+    if (reads.get(file) === request) reads.delete(file)
+  })
+  reads.set(file, request)
+  return request
+}
+
 export async function detailSlot(addons: Addon[], seed: Meta, scope: string) {
   const epoch = generation
   await clearing
@@ -96,7 +111,7 @@ export async function detailSlot(addons: Addon[], seed: Meta, scope: string) {
     async read() {
       await pending.get(file)
       if (epoch !== generation) return
-      const page = (await pages(file)).find((p) => p.key === key)
+      const page = (await readPages(file)).find((p) => p.key === key)
       if (epoch !== generation || !page) return
       const members = page.members.flatMap((m) => {
         const parsed = parseAddonMeta(m)
@@ -131,6 +146,7 @@ export async function detailSlot(addons: Addon[], seed: Meta, scope: string) {
             data = JSON.stringify(list)
           }
           await writeSecure(file, data)
+          reads.delete(file)
         })
         .catch(() => {
           /* Storage failures must not interrupt playback. */

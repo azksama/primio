@@ -1,6 +1,6 @@
 import { clearIdentities } from './source-identity'
 import { catalogSlot } from './catalog-cache'
-import { addonQueue, cancelled, type Lane } from './addon-queue'
+import { addonQueue, cancelled, higherPriority, type Lane } from './addon-queue'
 import { correctAnimeDates } from './anime-dates'
 import { parseAddonMeta, parseAddonStream, parseAddonSubtitles, validManifest } from './addon-responses'
 import { isAnime } from './preferences'
@@ -114,25 +114,35 @@ export type CatalogPage = Meta[] & { receivedCount?: number; stale?:boolean }
 // Home, discovery and the Lumio shelf often open the same page in succession.
 // Keep only brief, non-search previews in the current client context.
 const recentPages = new Map<string, { at: number; items: CatalogPage }>()
-type SharedRead<T>={request:Promise<T>; controller:AbortController; readers:number}
-type CatalogRead=SharedRead<CatalogPage>
-function subscribe<T>(read:SharedRead<T>,signal:AbortSignal|undefined,pending:()=>boolean,drop:()=>void){
+type SharedRead<T> = { request: Promise<T>; controller: AbortController; readers: number }
+type CatalogRead = SharedRead<CatalogPage>
+function subscribe<T>(read: SharedRead<T>, signal: AbortSignal | undefined, drop: () => void) {
   // One consumer leaving must not cancel another view's in-flight result.
   read.readers++
-  return new Promise<T>((resolve,reject)=>{
-    let attached=true
-    const leave=()=>{
-      if(!attached)return
-      attached=false
-      signal?.removeEventListener('abort',cancel)
-      if(--read.readers===0&&pending()){
+  return new Promise<T>((resolve, reject) => {
+    let attached = true
+    const leave = () => {
+      if (!attached) return
+      attached = false
+      signal?.removeEventListener('abort', cancel)
+      read.readers--
+    }
+    const cancel = () => {
+      leave()
+      // A manual purge detaches a live read from the cache. Its last reader
+      // still owns the transport, even if a replacement now occupies the key.
+      if (!read.readers) {
         drop()
         read.controller.abort()
       }
+      reject(cancelled())
     }
-    const cancel=()=>{leave();reject(cancelled())}
-    signal?.addEventListener('abort',cancel,{once:true})
-    read.request.then(value=>{leave();resolve(value)},error=>{leave();reject(error)})
+    if (signal?.aborted) cancel()
+    else signal?.addEventListener('abort', cancel, { once: true })
+    read.request.then(
+      (value) => { leave(); resolve(value) },
+      (error) => { leave(); reject(error) },
+    )
   })
 }
 
@@ -147,7 +157,10 @@ export async function catalog(a: Addon, type: string, id: string, extra?: Record
   const searching = !!extra && 'search' in extra
   const recent = !searching && reuseRecent && recentPages.get(key)
   if (recent && Date.now() >= recent.at && Date.now() - recent.at < 60_000) return recent.items
-  let entry=catalogs.get(key)
+  // Keep old transports reachable for a profile change after a manual purge.
+  // Only the in-flight key changes; persisted page identifiers stay stable.
+  const pendingKey = generation + ':' + key
+  let entry = catalogs.get(pendingKey)
   if(!entry) {
     const controller=new AbortController(), context=catalogContext,epoch=generation
     const cache=catalogSlot(key,searching)
@@ -170,16 +183,19 @@ export async function catalog(a: Addon, type: string, id: string, extra?: Record
         if(cached&&!controller.signal.aborted&&epoch===generation)return cached
       }
       throw error
-    }).finally(()=>{if(catalogs.get(key)?.controller===controller)catalogs.delete(key)})
+    }).finally(() => {
+      if (catalogs.get(pendingKey)?.controller === controller) catalogs.delete(pendingKey)
+    })
     entry={request,controller,readers:0}
-    catalogs.set(key,entry)
+    catalogs.set(pendingKey, entry)
   } else if (lane === 'search' || (lane === undefined && searching)) {
     // Background season lookups use the search extra too. Only an interactive
     // subscriber should promote a queued lookup and occupy a reserved slot.
     addonQueue.promote(entry.controller.signal, 'search')
   }
-  const read=entry
-  return subscribe(read,signal,()=>catalogs.get(key)===read,()=>catalogs.delete(key))
+  return subscribe(entry, signal, () => {
+    if (catalogs.get(pendingKey) === entry) catalogs.delete(pendingKey)
+  })
 }
 
 async function loadCatalog(url: string, epoch: number, context: number, signal:AbortSignal,lane:Lane): Promise<CatalogPage> {
@@ -195,7 +211,48 @@ async function loadCatalog(url: string, epoch: number, context: number, signal:A
   // Keep raw provider offsets when malformed entries were discarded.
   return Object.defineProperty(metas, 'receivedCount', { value: result.metas.length })
 }
-async function datedMetadata(meta: Meta,lane?:Lane,signal?:AbortSignal): Promise<Meta> {
+// An origin check and a detail may need the same response, but have different
+// seeds, stopping criteria and cache lifetimes. Share only pending JSON reads
+// for this exact title and provider configuration, never the derived metadata.
+type ProviderReads = Map<string, SharedRead<unknown>>
+function metadataReader(lane: Lane, signal: AbortSignal, pending: ProviderReads = new Map()) {
+  const active = new Set<AbortSignal>()
+  async function get<T>(url: string): Promise<T> {
+    if (signal.aborted) throw cancelled()
+    let read = pending.get(url)
+    if (!read) {
+      const controller = new AbortController()
+      const request = json(url, lane, controller.signal).finally(() => {
+        if (pending.get(url)?.controller === controller) pending.delete(url)
+      })
+      read = { request, controller, readers: 0 }
+      pending.set(url, read)
+    } else {
+      addonQueue.promote(read.controller.signal, lane)
+    }
+    const transport = read.controller.signal
+    active.add(transport)
+    try {
+      return await subscribe(read, signal, () => {
+        if (pending.get(url) === read) pending.delete(url)
+      }) as T
+    } finally {
+      active.delete(transport)
+    }
+  }
+  return {
+    pending,
+    get,
+    get lane() { return lane },
+    promote(requested: Lane) {
+      if (!higherPriority(requested, lane)) return
+      lane = requested
+      for (const transport of active) addonQueue.promote(transport, lane)
+    },
+  }
+}
+
+async function datedMetadata(meta: Meta, reader: ReturnType<typeof metadataReader>): Promise<Meta> {
   meta = classify(meta)
   if (!meta.videos?.length) return meta
   if (!/^kitsu:\d+$/.test(meta.id))
@@ -211,17 +268,21 @@ async function datedMetadata(meta: Meta,lane?:Lane,signal?:AbortSignal): Promise
     return meta
   const dates = new Map<number, string | null>()
   try {
-    const result = await json<{
+    const result = await reader.get<{
       data: { attributes: { number: number; airdate: string | null } }[]
-    }>(`https://kitsu.io/api/edge/anime/${meta.id.split(':')[1]}/episodes?page[limit]=20`,lane,signal)
+    }>(`https://kitsu.io/api/edge/anime/${meta.id.split(':')[1]}/episodes?page[limit]=20`)
     result.data.forEach((v) => dates.set(v.attributes.number, v.attributes.airdate))
   } catch {}
   return correctAnimeDates(meta, dates)
 }
-const metadataCache = new Map<
-  string,
-  { at: number; value?: Meta; preview?: Meta; read?: SharedRead<Meta>; listeners: Set<(m: Meta) => void> }
->()
+type MetadataEntry = {
+  at: number
+  value?: Meta
+  preview?: () => Meta
+  read?: SharedRead<Meta> & { pending: ProviderReads; promote: (lane: Lane) => void }
+  listeners: Set<(m: Meta) => void>
+}
+const metadataCache = new Map<string, MetadataEntry>()
 const meaningful = (value: unknown) =>
   value !== undefined &&
   value !== null &&
@@ -263,11 +324,11 @@ export function clearMetadataCache({ keepCatalogSubscribers = false } = {}) {
   if (!keepCatalogSubscribers) {
     catalogContext++
     for(const entry of catalogs.values())entry.controller.abort()
+    catalogs.clear()
     addonQueue.clearHealth()
     clearIdentities()
   }
   generation++
-  catalogs.clear()
   recentPages.clear()
   animeIds.clear()
   for(const entry of metadataCache.values())entry.read?.controller.abort()
@@ -283,10 +344,14 @@ export function metadataKey(addons: Addon[], meta: Meta) {
   ])
 }
 
+function freshMetadata(entry?: MetadataEntry, verifyOrigin = false) {
+  if (!entry?.value) return
+  const age = Date.now() - entry.at
+  const ttl = verifyOrigin || entry.value.metadataStatus === 'loaded' ? 300_000 : 15_000
+  if (age >= 0 && age < ttl) return entry.value
+}
 export function cachedProviderMetadata(addons: Addon[], meta: Meta) {
-  const entry = metadataCache.get(metadataKey(addons, meta))
-  return entry?.value && Date.now() - entry.at < (entry.value.metadataStatus === 'loaded' ? 300000 : 15000)
-    ? entry.value : undefined
+  return freshMetadata(metadataCache.get(metadataKey(addons, meta)))
 }
 export function cachedMetadata(addons: Addon[], meta: Meta) {
   const value = cachedProviderMetadata(addons, meta)
@@ -301,42 +366,66 @@ export async function metadata(
   if(options.signal?.aborted)throw cancelled()
   // A prior library snapshot may have supplied its own country or genres.
   // Cache provider-only evidence separately for recommendation eligibility.
-  const key = (options.verifyOrigin ? 'origin:' : '') + metadataKey(addons, meta)
+  const identity = metadataKey(addons, meta)
+  const prefix = options.verifyOrigin ? 'origin:' : ''
+  const key = prefix + identity
   let entry = metadataCache.get(key)
   if (!options.refresh) {
-    const cached = options.verifyOrigin
-      ? entry?.value && Date.now() - entry.at < 300_000 ? entry.value : undefined
-      : cachedMetadata(addons, meta)
-    if (cached) return cached
+    const cached = freshMetadata(entry, options.verifyOrigin)
+    if (cached) return options.verifyOrigin ? cached : mergeMetadata(cached, meta)
   }
   if (!entry) {
     entry = { at: 0, listeners: new Set() }
     metadataCache.set(key, entry)
   }
-  if (entry.read && (!options.lane || options.lane === 'detail')) {
-    addonQueue.promote(entry.read.controller.signal, 'detail')
-    if (entry.preview) options.onUpdate?.(entry.preview)
+  if (entry.read) {
+    entry.read.promote(options.lane ?? 'detail')
+    if (entry.preview && (!options.lane || options.lane === 'detail'))
+      options.onUpdate?.(entry.preview())
   }
-  if (options.onUpdate) entry.listeners.add(options.onUpdate)
+  const { onUpdate, signal } = options
+  const listener = onUpdate && ((item: Meta) => {
+    if (!signal?.aborted) onUpdate(item)
+  })
+  if (listener) entry.listeners.add(listener)
   const current = entry
   const active = () => metadataCache.get(key) === current
   const unavailable = () => ({ ...meta, metadataStatus: 'unavailable' as const })
   if (!entry.read) {
-    const controller=new AbortController()
-    const lane=options.lane??'detail'
+    const controller = new AbortController()
+    const peer = metadataCache.get(options.verifyOrigin ? identity : 'origin:' + identity)
+    const reader = metadataReader(options.lane ?? 'detail', controller.signal, peer?.read?.pending)
     const request = (async () => {
-      let base: Meta = options.verifyOrigin ? { id: meta.id, name: meta.name, type: meta.type } : meta
+      const base: Meta = options.verifyOrigin ? { id: meta.id, name: meta.name, type: meta.type } : meta
       if (/^mal:\d+$/.test(meta.id)) {
         try {
-          const mapped = await json<{
+          const mapped = await reader.get<{
             data: { relationships: { item: { data: { id: string } } } }[]
           }>(
-            `https://kitsu.io/api/edge/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=${meta.id.slice(4)}`,lane,controller.signal,
+            `https://kitsu.io/api/edge/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=${meta.id.slice(4)}`,
           )
           const id = mapped.data?.[0]?.relationships.item.data.id
           if (!active()) return unavailable()
-          if (id)
-            return metadata(addons, { ...meta, id: 'kitsu:' + id, category: 'anime' }, options)
+          if (id) {
+            // The mapped read is owned by all subscribers to the MAL title.
+            const target: Meta = { ...meta, id: 'kitsu:' + id, category: 'anime' }
+            const detail = metadata(addons, target, {
+              ...options,
+              lane: reader.lane,
+              signal: controller.signal,
+              onUpdate(item) {
+                if (!active()) return
+                current.preview = () => item
+                current.listeners.forEach((notify) => notify(item))
+              },
+            })
+            const child = metadataCache.get(prefix + metadataKey(addons, target))?.read
+            if (child && current.read) current.read.promote = child.promote
+            return detail.catch((error) => {
+              if (!active()) return { ...target, metadataStatus: 'unavailable' as const }
+              throw error
+            })
+          }
         } catch {}
       }
       if (!active()) return unavailable()
@@ -372,14 +461,17 @@ export async function metadata(
       for (let offset = 0; offset < urls.length; offset += 4) {
         await Promise.allSettled(
           urls.slice(offset, offset + 4).map(async (url, i) => {
-            const r = await json<{ meta: Meta }>(url,lane,controller.signal)
+            const r = await reader.get<{ meta: Meta }>(url)
             if (!active()) return
             const clean = parseAddonMeta(r?.meta, meta)
             if (!clean) return
             results[offset + i] = clean
             received = true
-            const updated = current.preview = combine()
-            current.listeners.forEach((listener) => listener(updated))
+            current.preview = combine
+            if (current.listeners.size) {
+              const updated = combine()
+              current.listeners.forEach((notify) => notify(updated))
+            }
           }),
         )
         if (!active()) return unavailable()
@@ -387,7 +479,7 @@ export async function metadata(
         if (sufficientMetadata(latest) && latest.cast?.length && latest.director?.length)
           break
       }
-      const result = await datedMetadata(latest ?? combine(),lane,controller.signal)
+      const result = await datedMetadata(latest ?? combine(), reader)
       if (!active()) return unavailable()
       if (received) {
         current.value = result
@@ -407,18 +499,19 @@ export async function metadata(
         }
       }
     })
-    entry.read={request,controller,readers:0}
+    entry.read = { request, controller, readers: 0, pending: reader.pending, promote: reader.promote }
   }
   const operation=entry.read
   try {
-    return await subscribe(operation,options.signal,()=>active()&&current.read===operation,()=>{
+    return await subscribe(operation, options.signal, () => {
+      if (!active() || current.read !== operation) return
       // A new reader must never attach to an aborted task. Keep any old value
       // at its original timestamp when a forced refresh loses its last reader.
       if(current.value)metadataCache.set(key,{at:current.at,value:current.value,listeners:new Set()})
       else metadataCache.delete(key)
     })
   } finally {
-    if (options.onUpdate) entry.listeners.delete(options.onUpdate)
+    if (listener) entry.listeners.delete(listener)
   }
 }
 export type StreamResults = {

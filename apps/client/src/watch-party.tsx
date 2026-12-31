@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { CalendarPlus,Signal,SignalMedium,SignalLow,ChevronRight, Ellipsis, Link2, MessageCircle, Play, Send, X } from 'lucide-react'
-import { api, isDesktop } from './platform'
+import { isDesktop } from './platform'
+import { partyRequest } from './party-request'
+export { partyRequest } from './party-request'
 import { DialogShell } from './dialog-shell'
 import { t } from './i18n'
 import { episodeOrigin } from './anime-seasons'
@@ -18,20 +20,6 @@ export type Room = {
   position: number; count: number; capacity: number; paused: boolean; advertise?: boolean
 }
 export type Invitation = { seed?: PartySeed; code?: string }
-const latency=new Map<string,{ms:number;at:number}>()
-export async function partyRequest(token:string,action:string,fields:object){
-  const before=performance.now()
-  const code=(fields as {code?:string}).code
-  const previous=code&&latency.get(code)
-  const rtt=previous&&before-previous.at<15000?previous.ms:undefined
-  const room=await api<Room>('/account/party','POST',{action,protocol:3,...fields,rtt},token)
-  const at=performance.now()
-  if(room.code){
-    if(latency.size>=24)latency.clear()
-    latency.set(room.code,{ms:Math.min(10000,Math.max(1,Math.round(at-before))),at})
-  }else if(code&&action==='leave')latency.delete(code)
-  return room
-}
 export function Connection({rtt}:{rtt?:number}){
   if(!rtt)return null
   const Mark=rtt<120?Signal:rtt<300?SignalMedium:SignalLow

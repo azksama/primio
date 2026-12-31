@@ -18,7 +18,8 @@ import {
   commonEpisode,
   type Rules,
 } from './family'
-import { recover, liveBin } from './library-bin'
+import { recover } from './library-bin'
+import { liveBin } from './library-archive'
 import { parseDeepLink } from './deeplinks'
 import { commitCollection } from './browser-collection'
 import { rankForProfile } from './taste'

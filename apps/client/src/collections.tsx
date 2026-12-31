@@ -160,6 +160,7 @@ export function Collections({
   setState,
   selected,
   onSelect,
+  groups,
   metas,
   addons,
   onShare,
@@ -169,6 +170,7 @@ export function Collections({
   setState: Dispatch<SetStateAction<UserState>>
   selected: string
   onSelect: (id: string) => void
+  groups: ReadonlyMap<Collection, import('./types').Meta[]>
   metas: import('./types').Meta[]
   addons: Addon[]
   scope: string
@@ -251,8 +253,7 @@ export function Collections({
                   c.id,
                   c.name +
                     ' · ' +
-                    collectionMembers(c, state.library, metas, state.progress, state.settings)
-                      .length,
+                    (groups.get(c)?.length ?? 0),
                 ] as [string, string],
             ),
           ]}
@@ -294,7 +295,7 @@ export function Collections({
           <small>{t(state.library.length === 1 ? '{n} titre' : '{n} titres', { n: state.library.length })}</small>
         </button>
         {collections.map(c => {
-          const members = collectionMembers(c, state.library, metas, state.progress, state.settings)
+          const members = groups.get(c) ?? []
           const art = members.find(m => m.background)?.background ?? members.find(m => m.poster)?.poster
           return <button key={c.id} aria-pressed={selected === c.id} onClick={() => onSelect(selected === c.id ? '' : c.id)}>
             {art && <img alt="" loading="lazy" referrerPolicy="no-referrer" src={art} />}

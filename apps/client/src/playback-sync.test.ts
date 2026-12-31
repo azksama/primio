@@ -1,9 +1,45 @@
 import { describe, expect, it } from 'vitest'
-import { mergePlaybackState } from './playback-sync'
+import { mergePlaybackState, playbackDelta } from './playback-sync'
 import { createState } from './preferences'
 import type { Progress } from './types'
 
 describe('playback sync', () => {
+  it('does not resend acknowledged playback or deletions when the API reorders fields', () => {
+    const item = { type: 'movie', videoId: 'v', id: 'm', name: 'Film', position: 15, duration: 60, updatedAt: 8 }
+    const deleted = { type: 'movie', videoId: 'old', updatedAt: 7 }
+    const saved = [{
+      id: 'main',
+      progress: [{ ...item, category: undefined }],
+      deletedProgress: [deleted],
+    }]
+    const reordered = {
+      id: 'main',
+      progress: [{ updatedAt: 8, duration: 60, position: 15, name: 'Film', id: 'm', videoId: 'v', type: 'movie' }],
+      deletedProgress: [{ updatedAt: 7, videoId: 'old', type: 'movie' }],
+    }
+    expect(playbackDelta([reordered], saved)).toEqual([])
+    const newer = { ...deleted, updatedAt: 9 }
+    expect(playbackDelta([{ ...reordered, deletedProgress: [newer] }], saved))
+      .toEqual([{ id: 'main', progress: [], deletedProgress: [newer] }])
+    const edited = { ...item, watched: false }
+    expect(playbackDelta([{ ...reordered, progress: [edited] }], saved))
+      .toEqual([{ id: 'main', progress: [edited], deletedProgress: [] }])
+  })
+  it('keeps equal-time order across types and sends only inserted or modified rows after a move', () => {
+    const film = { type: 'movie', id: 'm', name: 'Film', videoId: 'v', position: 15, duration: 60, updatedAt: 8 }
+    const episode = { ...film, type: 'series', id: 's' }
+    const other = { ...film, id: 'n', videoId: 'other' }
+    const saved = [{ id: 'main', progress: [film, episode, other] }]
+    const state = mergePlaybackState(createState(), saved)
+    expect(state.progress).toEqual(saved[0].progress)
+    const newer = { ...other, updatedAt: 10 }
+    const edit = { id: 'main', progress: [newer, film, episode] }
+    expect(playbackDelta([edit], saved)).toEqual([{ id: 'main', progress: [newer], deletedProgress: [] }])
+    const removed = { type: episode.type, videoId: episode.videoId, updatedAt: 9 }
+    const merged = mergePlaybackState(state, [{ ...edit, deletedProgress: [removed] }])
+    expect(merged.progress).toEqual([newer, film])
+    expect(merged.deletedProgress).toEqual([removed])
+  })
   it('applies deletions before limiting history so deleted entries cannot evict live progress', () => {
     const state = createState()
     const live: Progress = { id: 'keep', type: 'movie', videoId: 'keep', name: 'Keep', position: 20, duration: 90, updatedAt: 1 }

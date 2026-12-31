@@ -52,7 +52,7 @@ export function universes(s:UserState,pool:Meta[],plugins:PrimioPlugin[]){
 }
 export function Universes({state,pool,plugins,open,play,follow}:{state:UserState;follow:(id:string)=>void;pool:Meta[];plugins:PrimioPlugin[];open:(m:Meta)=>void;play:(m:Meta)=>void}){
   const [id,select]=useState(''),[release,sort]=useState(false)
-  const groups=useMemo(()=>universes(state,pool,plugins),[state,pool,plugins])
+  const groups=useMemo(()=>universes(state,pool,plugins),[state.library,state.progress,state.settings,pool,plugins])
   if(!groups.length)return null
   const group=groups.find(g=>g.id===id)
   const subscribed=!!state.settings.followedUniverses?.includes(id)

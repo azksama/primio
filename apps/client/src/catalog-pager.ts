@@ -77,8 +77,12 @@ export function explorerTargets(
 ) {
   const targets = catalogTargets(addons, type, choice, query, anime, genre)
   if (genre) {
+    // Some manifests only advertise a subset of the genres on their cards.
+    // Ask for their unfiltered page if that is a valid request. Never send
+    // an unsupported genre or substitute an unfiltered required parameter.
+    const remote = new Set(targets.map(target => target.catalog))
     for (const target of catalogTargets(addons, type, choice, query, anime)) {
-      if (!target.catalog.extra?.some(e => e.name === 'genre'))
+      if (!remote.has(target.catalog) && !target.genre)
         targets.push({ ...target, localGenre: genre })
     }
   }
@@ -113,7 +117,6 @@ export function createCatalogPager(
           ...(target.offset ? { skip: String(target.offset) } : {}),
         }).then((page) => {
           if (preview && firstPaint && page.length) {
-            firstPaint = false
             const initial = new Map<string, Meta>()
             for (const meta of page) {
               if (!catalogMatches(target, meta)) continue
@@ -121,7 +124,10 @@ export function createCatalogPager(
               if (!initial.has(id))
                 initial.set(id, target.anime ? { ...meta, category: 'anime' } : meta)
             }
-            preview([...initial.values()])
+            if (initial.size) {
+              firstPaint = false
+              preview([...initial.values()])
+            }
           }
           return page
         }),

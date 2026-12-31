@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { flushPages, setCatalogScope } from './catalog-cache'
-import { readSecure } from './platform'
+import { catalogSlot, flushPages, setCatalogScope } from './catalog-cache'
+import * as platform from './platform'
 import { cachedMetadata, catalog, clearMetadataCache, metadata } from './addons'
 import type { Addon } from './types'
 import { expandSeasons } from './anime-seasons'
@@ -25,6 +25,7 @@ afterEach(() => {
   setCatalogScope()
   clearMetadataCache()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -105,6 +106,18 @@ it('expires successful and incomplete entries without extending their life on a 
   expect((await metadata([addon], film)).description).toBe('Changed')
 })
 
+it('ignores future cache timestamps after a clock rollback', async () => {
+  vi.useFakeTimers()
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(reply({ meta: { ...film, description: 'First' } }))
+    .mockResolvedValueOnce(reply({ meta: { ...film, description: 'New' } }))
+  vi.stubGlobal('fetch', fetch)
+  await metadata([addon], film)
+  vi.setSystemTime(Date.now() - 3_600_000)
+  expect(cachedMetadata([addon], film)).toBeUndefined()
+  expect((await metadata([addon], film)).description).toBe('New')
+})
+
 it('shares only simultaneous identical catalogue requests and detaches old reads on clear', async () => {
   let finish!: () => void
   const fetch = vi
@@ -152,6 +165,47 @@ it('finishes the active catalogue after a detail purge without caching its old c
   expect(fetch).toHaveBeenCalledTimes(2)
 })
 
+it('releases a detached catalogue when its last reader leaves without cancelling the new page', async () => {
+  const signals: AbortSignal[] = []
+  let release!: () => void
+  const paused = new Promise<void>((resolve) => { release = resolve })
+  const fetch = vi.fn(async (_url: string, { signal }) => {
+    signals.push(signal)
+    await paused
+    return reply({ metas: [film] })
+  })
+  vi.stubGlobal('fetch', fetch)
+  const reader = new AbortController()
+  const load = (signal?: AbortSignal) =>
+    catalog(addon, 'movie', 'popular', undefined, true, signal)
+  const old = load(reader.signal)
+  clearMetadataCache({ keepCatalogSubscribers: true })
+  const current = load()
+  reader.abort()
+  const joined = load()
+  release()
+  await expect(old).rejects.toMatchObject({ name: 'AbortError' })
+  expect(await Promise.all([current, joined])).toEqual([[film], [film]])
+  expect(signals.map((s) => s.aborted)).toEqual([true, false])
+})
+
+it('aborts a catalogue on profile change even after a manual detail purge', async () => {
+  let transport!: AbortSignal
+  let release!: () => void
+  const pause = new Promise<void>((resolve) => { release = resolve })
+  vi.stubGlobal('fetch', async (_url: string, { signal }: { signal: AbortSignal }) => {
+    transport = signal
+    await pause
+    return reply({ metas: [film] })
+  })
+  const old = catalog(addon, 'movie', 'popular')
+  clearMetadataCache({ keepCatalogSubscribers: true })
+  clearMetadataCache()
+  release()
+  expect(await old).toEqual([])
+  expect(transport.aborted).toBe(true)
+})
+
 it('does not repopulate the metadata cache from a pending title mapping after a clear', async () => {
   let finish!: () => void
   const fetch = vi
@@ -171,6 +225,90 @@ it('does not repopulate the metadata cache from a pending title mapping after a 
   await old
   expect(fetch).toHaveBeenCalledTimes(1)
   expect(cachedMetadata([addon], { ...film, id: 'kitsu:1' })).toBeUndefined()
+})
+
+it('keeps the mapped Kitsu read and its updates alive when the first MAL reader leaves', async () => {
+  const first = new AbortController()
+  const dropped = vi.fn()
+  const visible = vi.fn()
+  let started!: () => void
+  const waiting = new Promise<void>((resolve) => { started = resolve })
+  let finish!: () => void
+  const release = new Promise<void>((resolve) => { finish = resolve })
+  let transport!: AbortSignal
+  const mapped = { ...film, id: 'kitsu:42', description: 'Mapped' }
+  const fetch = vi.fn(async (url: string, { signal }) => {
+    if (url.includes('/mappings?'))
+      return reply({ data: [{ relationships: { item: { data: { id: '42' } } } }] })
+    transport = signal
+    started()
+    await release
+    return reply({ meta: mapped })
+  })
+  vi.stubGlobal('fetch', fetch)
+  const seed = { ...film, id: 'mal:7' }
+  const background = metadata([], seed, {
+    signal: first.signal, lane: 'prefetch', onUpdate: dropped,
+  })
+  const detail = metadata([], seed, { onUpdate: visible })
+  const settled = Promise.allSettled([background, detail])
+  await waiting
+  first.abort()
+  const interrupted = transport.aborted
+  finish()
+  expect(await settled).toMatchObject([
+    { status: 'rejected', reason: { name: 'AbortError' } },
+    { status: 'fulfilled', value: mapped },
+  ])
+  expect(interrupted).toBe(false)
+  expect(visible).toHaveBeenCalledWith(expect.objectContaining(mapped))
+  expect(dropped).not.toHaveBeenCalled()
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('returns unavailable instead of an old Kitsu result on profile change', async () => {
+  let started!: () => void
+  const waiting = new Promise<void>((resolve) => { started = resolve })
+  let finish!: () => void
+  const pause = new Promise<void>((resolve) => { finish = resolve })
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('/mappings?'))
+      return reply({ data: [{ relationships: { item: { data: { id: '42' } } } }] })
+    started()
+    await pause
+    return reply({ meta: { description: 'Old' } })
+  })
+  const old = metadata([], { ...film, id: 'mal:7' })
+  await waiting
+  clearMetadataCache()
+  finish()
+  await expect(old).resolves.toMatchObject({ id: 'kitsu:42', metadataStatus: 'unavailable' })
+  expect(cachedMetadata([], { ...film, id: 'kitsu:42' })).toBeUndefined()
+})
+
+it('cancels the shared transport only after both origin and detail readers leave', async () => {
+  const first = new AbortController()
+  const second = new AbortController()
+  const transports: AbortSignal[] = []
+  vi.stubGlobal('fetch', (_url: string, { signal }: RequestInit) =>
+    new Promise((_, reject) => {
+      transports.push(signal!)
+      signal!.addEventListener('abort', () => reject(signal!.reason))
+    }),
+  )
+  const result = Promise.allSettled([
+    metadata([addon], film, { signal: first.signal, verifyOrigin: true }),
+    metadata([addon], film, { signal: second.signal }),
+  ])
+  first.abort()
+  const aborted = transports.map((transport) => transport.aborted)
+  second.abort()
+  expect(await result).toMatchObject([
+    { status: 'rejected', reason: { name: 'AbortError' } },
+    { status: 'rejected', reason: { name: 'AbortError' } },
+  ])
+  expect(aborted).toEqual([false])
+  expect(transports[0].aborted).toBe(true)
 })
 
 it('does not drop a valid entry when an old request fails after a cache clear', async () => {
@@ -254,7 +392,7 @@ it('preserves offsets, expires pages and never persists queries or uses another 
   expect(await run()).toEqual([film])
   await run({ search: 'Sensitive query' })
   await flushPages()
-  const data = await readSecure('catalogPages')
+  const data = await platform.readSecure('catalogPages')
   expect(data).toContain('Film')
   expect(data).not.toMatch(/private-config|Sensitive query|profile-a-fr/)
   setCatalogScope('profile-b-fr')
@@ -267,6 +405,19 @@ it('preserves offsets, expires pages and never persists queries or uses another 
   await expect(run({ search: 'Sensitive query' })).rejects.toThrow('Offline')
   vi.setSystemTime(Date.now() + 7 * 86400000)
   await expect(run()).rejects.toThrow()
+})
+
+it('shares a pending storage read across offline pages and retries after a storage failure', async () => {
+  setCatalogScope('offline-profile')
+  const pages = Array.from({ length: 24 }, (_, i) => catalogSlot('row' + i, false)!)
+  pages.forEach((slot, i) => slot.save([{ ...film, id: String(i) }]))
+  await flushPages()
+  const disk = vi.spyOn(platform, 'readSecure').mockRejectedValueOnce(Error('Busy'))
+  const failed = await Promise.allSettled(pages.map((slot) => slot.read()))
+  expect(failed.every((r) => r.status === 'rejected')).toBe(true)
+  const restored = await Promise.all(pages.map((slot) => slot.read()))
+  expect(restored.map((page) => page?.[0].id)).toEqual(pages.map((_, i) => String(i)))
+  expect(disk).toHaveBeenCalledTimes(2)
 })
 
 it('renders animation previews without blocking on detail lookups, and reuses pages only on request', async () => {
@@ -364,4 +515,32 @@ it('keeps background season searches speculative until an interactive reader joi
     await Promise.all([one, two, three])
   }
   expect(started).toEqual(['one', 'three', 'two'])
+})
+
+it('carries the foreground priority into later metadata batches on a busy host', async () => {
+  vi.useFakeTimers()
+  const providers = Array.from({ length: 5 }, (_, i) => ({
+    ...addon, url: 'https://catalog.example/' + i + '/manifest.json',
+  }))
+  let release!: () => void
+  const pause = new Promise<void>((resolve) => { release = resolve })
+  const started: string[] = []
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('/catalog/')) {
+      await pause
+      return reply({ metas: [] })
+    }
+    started.push(new URL(url).pathname.split('/')[1])
+    return reply({ meta: film })
+  })
+  const slow = catalog(addon, 'movie', 'popular', undefined, true, undefined, 'prefetch')
+  const prefetch = metadata(providers, film, { lane: 'prefetch' })
+  expect(started).toEqual([])
+  const visible = metadata(providers, film)
+  await vi.advanceTimersByTimeAsync(0)
+  const beforeRelease = started.slice()
+  release()
+  await Promise.all([slow, prefetch, visible])
+  expect(beforeRelease).toEqual(['0', '1', '2', '3', '4'])
+  expect(started).toEqual(beforeRelease)
 })

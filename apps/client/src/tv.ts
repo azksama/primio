@@ -105,7 +105,9 @@ export function useTvFocus(enabled: boolean, screen: string) {
     const saved = positions.current
     const waitingForPanel = (scope: HTMLElement) =>
       scope === document.body && (screen === 'welcome' || screen === 'profiles')
+    let pending: HTMLElement | undefined
     const restore = () => {
+      pending = undefined
       const scope = surface(),
         old = saved.get(screen)
       // The welcome and profile surfaces can arrive after the underlying home.
@@ -116,11 +118,16 @@ export function useTvFocus(enabled: boolean, screen: string) {
         scope.contains(document.activeElement)
       )
         return
-      move(
-        old && scope.contains(old) && !old.matches(':disabled') && visible(old)
-          ? old
-          : primary(scope),
-      )
+      const next = old && scope.contains(old) && !old.matches(':disabled') && visible(old)
+        ? old
+        : primary(scope)
+      // A lazy tab can briefly leave only the rail focusable. Wait for the
+      // visible placeholder to disappear instead of selecting Notifications.
+      if (next?.closest('.tv-rail')) {
+        pending = [...scope.querySelectorAll<HTMLElement>('main [data-panel-loading]')].find(visible)
+        if (pending) return
+      }
+      move(next)
     }
     // Resolve lazy surfaces once, without walking the catalogue for each mutation.
     let frame = 0
@@ -134,6 +141,7 @@ export function useTvFocus(enabled: boolean, screen: string) {
     }
     const observer = new MutationObserver(() => {
       if (
+        (pending && !pending.isConnected) ||
         document.activeElement === document.body ||
         document.activeElement?.matches(':disabled,[inert]')
       )
@@ -147,6 +155,7 @@ export function useTvFocus(enabled: boolean, screen: string) {
       childList: true,
     })
     const focus = (event: FocusEvent) => {
+      pending = undefined
       const element = event.target
       if (!(element instanceof HTMLElement) || element.closest('.tv-rail,dialog,.choice-options'))
         return

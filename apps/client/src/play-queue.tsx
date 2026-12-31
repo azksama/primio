@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useMemo, useState } from 'react'
 import { DialogShell } from './dialog-shell'
 import { Play, Trash2, ArrowUp, ArrowDown, X } from './icons'
 import { t } from './i18n'
@@ -15,8 +15,8 @@ export function queueMovies(items: Meta[]) {
 export function QueueButton({ items, close }: { items: Meta[]; close?: () => void }) {
   const start = useContext(QueueContext)
   const [queue, set] = useState<Meta[]>()
+  const movies = useMemo(() => queueMovies(items), [items])
   if (!start) return null
-  const movies = queueMovies(items)
   if (movies.length < 2) return null
   function move(index: number, to: number) {
     if (!queue || to < 0 || to >= queue.length) return

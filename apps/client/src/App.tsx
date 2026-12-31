@@ -3,10 +3,11 @@ import {tvKey,useTvResume} from './tv-resume'
 import {QueueButton,QueueContext,type MovieQueue} from './play-queue'
 import { libraryLimit, validTitle } from './library-key'
 import './features-19.css'
-import { useProfilePin, PinSettings } from './profile-pin'
+// Keep dialog defaults before the responsive cinema rules, even when loaded on demand.
+import './invitation.css'
+import { useProfilePin } from './profile-pin'
 import { rememberViewing } from './taste-memory'
 import { useSnapshot, useSaveSnapshot } from './home-snapshot'
-import { QuickSearch } from './quick-search'
 import { applyTheme, resolveTheme } from './themes'
 import { useSwipeNavigation } from './swipe-navigation'
 import { BannerTitle, Brand, Navigation, Remaining, episodeCode, seasonLabel } from './cinema'
@@ -19,10 +20,10 @@ import { ratingKey, rate } from './profile-media'
 import { episodeOrigin, forShuffle, expandSeasons, groupAnimeCards, isGrouped } from './anime-seasons'
 import { TasteButtons, ManageExclusions, PosterPreview } from './taste-controls'
 import { negatives } from './taste'
-import { ChatSettings } from './chatgpt'
 import { useDiscord, DiscordSettings } from './discord'
 import { useSmartDownloads,SmartControls,smartDownload } from './smart-downloads'
-import { WatchParty, PartyLobby, partyRequest, type Invitation, type Room, type PartySeed } from './watch-party'
+import type { Invitation, Room, PartySeed } from './watch-party'
+import { partyRequest } from './party-request'
 import type { BoundCircle, Media as CircleMedia } from './circles'
 import { useEvenings, EveningInvitations } from './evenings'
 import { TvMinimalPlay, Pause, Puzzle as PluginIcon, UsersRound, Layers3, FolderPlus, MessageCircle, BookmarkPlus, BookmarkCheck, Star as RatingStar, Clapperboard as TrailerIcon, Play as TrailerPlay, Share2 } from 'lucide-react'
@@ -41,17 +42,17 @@ import { finishLogin, stageLogin, finishLogout, markLogout, restoreLocalState,re
 import { readRevision } from './state-validation'
 import { defaultWatchOrder, importWatchCollection, watchCollectionId } from './watch-collections'
 import { historyByTitle, viewingStatus, progressSignature, statusLabel, StatusChoice } from './library-status'
-import { useFamily,FamilySettings,DuoButton,endTime,alsoRecord,restricted } from './family'
-import { archive,LibraryBin } from './library-bin'
+import { useFamily,DuoButton,endTime,alsoRecord,restricted } from './family'
+import { archive } from './library-archive'
 import { removeProgress } from './progress-deletions'
 import { collectionKey } from './library-key'
 import { SelectablePoster } from './selectable-poster'
-import { collectionMembers, remainingEpisodesCount, sortCollection } from './collection-rules'
+import { collectionGroups, remainingEpisodesCount, sortCollection } from './collection-rules'
 import { type SharedCollection } from './collection-share'
 import { todayReleases } from './today-releases'
 import { HomeDock } from './home-dock'
 import { hapticLight } from './haptics'
-import { shouldPreloadCollections, useCollectionMetadata } from './collection-metadata'
+import { collectionMetadataPlan, useCollectionMetadata } from './collection-metadata'
 import { useInterfaceFont } from './interface-font'
 import { recordDiagnostic } from './diagnostics'
 import { matchesProvider } from './source-identity'
@@ -72,10 +73,9 @@ import { CrashConsent } from './crash-consent'
 import { useInstalledAddons } from './installed-addons'
 import { Blocks, FileUp, MessagesSquare } from 'lucide-react'
 import { useAddonHealth } from './addon-health'
-import { SeasonalAnime, seasonOptions, currentSeason } from './seasonal'
 import { t } from './i18n'
-import { ReleaseCalendar, NotificationCenter, useReleases, titleWatched, clearReleaseCache } from './releases'
-import { matchesDiscovery, type DiscoveryFilters } from './discovery'
+import { useReleases, titleWatched, clearReleaseCache } from './releases'
+import type { DiscoveryFilters } from './discovery'
 import { loadLocale, localeReady, setLocale } from './i18n'
 import { Recommendations, RelatedTitles, useAnimePool } from './recommendations'
 import { episodeQueue, playbackMeta, playbackTitle, watchVideoId } from './episodes'
@@ -85,6 +85,7 @@ import {
   lazy,
   Suspense,
   type ComponentType,
+  type ComponentProps,
   useCallback,
   useLayoutEffect,
   useEffect,
@@ -144,7 +145,6 @@ import {
   matchesCategory,
   isAnime,
 } from './preferences'
-import { catalogTargets, explorerTargets } from './catalog-pager'
 import {
   findProgress,
   isWatched,
@@ -153,7 +153,7 @@ import {
   mergeNativeProgress,
   type NativeProgress,
 } from './progress'
-import { CatalogFeed, ProgressiveList, useDebounced } from './progressive'
+import { ProgressiveList, useDebounced } from './progressive'
 import { sourcePreloader, shouldPrepare } from './source-prefetch'
 import { detailSlot } from './detail-cache'
 import { createDetailPreloader } from './detail-preload'
@@ -196,11 +196,20 @@ function PosterTile({ meta, watched, onOpen, play, why }: { meta: Meta; play:(m:
 function panel<P extends object>(load: () => Promise<ComponentType<P>>, showLoading = true) {
   const Component = lazy(async () => ({ default: await load() }))
   return function Panel(props: P) {
-    return <Suspense fallback={showLoading ? <div className="muted" role="status">{t('Chargement…')}</div> : null}>
+    return <Suspense fallback={showLoading ? <div className="muted" role="status" data-panel-loading>{t('Chargement…')}</div> : null}>
       <Component {...props} />
     </Suspense>
   }
 }
+const ReleaseCalendar = panel(() => import('./release-views').then(m => m.ReleaseCalendar))
+const NotificationCenter = panel(() => import('./release-views').then(m => m.NotificationCenter))
+const FamilySettings = panel(() => import('./protection-settings').then(m => m.FamilySettings), false)
+const PinSettings = panel(() => import('./protection-settings').then(m => m.PinSettings), false)
+const LibraryBin = panel(() => import('./library-bin').then(m => m.LibraryBin), false)
+const QuickSearch = panel(() => import('./quick-search').then(m => m.QuickSearch), false)
+const ChatSettings = panel(() => import('./chatgpt').then(m => m.ChatSettings), false)
+const WatchParty = panel(() => import('./watch-party').then(m => m.WatchParty), false)
+const PartyLobby = panel(() => import('./watch-party').then(m => m.PartyLobby), false)
 const Episodes = panel(() => import('./episode-section').then(m => m.Episodes))
 const Captcha = panel(() => import('./Captcha').then(m => m.Captcha))
 const DetailStorage = panel(() => import('./detail-storage').then(m => m.DetailStorage))
@@ -220,20 +229,13 @@ const EmailVerification = panel(() => import('./email-verification').then(m => m
 const BrowserCollection=panel(()=>import('./browser-collection').then(m=>m.BrowserCollection))
 const GuestSession=panel(()=>import('./guest-session').then(m=>m.GuestSession))
 const Downloads = panel(() => import('./downloads').then(m => m.Downloads))
-// These controls share SearchPanel's chunk and its single active status.
-// Rendering loading rows while idle would displace the catalog below.
-const AdvancedFilters = panel(() => import('./discovery-panel').then(m => m.AdvancedFilters), false)
-const SearchSuggestions = panel(() => import('./discovery-panel').then(m => m.SearchSuggestions), false)
-// Mount the lazy boundary when entering Explore. Waiting for the first
-// debounced query to mount it would add a second delay before fetching.
-const SearchPanel = lazy(() => import('./discovery-panel').then(m => ({ default: m.UniversalSearch })))
-const RandomPick = panel(() => import('./discovery-panel').then(m => m.RandomPick), false)
+const ExplorerContent = panel(() => import('./explorer-content').then(m => m.ExplorerContent))
 const UpdatePanel = panel(() => import('./update-panel').then(m => m.UpdatePanel), false)
 const ImportPanel = panel(() => import('./import-panel').then(m => m.ImportPanel))
 const PluginConfigurationDialog = panel(() => import('./plugin-configuration-dialog').then(m => m.PluginConfigurationDialog))
 const DiagnosticsPanel = panel(() => import('./diagnostics-panel').then(m => m.DiagnosticsPanel))
 const LiveTv=panel(()=>import('./live-tv').then(m=>m.LiveTv))
-const LiveReminders=panel(()=>import('./live-tv').then(m=>m.LiveReminders))
+const LiveReminders=panel(()=>import('./live-reminders').then(m=>m.LiveReminders),false)
 const BackupPanel=panel(()=>import('./backup-panel').then(m=>m.BackupPanel))
 const IntegrationsPanel = panel(() => import('./integrations-panel').then(m => m.IntegrationsPanel))
 const MetadataSettings = panel(() => import('./metadata-settings').then(m => m.MetadataSettings))
@@ -249,7 +251,11 @@ const Preferences = panel(() => import('./preference-panel').then(m => m.Prefere
 const Collections = panel(() => import('./collections').then(m => m.Collections))
 const AddToCollection = panel(() => import('./collections').then(m => m.AddToCollection))
 const ImportCollectionDialog = panel(() => import('./collections').then(m => m.ImportCollectionDialog))
-const People=panel(()=>import('./person-sheet').then(m=>m.People))
+const PeopleLinks = lazy(() => import('./person-sheet').then(m => ({ default: m.People })))
+function People(props: ComponentProps<typeof PeopleLinks>) {
+  // Credits are already known. Only the interactive sheet depends on the chunk.
+  return <Suspense fallback={props.names.join(', ')}><PeopleLinks {...props} /></Suspense>
+}
 const Conversation = panel(() => import('./conversation-panel').then(m=>m.Conversation),false)
 function ChatButton(props:import('./conversation-panel').ChatProps){
   const [open,toggle]=useState(false)
@@ -502,7 +508,6 @@ export default function App() {
     setPluginConfiguration(null)
     setPluginCandidate(null)
   }, [playbackScope])
-  const [drawSlot, setDrawSlot] = useState<HTMLDivElement | null>(null)
   const [discoveryFilters, setDiscoveryFilters] = useState<DiscoveryFilters>({})
   const searchQuery = useDebounced(query,140)
   const [collect,setCollect]=useState<import('./deeplinks').CollectLink>()
@@ -2421,8 +2426,11 @@ export default function App() {
   )
   const activeCollection = state.collections?.find(c => c.id === collectionId)
   const preloadCollections = ready && online && !addonsLoading && !onboarding && !profileGate && !profileLocked &&
-    tab === 'library' && state.library.length > 0 && shouldPreloadCollections(state.library, state.collections, librarySort)
-  const collectionMetadata = useCollectionMetadata(state.library, catalogAddons, preloadCollections, playbackScope)
+    tab === 'library' && state.library.length > 0
+  const metadataPlan = useMemo(() => preloadCollections
+    ? collectionMetadataPlan(state.library, state.collections, librarySort) : null,
+    [preloadCollections, state.library, state.collections, librarySort])
+  const collectionMetadata = useCollectionMetadata(state.library, catalogAddons, preloadCollections, playbackScope, metadataPlan)
   const libraryMetas = useMemo(
     () => [...releases.metas, ...collectionMetadata.metas],
     [releases.metas, collectionMetadata.metas],
@@ -2445,34 +2453,37 @@ export default function App() {
       return changed ? { ...s, library } : s
     })
   }, [collectionMetadata.metas])
-  const preloadedCovers = useRef(new Set<string>())
-  useEffect(() => {
-    if (!unlocked || !state.collections?.length) return
-    for (const collection of state.collections) {
-      const members = collectionMembers(collection, state.library, libraryMetas, state.progress, state.settings)
-      const art = members.find(m => m.background)?.background ?? members.find(m => m.poster)?.poster
-      if (!art || preloadedCovers.current.has(art)) continue
-      preloadedCovers.current.add(art)
-      const image = new Image()
-      image.referrerPolicy = 'no-referrer'
-      image.src = art
-    }
-  }, [unlocked, state.collections, state.library, libraryMetas, state.progress, state.settings])
   const showingLibrary = tab === 'library' && !selected && !pluginPage
+  const groups = useMemo(() => collectionGroups(
+    showingLibrary ? state.collections ?? [] : [], state.library, libraryMetas, state.progress, state.settings,
+  ), [showingLibrary, state.collections, state.library, libraryMetas, state.progress, state.settings, releases.now])
+  const universePool = useMemo(() => showingLibrary ? [...catalogue, ...libraryMetas] : [],
+    [showingLibrary, catalogue, libraryMetas])
+  const libraryInfo = useMemo(() => {
+    const index = new Map<string, Meta>()
+    // As with Array.find, prefer calendar entries over later collection metadata.
+    if (showingLibrary) for (const meta of libraryMetas) {
+      const key = collectionKey(meta)
+      if (!index.has(key)) index.set(key, meta)
+    }
+    return index
+  }, [showingLibrary, libraryMetas])
+  const resumeByTitle = useMemo(() =>
+    new Map(continuing.slice().reverse().map(p => [collectionKey(p), p])), [continuing])
   const visibleLibrary = useMemo(() => {
     if (!showingLibrary) return []
     const members = activeCollection
-      ? collectionMembers(activeCollection, state.library, libraryMetas, state.progress, state.settings)
+      ? groups.get(activeCollection) ?? []
       : state.library
     const history = libraryStatus === 'all' ? null : historyByTitle(state.progress)
     const filtered = members.filter(m =>
       matchesCategory(m, libraryFilter) &&
-      (!history || viewingStatus(m, history.get(collectionKey(m)) ?? [], state.settings, libraryMetas) === libraryStatus) &&
+      (!history || viewingStatus(libraryInfo.get(collectionKey(m)) ?? m, history.get(collectionKey(m)) ?? [], state.settings) === libraryStatus) &&
       (!state.settings.hideWatched || !titleWatched(m, state.progress, releases.metas)))
     return sortCollection(filtered, activeCollection?.sortRules?.length ? activeCollection.sortRules :
         [{ key: librarySort as import('./types').CollectionSortKey, direction: libraryDescending ? 'desc' : 'asc' }],
       state.library, libraryMetas, state.progress, state.settings, activeCollection?.items)
-  }, [showingLibrary, activeCollection, state.library, state.progress, state.settings, libraryMetas,
+  }, [showingLibrary, activeCollection, groups, libraryInfo, state.library, state.progress, state.settings, libraryMetas,
     libraryFilter, libraryStatus, librarySort, libraryDescending, releases.metas, releases.now])
   const reconnectNotice = (
     <div className="reconnect-notice" role="status">
@@ -2519,7 +2530,7 @@ export default function App() {
       )}
     </header>
   )
-  const settingsDirectory = (
+  const settingsDirectory = () => (
     <aside className="settings-directory">
       <button className="settings-intro" onClick={() => setProfileGate(true)}>
         <img src={avatarUrl(activeProfile.avatar)} alt="" />
@@ -2656,7 +2667,7 @@ export default function App() {
   useEffect(() => {
     if (canPreloadDetails && tab === 'home' && hero) preloadDetail(hero)
   }, [canPreloadDetails, tab, hero, preloadDetail])
-  const homePage = (
+  const homePage = visitedPages.current.has(state.activeProfileId + ':home') && (
     <main
       key={state.activeProfileId + ':home'}
       hidden={page !== 'home'}
@@ -2847,224 +2858,45 @@ export default function App() {
       })}
     </main>
   )
-  const seasonal = animeFilter && (catalogChoice === 'seasonal' ||
-    (kind === 'anime' && catalogChoice === 'all' && !genre && !addonsLoading &&
-      !catalogTargets(catalogAddons, 'anime', 'all', searchQuery, true).length))
-  const searching = !seasonal && (!!searchQuery ||
-    Object.values(discoveryFilters).some(value => value !== undefined && value !== ''))
-  const explorePage = (
+  const explorePage = visitedPages.current.has(state.activeProfileId + ':explore') && (
     <main
       key={state.activeProfileId + ':explore'}
       hidden={!!selected || !!pluginPage || !(tab === 'explore' || tab === 'anime')}
     >
       {heading(tab === 'anime' ? t('Animes') : t('Explorer'))}
-      <section className="page-content">
-        <div className="search-toolbar">
-        <div className="search-completion">
-          <SearchSuggestions
-            choice={catalogChoice}
-            category={animeFilter ? 'anime' : kind}
-            filters={{ ...discoveryFilters, ...(genre ? { genre } : {}) }}
-            query={query}
-            addons={catalogAddons}
-            library={searchLibrary}
-            collections={state.collections ?? []}
-            onSelect={setQuery}
-            onOpen={details}
-            onCollection={(id) => {
-              setCollectionId(id)
-              navigate('library')
-            }}
-          />
-        </div>
-        <RandomPick key={JSON.stringify([email,kind,genre,catalogChoice,discoveryFilters])}
-          accountId={token ? email : 'local'} slot={drawSlot} onOpen={details} onConfigure={() => navigate('integrations')}
-          filters={{...discoveryFilters, type: animeFilter ? 'anime' : kind === 'all' ? undefined : kind,
-            genre: catalogChoice === 'seasonal' ? undefined : genre || undefined}} />
-        <button className="icon glass search-filter-toggle" aria-label={t('Filtres avancés')} title={t('Filtres avancés')} aria-expanded={advancedSearchOpen} aria-controls="advanced-search-filters" onClick={() => setAdvancedSearchOpen(open => !open)}>
-          <SlidersHorizontal size={21} />
-        </button>
-        </div>
-        <div className="browse-tools">
-          <div className="chips type-chips" role="group" aria-label={t('Type')}>
-            {[['all', t('Tous')], ['movie', t('Films')], ['series', t('Séries')], ['anime', t('Animes')]].map(([id, label]) =>
-              <button key={id} className={(animeFilter ? 'anime' : kind) === id ? 'selected' : ''} aria-pressed={(animeFilter ? 'anime' : kind) === id}
-                onClick={() => { setKind(id); setTab('explore'); setCatalogChoice('all'); setGenre('') }}>{label}</button>)}
-          </div>
-          <div className="explorer-filters">
-          <Choice
-            floating hideLabel searchable
-            label={t('Catalogue')}
-            value={seasonal ? 'seasonal' : catalogChoice}
-            options={[
-              ['all', t('Catalogue')],
-              ...(animeFilter ? [['seasonal', t('Par saison')] as [string, string]] : []),
-              ...Array.from(
-                new Map(
-                  catalogTargets(
-                    catalogAddons,
-                    kind,
-                    'all',
-                    searchQuery,
-                    animeFilter,
-                    genre,
-                    true,
-                  ).filter(({catalog}) => searchQuery || !catalog.extra?.some(e => e.name === 'search' && e.isRequired))
-                  .map(({ addon, catalog: c }) => [
-                    addon.url + '|' + c.type + '|' + c.id,
-                    [
-                      addon.url + '|' + c.type + '|' + c.id,
-                      addon.manifest.name + ' · ' + (c.name ?? c.id),
-                    ] as [string, string],
-                  ]),
-                ).values(),
-              ),
-            ]}
-            onChange={(v) => {
-              setCatalogChoice(v)
-              setGenre(v === 'seasonal' ? currentSeason() : '')
-            }}
-          />
-          <Choice
-            floating hideLabel searchable
-            label={t('Genre')}
-            value={seasonal ? genre || currentSeason() : genre}
-            options={
-              seasonal
-                ? seasonOptions()
-                : [
-                    ['', t('Genre')],
-                    ...Array.from(
-                      new Set(
-                        catalogTargets(
-                          catalogAddons,
-                          kind,
-                          catalogChoice,
-                          searchQuery,
-                          animeFilter,
-                          '',
-                          true,
-                        ).flatMap(
-                          ({ catalog: c, genre: facet }) =>
-                            facet ? [facet] : c.extra?.find((e) => e.name === 'genre')?.options ?? [],
-                        ),
-                      ),
-                    )
-                      .filter((g) => catalogChoice !== 'all' || !/^\d{4}$/.test(g))
-                      .sort((a, b) => genreLabel(a).localeCompare(genreLabel(b)))
-                      .map((g) => [g, genreLabel(g)] as [string, string]),
-                  ]
-            }
-            onChange={value => { if (seasonal) setCatalogChoice('seasonal'); setGenre(value) }}
-          />
-        </div>
-        <div className="explorer-sort">
-          <Choice
-            floating hideLabel searchable
-            label={t('Trier par')}
-            value={sort.key}
-            options={[
-              ['default', t('Par défaut')],
-              ['rating', t('Note')],
-              ['name', t('Nom')],
-              ['year', t('Année')],
-            ]}
-            onChange={(key) =>
-              setState((s) => ({
-                ...s,
-                settings: {
-                  ...s.settings,
-                  explorerSort: { ...sort, key: key as typeof sort.key },
-                },
-              }))
-            }
-          />
-          <button
-            className="sort-direction"
-            aria-label={t(sort.direction === 'asc' ? 'Croissant' : 'Décroissant')}
-            title={t(sort.direction === 'asc' ? 'Croissant' : 'Décroissant')}
-            onClick={() =>
-              setState((s) => ({
-                ...s,
-                settings: {
-                  ...s.settings,
-                  explorerSort: {
-                    ...sort,
-                    direction: sort.direction === 'asc' ? 'desc' : 'asc',
-                  },
-                },
-              }))
-            }
-          >
-            {sort.direction === 'asc' ? <ArrowUp /> : <ArrowDown />}
-            <span>{t(sort.direction === 'asc' ? 'Croissant' : 'Décroissant')}</span>
-          </button>
-        </div>
-        </div>
-        <AdvancedFilters open={advancedSearchOpen} value={discoveryFilters} onChange={setDiscoveryFilters} />
-        <div className="draw-slot" ref={setDrawSlot} />
-        <Suspense fallback={searching ? <div className="muted" role="status">{t('Chargement…')}</div> : null}>
-          {searching && <SearchPanel
-            choice={catalogChoice}
-            query={searchQuery}
-            addons={catalogAddons}
-            library={searchLibrary}
-            filters={{
-              ...discoveryFilters,
-              type: animeFilter ? 'anime' : kind,
-              ...(genre ? { genre } : {}),
-            }}
-            renderItem={poster}
-          />}
-        </Suspense>
-        {seasonal ? (
-          <SeasonalAnime
-            key={genre + searchQuery}
-            season={genre || currentSeason()}
-            filterItem={(m) => matchesDiscovery(m, discoveryFilters)}
-            query={searchQuery}
-            renderItem={poster}
-            sort={sort}
-          />
-        ) : !searching && (
-          <CatalogFeed
-            key={JSON.stringify([playbackScope, language, animeFilter, kind, catalogChoice, genre, searchQuery, catalogAddons])}
-            targets={explorerTargets(
-              catalogAddons,
-              kind,
-              catalogChoice,
-              searchQuery,
-              animeFilter,
-              genre,
-            )}
-            genre={genre}
-            query={searchQuery}
-            renderItem={poster}
-            sort={sort}
-            empty={
-              <Empty title={t('Aucun résultat')}>
-                {animeFilter ? (
-                  <>
-                    {t('Aucun catalogue anime.')}
-                    <button
-                      className="secondary"
-                      onClick={() => {
-                        setAddonInput('https://anime-kitsu.strem.fun/manifest.json')
-                        setAddOpen(true)
-                        setCandidate(null)
-                      }}
-                    >
-                      {t('Ajouter Anime Kitsu')}
-                    </button>
-                  </>
-                ) : (
-                  t('Essayez un autre titre ou ajoutez un catalogue compatible avec la recherche.')
-                )}
-              </Empty>
-            }
-          />
-        )}
-      </section>
+      <ExplorerContent
+        catalogAddons={catalogAddons}
+        addonsLoading={addonsLoading}
+        searchLibrary={searchLibrary}
+        collections={state.collections ?? []}
+        playbackScope={playbackScope}
+        account={token ? email : 'local'}
+        query={query}
+        searchQuery={searchQuery}
+        kind={kind}
+        animeFilter={animeFilter}
+        catalogChoice={catalogChoice}
+        genre={genre}
+        sort={sort}
+        discoveryFilters={discoveryFilters}
+        advancedSearchOpen={advancedSearchOpen}
+        toggleFilters={() => setAdvancedSearchOpen(open => !open)}
+        setQuery={setQuery}
+        setKind={id => { setKind(id); setTab('explore') }}
+        setCatalogChoice={setCatalogChoice}
+        setGenre={setGenre}
+        onSort={explorerSort => setState(s => ({ ...s, settings: { ...s.settings, explorerSort } }))}
+        setDiscoveryFilters={setDiscoveryFilters}
+        onCollection={id => { setCollectionId(id); navigate('library') }}
+        details={details}
+        onConfigure={() => navigate('integrations')}
+        onAddAnime={() => {
+          setAddonInput('https://anime-kitsu.strem.fun/manifest.json')
+          setAddOpen(true)
+          setCandidate(null)
+        }}
+        poster={poster}
+      />
     </main>
   )
   return (
@@ -3134,8 +2966,8 @@ export default function App() {
         inert={!ready || onboarding || profileGate || profileLocked}
         className="page-slide"
       >
-        {visitedPages.current.has(state.activeProfileId + ':home') && homePage}
-        {visitedPages.current.has(state.activeProfileId + ':explore') && explorePage}
+        {homePage}
+        {explorePage}
         {lumio?.path.map((folder, index) => (
           <main className="lumio-page" key={lumio.scope + ':' + index}
             hidden={!!selected || index !== lumio.path.length - 1}>
@@ -3418,7 +3250,7 @@ export default function App() {
           <main className="preferences-page panel-notifications">
             {heading(t('Notifications'))}
             <section className="page-content settings-content notification-center">
-              {settingsDirectory}
+              {settingsDirectory()}
               <EveningInvitations items={evenings} open={initialId=>setCircles({initialId})} />
               <NotificationCenter
                 hasEvenings={evenings.length > 0}
@@ -3512,7 +3344,7 @@ export default function App() {
                   const ids=s.settings.followedUniverses??[]
                   const followedUniverses=ids.includes(id)?ids.filter(k=>k!==id):[id,...ids].slice(0,200)
                   return {...s,settings:{...s.settings,followedUniverses}}
-                })} pool={[...catalogue,...libraryMetas]} open={m=>void details(m)} play={m=>void chooseSources(m)}/>}
+                })} pool={universePool} open={m=>void details(m)} play={m=>void chooseSources(m)}/>}
               <Collections
                 onRemove={async value=>{
                   await archive(playbackScope,{kind:'collection',value})
@@ -3522,6 +3354,7 @@ export default function App() {
                 state={state}
                 setState={setState}
                 selected={collectionId}
+                groups={groups}
                 scope={playbackScope}
                 metas={libraryMetas}
                 addons={catalogAddons}
@@ -3639,10 +3472,9 @@ export default function App() {
                   key={state.activeProfileId + libraryFilter + collectionId}
                   items={visibleLibrary}
                   renderItem={(m) => {
-                    const enrichedMeta =
-                      libraryMetas.find((x) => x.id === m.id && x.type === m.type) ??
-                      continuing.find((p) => p.id === m.id && p.type === m.type)?.meta ??
-                      m
+                    const key = collectionKey(m)
+                    const resume = resumeByTitle.get(key)
+                    const enrichedMeta = libraryInfo.get(key) ?? resume?.meta ?? m
                     const left = remainingEpisodesCount(enrichedMeta, state.progress)
                     return (
                       <SelectablePoster
@@ -3674,7 +3506,7 @@ export default function App() {
                           </span>
                         )}
                         <strong>{m.name}</strong>
-                        <Remaining item={continuing.find(p => p.type === m.type && p.id === m.id)} />
+                        <Remaining item={resume} />
                         <small>
                           {isAnime(m) ? t('Animes') : m.type === 'series' ? t('Série') : t('Film')}
                         </small>
@@ -3708,7 +3540,7 @@ export default function App() {
               </div>
             </div>
             <section className="page-content settings-content addon-content">
-              {settingsDirectory}
+              {settingsDirectory()}
               <AddonRoster key={playbackScope} items={state.addons} manifests={addons} health={addonHealth.health}
                 loading={addonsLoading} move={moveAddon} copy={copyManifest}
                 configure={url=>openLink(url.replace(/\/manifest\.json(?=\?|$)/,'/configure')).catch(fail)}
@@ -3745,7 +3577,7 @@ export default function App() {
               </div>
             </div>
             <section className="page-content settings-content addon-content">
-              {settingsDirectory}
+              {settingsDirectory()}
               <div className="extension-tabs">
                 {(['installed','store'] as const).map(v=><button key={v} aria-pressed={pluginView===v}
                   aria-label={t(v==='store'?'Ouvrir le magasin de plugins':'Plugins installés')}
@@ -3787,7 +3619,7 @@ export default function App() {
                 'page-content settings-content' + (tab === 'settings' ? ' settings-hub' : '')
               }
             >
-              {settingsDirectory}
+              {settingsDirectory()}
               {tab === 'settings' && (
                 <>
                   <button className="settings-link glass" onClick={() => setImportOpen(true)}>

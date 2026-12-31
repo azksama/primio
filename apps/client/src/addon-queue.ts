@@ -8,6 +8,8 @@ const priority: Record<Lane, number> = {
   calendar: 4,
   prefetch: 5,
 }
+export const higherPriority = (requested: Lane, current: Lane) =>
+  priority[requested] < priority[current]
 type Job = { signal?: AbortSignal; host: string; lane: Lane; at: number; start: () => void; cancel: () => void }
 type Health = { failures: number; until: number; probe: boolean }
 export const cancelled = () => new DOMException('Cancelled', 'AbortError')
@@ -51,11 +53,15 @@ export function createQueue(limit = 10, perHost = 4, clock = Date.now) {
   }
   // Joining a speculative read from a visible page must not leave the user
   // waiting behind an unrelated scan. The network operation stays shared.
-  function promote(signal: AbortSignal, lane: 'detail' | 'search') {
+  function promote(signal: AbortSignal, lane: Lane) {
+    let changed = false
     for (const job of queue) {
-      if (job.signal === signal && priority[job.lane] > priority[lane]) job.lane = lane
+      if (job.signal === signal && higherPriority(lane, job.lane)) {
+        job.lane = lane
+        changed = true
+      }
     }
-    pump()
+    if (changed) pump()
   }
   function schedule<T>(
     host: string,

@@ -100,6 +100,13 @@ await withLocalClient(async ({ url, newPage }) => {
         await expect(hidden).toBeFocused()
       }
     }
+    // Hold the person sheet until we have checked the first frame of the credits.
+    let releaseLinks
+    const holdLinks = new Promise(resolve => { releaseLinks = resolve })
+    await page.route('**/assets/person-sheet-*.js', async route => {
+      await holdLinks
+      await route.fallback()
+    })
     await activate(card.locator('.poster'))
     const detail = page.locator('.feature-detail')
     await detail.locator('.detail-play').waitFor()
@@ -109,6 +116,14 @@ await withLocalClient(async ({ url, newPage }) => {
         el.querySelector('.detail-toolbar .back-button').getBoundingClientRect().bottom)
       assert.ok(gap >= 32, 'No space below Back on tablet: '+width+' ('+gap+'px)')
     }
+    const credits = detail.locator('.content-credits')
+    try {
+      await expect(credits).toContainText('QA Director')
+      await expect(credits).toContainText('QA Actor One, QA Actor Two')
+    } finally {
+      releaseLinks()
+    }
+    await expect(credits.locator('.person-link').first()).toBeVisible()
     await snap('detail')
     if (android) await expect(page.locator('.cinema-nav[data-page=detail]')).not.toBeVisible()
     if (tablet || !android) {

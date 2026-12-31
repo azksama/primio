@@ -71,6 +71,11 @@ await withLocalClient(async ({ url, newPage }) => {
       { tv: true },
     )
     page.setDefaultTimeout(4500)
+    // Let the rail render for several frames before the calendar becomes focusable.
+    await page.route('**/assets/release-views-*.js', async route => {
+      await new Promise(resolve => setTimeout(resolve, 180))
+      await route.fallback()
+    })
     const key = async (k) => page.keyboard.press(k)
     const focused = async (css) =>
       page

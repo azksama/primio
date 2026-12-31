@@ -1,16 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { clearMetadataCache } from './addons'
 import {
   affinity,
   durationMinutes,
   discoveryPool,
   discoveryTargets,
+  enrichDiscovery,
   fuzzyScore,
   matchesDiscovery,
   parseDiscoveryQuery,
 } from './discovery'
 import { createPin, hashPin } from './profile-pin'
 import type { Addon } from './types'
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  clearMetadataCache()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 const movie = {
   id: 'm',
   type: 'movie',
@@ -24,6 +30,65 @@ const movie = {
   director: ['Director'],
 }
 describe('discovery', () => {
+  const provider: Addon = {
+    url: 'https://search.invalid/manifest.json',
+    enabled: true,
+    manifest: {
+      id: 'search', name: 'Search', version: '1', types: ['movie'], resources: ['catalog'],
+      catalogs: ['preferred', 'first', 'second', 'third'].map((id) => ({
+        type: 'movie', id, extra: [{ name: 'search' }],
+      })),
+    },
+  }
+  it('paints the first hit immediately, batches bursts, and preserves final manifest order', async () => {
+    vi.useFakeTimers()
+    let finish!: () => void
+    const pause = new Promise<void>((resolve) => { finish = resolve })
+    const fetch = vi.fn(async (url: string) => {
+      const id = new URL(url).pathname.split('/')[3]
+      if (id === 'preferred') await pause
+      return Response.json({ metas: [{ ...movie, id }] })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const previews: string[][] = []
+    const search = discoveryPool([provider], 'term', [], 'movie', 'all', true, (items) =>
+      previews.push(items.map((item) => item.id)),
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    const first = previews.slice()
+    await vi.advanceTimersByTimeAsync(100)
+    const partial = previews.slice()
+    finish()
+    const results = await search
+    await vi.advanceTimersByTimeAsync(200)
+    expect(first).toEqual([['first']])
+    expect(partial).toEqual([['first'], ['first', 'second', 'third']])
+    expect(previews).toEqual(partial)
+    expect(results.map((m) => m.id)).toEqual(['preferred', 'first', 'second', 'third'])
+    expect(fetch).toHaveBeenCalledTimes(4)
+  })
+  it('distinguishes cancellation from a provider outage and never publishes an aborted result', async () => {
+    const request = new AbortController()
+    const preview = vi.fn(() => request.abort())
+    const complete = vi.fn()
+    vi.stubGlobal('fetch', async () => Response.json({ metas: [movie] }))
+    await expect(discoveryPool(
+      [provider], 'term', [], 'movie', 'all', true, preview, complete, request.signal,
+    )).rejects.toMatchObject({ name: 'AbortError' })
+    expect(preview).toHaveBeenCalledTimes(1)
+    expect(complete).not.toHaveBeenCalled()
+    vi.stubGlobal('fetch', async () => { throw Error('Offline') })
+    await expect(discoveryPool([provider], 'retry', [], 'movie', 'all', true))
+      .rejects.toThrow('Catalog providers unavailable')
+  })
+  it('keeps the original items when enrichment stops early and drops cancelled previews', async () => {
+    const pool = Array.from({ length: 10 }, (_, i) => ({ ...movie, id: String(i) }))
+    const update = vi.fn()
+    expect(await enrichDiscovery([], pool, 8, () => false)).toEqual(pool)
+    const result = await enrichDiscovery([], pool, 8, () => true, false, AbortSignal.abort(), update)
+    expect(result).toEqual(pool)
+    expect(update).not.toHaveBeenCalled()
+  })
   it('searches all categories when the visible category is all, including addon-only anime', async () => {
     const types = ['movie', 'series', 'anime']
     const addon: Addon = {
@@ -66,6 +131,19 @@ describe('discovery', () => {
     expect(discoveryTargets(addons,['movie'],addons[1].url+'|movie|list0','','Comedy',true))
       .toMatchObject([{genre:'Comédie',addon:addons[1]}])
     expect(discoveryTargets(addons,['movie'],'all','','',true)).toMatchObject([{addon:addons[2]}])
+  })
+  it('can filter additional genres on cards without sending unsupported or missing required arguments', () => {
+    const source = (isRequired: boolean): Addon => ({
+      url: 'https://genres.invalid/manifest.json', enabled:true,
+      manifest:{id:'genres',name:'Genres',version:'1',types:['movie'],resources:['catalog'],catalogs:[
+        {type:'movie',id:'list',extra:[{name:'genre',options:['Adventure'],isRequired}]},
+      ]},
+    })
+    expect(discoveryTargets([source(false)],['movie'],'all','','Science Fiction',true))
+      .toMatchObject([{localGenre:'Science Fiction'}])
+    expect(discoveryTargets([source(false)],['movie'],'all','','Adventure',true))
+      .toMatchObject([{genre:'Adventure'}])
+    expect(discoveryTargets([source(true)],['movie'],'all','','Science Fiction',true)).toEqual([])
   })
   it('combines natural Japanese 90s SF criteria', () => {
     const parsed = parseDiscoveryQuery('films de SF japonais des années 90')

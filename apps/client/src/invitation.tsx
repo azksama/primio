@@ -3,7 +3,6 @@ import { Check, Copy, MessageCircle, Share2 } from 'lucide-react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { openLink } from './platform'
 import { t } from './i18n'
-import './invitation.css'
 
 export function shortCode(value: string) {
   const clean = value.trim()

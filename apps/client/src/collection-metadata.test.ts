@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { shouldPreloadCollections } from './collection-metadata'
+import { collectionMetadataPlan } from './collection-metadata'
+import { collectionKey } from './library-key'
+
+const shouldPreloadCollections = (...args: Parameters<typeof collectionMetadataPlan>) => collectionMetadataPlan(...args) !== null
 import type { Collection, CollectionCondition, CollectionRules, Meta } from './types'
 
 const title: Meta = {
@@ -32,6 +35,16 @@ const rules = (...fields: CollectionCondition['field'][]): CollectionRules => ({
 })
 
 describe('Collection metadata preloading', () => {
+  it('limits cover repair to missing posters plus unique manual entries', () => {
+    const key = collectionKey(title)
+    const manual = collection({ items: [key] })
+    expect(collectionMetadataPlan([title], [manual, manual], 'name')).toEqual([key])
+    expect(collectionMetadataPlan([{ ...title, poster: undefined }], [], 'name')).toEqual([])
+    expect(collectionMetadataPlan([title], [], 'name')).toBeNull()
+    expect(collectionMetadataPlan([title], [], 'year')).toBe('all')
+    expect(collectionMetadataPlan([title], [collection({rules:rules('genre')})], 'name')).toBe('all')
+  })
+
   it('preloads missing covers and metadata-backed library sorts', () => {
     expect(shouldPreloadCollections([title], undefined, 'name')).toBe(false)
     expect(shouldPreloadCollections([{ ...title, poster: undefined }], undefined, 'name')).toBe(

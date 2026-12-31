@@ -89,6 +89,74 @@ it('coalesces concurrent lookups and reuses a successful response', async () => 
   await metadata([addon('first')], meta)
   expect(fetch).toHaveBeenCalledTimes(1)
 })
+it.each([1, 4, 12])(
+  'shares in-flight responses from %i addons while keeping origin evidence separate',
+  async (count) => {
+    const providers = Array.from({ length: count }, (_, i) => addon('provider-' + i))
+    const fetch = vi.fn(async (url: string) =>
+      Response.json({ meta: { ...meta, description: new URL(url).hostname } }),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const library = { ...meta, country: 'Japan', genres: ['Animation'] }
+    const verify = () => metadata(providers, library, { verifyOrigin: true, lane: 'prefetch' })
+    const [evidence, detail] = await Promise.all([verify(), metadata(providers, library)])
+    expect(detail).toMatchObject({ description: 'provider-0.example', country: 'Japan' })
+    expect(evidence.description).toBe('provider-0.example')
+    expect(evidence.country).toBeUndefined()
+    expect(evidence.genres).toEqual([])
+    expect((await verify()).country).toBeUndefined()
+    expect((await metadata(providers, library)).country).toBe('Japan')
+    expect(fetch).toHaveBeenCalledTimes(count)
+  },
+)
+it('keeps independent stopping criteria when a library title already supplies credits', async () => {
+  const providers = ['one', 'two', 'three', 'four', 'five'].map(addon)
+  const fetch = vi.fn(async (url: string) =>
+    Response.json({
+      meta: {
+        ...meta,
+        description: 'Title',
+        genres: ['Drama'],
+        videos: [{ id: 'v', title: 'Episode' }],
+        ...(url.includes('five.') ? { country: 'US' } : {}),
+      },
+    }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const [detail, evidence] = await Promise.all([
+    metadata(providers, { ...meta, cast: ['Actor'], director: ['Director'] }),
+    metadata(providers, meta, { verifyOrigin: true }),
+  ])
+  expect(detail.country).toBeUndefined()
+  expect(evidence.country).toBe('US')
+  expect(fetch).toHaveBeenCalledTimes(5)
+})
+it('replays a partial prefetch on demand and keeps it separate from the final result', async () => {
+  const providers = ['first', 'second'].map(addon)
+  let release!: () => void
+  const pause = new Promise<void>((resolve) => { release = resolve })
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('second.')) await pause
+    return Response.json({ meta: { ...meta, description: new URL(url).hostname } })
+  })
+  const background = metadata(providers, meta, { lane: 'prefetch' })
+  const updates: string[] = []
+  // Let the first response settle while the second one is still blocked.
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const foreground = metadata(providers, meta, {
+    onUpdate(item) {
+      updates.push(item.description!)
+      item.description = 'Edited'
+    },
+  })
+  const initial = updates.slice()
+  release()
+  const [first, second] = await Promise.all([background, foreground])
+  expect(initial).toEqual(['first.example'])
+  expect(updates).toHaveLength(2)
+  expect(first.description).toBe('first.example')
+  expect(second.description).toBe('first.example')
+})
 it('does not cache a network failure and retries explicitly', async () => {
   const fetch = vi
     .fn()

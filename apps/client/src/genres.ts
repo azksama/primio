@@ -61,8 +61,9 @@ const normalizedAliases = new Map(Object.entries(aliases).map(([key, value]) => 
 export function canonicalGenre(value: string) {
   return normalizedAliases.get(normalize(value)) ?? canonical.get(normalize(value)) ?? value
 }
+const byGenre = new Map(labels.map(row => [row[0], row]))
 export function genreLabel(value: string) {
-  const row = labels.find(row => row[0] === canonicalGenre(value))
+  const row = byGenre.get(canonicalGenre(value))
   return row?.[Math.max(0, languages.indexOf(locale()))] ?? value
 }
 

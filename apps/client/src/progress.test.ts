@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { createState, switchProfile, snapshotState } from './preferences'
-import { recordProgress, resumePosition, isWatched, mergeNativeProgress, findProgress } from './progress'
+import { recordProgress, resumePosition, isWatched, mergeNativeProgress, findProgress, viewingFraction } from './progress'
+import { withoutDeleted } from './progress-deletions'
 const movie = { id: 'tt1', type: 'movie', name: 'Film' }
 describe('playback history', () => {
   const series = { id: 'show', type: 'series', name: 'Show', videos: [
@@ -34,6 +35,106 @@ describe('playback history', () => {
     const result = mergeNativeProgress(state, { context: { profileId: 'main', meta: series, videoId: 'three' }, position: 60, duration: 100, updatedAt: 20 })
     expect(findProgress(result.progress, 'series', 'one')).toBeUndefined()
     expect(isWatched(findProgress(result.progress, 'series', 'two'))).toBe(true)
+  })
+  it('does not infer earlier episodes from a playhead deleted while offline', () => {
+    const state = createState()
+    state.deletedProgress = [{ type: 'series', videoId: 'three', updatedAt: 20 }]
+    const event = {
+      context: { profileId: 'main', meta: series, videoId: 'three' },
+      position: 60, duration: 100, updatedAt: 20,
+    }
+    const stale = mergeNativeProgress(state, event)
+    expect(stale.progress).toEqual([])
+    const replay = mergeNativeProgress(stale, { ...event, updatedAt: 21 })
+    expect(replay.progress.map(p => p.videoId)).toEqual(['three', 'one', 'two'])
+  })
+  it('uses the newest removal even if a legacy list contains an older duplicate last', () => {
+    const items = recordProgress([], movie, movie.id, 12, 100, 8)
+    const deletion = { type: movie.type, videoId: movie.id, updatedAt: 8 }
+    expect(withoutDeleted(items, [deletion, { ...deletion, updatedAt: 2 }])).toEqual([])
+    expect(withoutDeleted(items, [{ ...deletion, type: 'series' }])).toEqual(items)
+  })
+  it('only a new play or explicit edit can bring back an earlier deleted episode', () => {
+    const deleted = [{ type: 'series', videoId: 'one', updatedAt: 8 }]
+    const stale = recordProgress([], series, 'one', 98, 100, 7)
+    const later = recordProgress(stale, series, 'three', 55, 100, 9, undefined, deleted)
+    expect(later.map(p => p.videoId)).toEqual(['three', 'two'])
+    const replay = recordProgress(stale, series, 'one', 9, 100, 10, undefined, deleted)
+    expect(replay[0]).toMatchObject({ videoId: 'one', position: 9, watched: false })
+  })
+  it('does not reapply an old native mark over a newer unmark while updating the playhead', () => {
+    const progress = recordProgress([], movie, movie.id, 30, 100, 20, false)
+    const next = mergeNativeProgress({ ...createState(), progress }, {
+      context: { profileId: 'main', meta: movie, videoId: movie.id },
+      updatedAt: 21, position: 40, duration: 100,
+      watchedChanges: [{ videoId: movie.id, updatedAt: 18, watched: true }],
+    })
+    expect(next.progress[0]).toMatchObject({ updatedAt: 21, position: 40, watched: false })
+  })
+  it('indexes a large immutable history once and keeps the first match per type and profile', () => {
+    let reads = 0
+    const rows = Array.from({ length: 500 }, (_, i) => ({
+      ...movie, type: i === 498 ? 'movie' : 'series',
+      get videoId() { reads++; return String(Math.min(i, 497)) },
+      updatedAt: 500 - i, position: i, duration: 1000,
+    }))
+    for (let i = 0; i < 2400; i++) findProgress(rows, 'series', String(i))
+    expect(reads).toBeLessThan(5000)
+    expect(findProgress(rows, 'series', '497')).toBe(rows[497])
+    expect(findProgress(rows, 'movie', '497')).toBe(rows[498])
+    const other = [...rows.slice(0, 497), { ...rows[497], position: 1 }]
+    expect(resumePosition(other, 'series', '497')).toBe(1)
+    expect(resumePosition(rows, 'series', '497')).toBe(497)
+  })
+  it('keeps an imported resume percentage across manual status edits until playback is measured', () => {
+    const imported = { ...movie, videoId: movie.id, updatedAt: 1, duration: 0, position: 0, resumePercent: 37 }
+    const marked = recordProgress([imported], movie, movie.id, 0, 1, 2, true)
+    const unmarked = recordProgress(marked, movie, movie.id, 0, 1, 3, false)
+    expect(viewingFraction(unmarked[0])).toBe(0.37)
+    const live = recordProgress(unmarked, movie, movie.id, 43, 100, 4)
+    expect(viewingFraction(live[0])).toBe(0.43)
+    expect(live[0].resumePercent).toBeUndefined()
+    const next = mergeNativeProgress({ ...createState(), progress: [imported] }, {
+      context: { profileId: 'main', meta: movie, videoId: 'other' },
+      updatedAt: 5, position: 0, duration: 0,
+      watchedChanges: [{ videoId: movie.id, updatedAt: 4, watched: false }],
+    })
+    expect(viewingFraction(next.progress[0])).toBe(0.37)
+  })
+  it('keeps manual edits ahead of inferences on long series, including a manual unmark', () => {
+    const videos = Array.from({ length: 2400 }, (_, i) => ({
+      id: 'e' + i, title: 'Episode ' + i, season: 1, episode: i + 1,
+    }))
+    const next = mergeNativeProgress(createState(), {
+      context: { profileId: 'main', meta: { ...series, videos }, videoId: 'e2399' },
+      updatedAt: 90, position: 51, duration: 100,
+      watchedChanges: [
+        { videoId: 'e0', updatedAt: 85, watched: true },
+        { videoId: 'e2398', updatedAt: 86, watched: false },
+      ],
+    })
+    expect(next.progress).toHaveLength(500)
+    expect(next.progress[0].videoId).toBe('e2399')
+    expect(findProgress(next.progress, 'series', 'e0')).toMatchObject({ watched: true, updatedAt: 85 })
+    expect(findProgress(next.progress, 'series', 'e2398')).toMatchObject({ watched: false, updatedAt: 86 })
+    expect(findProgress(next.progress, 'series', 'e2397')?.watched).toBe(true)
+  })
+  it('does not reserve history slots for stale journal edits outside the retained window', () => {
+    const videos = Array.from({ length: 501 }, (_, i) => ({
+      id: 'e' + i, title: 'Episode ' + i, season: 1, episode: i + 1,
+    }))
+    const progress = videos.slice(0, 500).map(v => ({
+      id: 'show', name: 'Show', type: 'series', videoId: v.id,
+      watched: false, position: 25, duration: 100, updatedAt: 20,
+    }))
+    const next = mergeNativeProgress({ ...createState(), progress }, {
+      context: { profileId: 'main', meta: { ...series, videos }, videoId: 'e500' },
+      updatedAt: 30, position: 51, duration: 100,
+      watchedChanges: videos.map(v => ({ videoId: 'old-' + v.id, updatedAt: 10, watched: true })),
+    })
+    expect(next.progress).toHaveLength(500)
+    expect(next.progress[0].videoId).toBe('e500')
+    expect(findProgress(next.progress, 'series', 'e499')).toMatchObject({ watched: true, position: 25 })
   })
   it('retains episode artwork and numbering after a restart or source change', () => {
     const meta = {

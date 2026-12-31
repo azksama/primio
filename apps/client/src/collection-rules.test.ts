@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  collectionGroups,
   collectionMembers,
   matchesRules,
   remainingEpisodesCount,
@@ -42,6 +43,22 @@ const rules = (
   match: 'all' | 'any' = 'all',
 ): CollectionRules => ({ version: 1, match: 'all', groups: [{ id: 'g', match, conditions }] })
 describe('Smart collection rules', () => {
+  it('uses the same enriched matches, exclusions and library order for counts and selection', () => {
+    const manual = {id:'one',name:'One',items:[collectionKey(unknown),collectionKey(movie)]}
+    const smart = {...manual,id:'two',items:[collectionKey(anime)],excluded:[collectionKey(movie)],
+      rules:rules([condition('genre','comedy'),condition('rating','6','gte')])}
+    const library = [movie, anime, unknown]
+    const groups = collectionGroups([manual,smart], library, [{...unknown,genres:['Comedy'],rating:8}], [], defaults)
+    expect(groups.get(manual)).toEqual([movie, unknown])
+    expect(groups.get(smart)).toEqual([anime, unknown])
+    expect(groups.get(smart)?.[1]).toBe(unknown)
+  })
+  it('does not turn a missing attribute into a negative match in nested rules', () => {
+    const r = rules([condition('genre', 'drama','not'),condition('name','unknown')])
+    expect(matchesRules(unknown,r,[],defaults)).toBe(false)
+    r.groups[0].match = 'any'
+    expect(matchesRules(unknown,r,[],defaults)).toBe(true)
+  })
   it('keeps numeric title order, library tie breaks and original objects', () => {
     const titles = ['Été 10', 'Été 2', 'ete 2'].map((name, i) => ({
       ...movie,

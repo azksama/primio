@@ -1,27 +1,54 @@
-import { withoutDeleted, type ProgressDeletion } from './progress-deletions'
+import { deletionIndex, withoutDeleted, type ProgressDeletion } from './progress-deletions'
 import { failSavedSource } from './source-preferences'
 import { compareEpisodes } from './episode-order'
 import type { Meta, Progress, UserState } from './types'
 
 export function episodeProgress(meta: Meta, videoId: string) {
-  const video = meta.videos?.find((v) => v.id === videoId)
+  let video: NonNullable<Meta['videos']>[number] | undefined
+  const seasons = meta.seasonCount === undefined && meta.videos ? new Set<number>() : undefined
+  for (const entry of meta.videos ?? []) {
+    if (!video && entry.id === videoId) {
+      video = entry
+      if (!seasons) break
+    }
+    if (seasons && (entry.season ?? 1) > 0) seasons.add(entry.season ?? 1)
+  }
   return {
     episodeThumbnail: video?.thumbnail,
     episode: video?.episode,
     season: video?.season,
-    seasonCount:
-      meta.seasonCount ??
-      (meta.videos
-        ? new Set(meta.videos.filter((v) => (v.season ?? 1) > 0).map((v) => v.season ?? 1)).size
-        : undefined),
+    seasonCount: meta.seasonCount ?? seasons?.size,
   }
 }
 
 export const progressKey = (type: string, videoId: string) => JSON.stringify([type, videoId])
 export const isWatched = (item?: Progress) =>
   !!item && (item.watched ?? (item.duration > 0 && item.position / item.duration >= 0.95))
+
+// Episode lists, posters and collection rules can query one immutable history
+// thousands of times. Match Array.find's first row even for legacy duplicates.
+const historyIndexes = new WeakMap<Progress[], {
+  length: number
+  byType: Map<string, Map<string, Progress>>
+}>()
 export function findProgress(items: Progress[], type: string, videoId: string) {
-  return items.find(item => item.type === type && item.videoId === videoId)
+  if (!items.length) return
+  if (items[0].type === type && items[0].videoId === videoId) return items[0]
+  let index = historyIndexes.get(items)
+  if (index?.length !== items.length) {
+    const byType = new Map<string, Map<string, Progress>>()
+    for (const item of items) {
+      let videos = byType.get(item.type)
+      if (!videos) {
+        videos = new Map()
+        byType.set(item.type, videos)
+      }
+      if (!videos.has(item.videoId)) videos.set(item.videoId, item)
+    }
+    index = { length: items.length, byType }
+    historyIndexes.set(items, index)
+  }
+  return index.byType.get(type)?.get(videoId)
 }
 export function viewingFraction(item?: Pick<Progress, 'position' | 'duration' | 'watched' | 'resumePercent'>) {
   if (item?.watched === true) return 1
@@ -47,6 +74,7 @@ export function recordProgress(
   updatedAt = Date.now(),
   watched?: boolean,
   deleted?: ProgressDeletion[],
+  edited?: ReadonlySet<string>,
 ): Progress[] {
   if (
     !Number.isFinite(position) ||
@@ -56,25 +84,29 @@ export function recordProgress(
     duration <= 0
   )
     return items
-  const previous = findProgress(items, meta.type, videoId)
+  const removed = deleted?.length ? deletionIndex(deleted) : undefined
+  // A stale journal must not mark other episodes watched on its way out.
+  const removedAt = removed?.get(meta.type, videoId)?.updatedAt
+  if (removedAt !== undefined && removedAt >= updatedAt)
+    return withoutDeleted(items, deleted)
+  const saved = findProgress(items, meta.type, videoId)
+  const previous = saved && removedAt !== undefined && saved.updatedAt <= removedAt ? undefined : saved
   if (previous && previous.updatedAt >= updatedAt) return items
+  const episode = episodeProgress(meta, videoId)
   const item: Progress = {
     id: meta.id,
     type: meta.type,
     name: meta.name,
     poster: meta.poster,
     category: meta.category,
-    ...Object.fromEntries(
-      Object.entries({
-        episodeThumbnail: previous?.episodeThumbnail,
-        episode: previous?.episode,
-        season: previous?.season,
-        seasonCount: previous?.seasonCount,
-        ...Object.fromEntries(
-          Object.entries(episodeProgress(meta, videoId)).filter(([, value]) => value !== undefined),
-        ),
-      }).filter(([, value]) => value !== undefined),
-    ),
+    episodeThumbnail: episode.episodeThumbnail ?? previous?.episodeThumbnail,
+    episode: episode.episode ?? previous?.episode,
+    season: episode.season ?? previous?.season,
+    seasonCount: episode.seasonCount ?? previous?.seasonCount,
+    // A status-only edit supplies a placeholder duration for a percentage import.
+    ...(watched !== undefined && position === 0 && duration === 1 && previous?.resumePercent
+      ? { resumePercent: previous.resumePercent }
+      : {}),
     videoId,
     position: Math.min(position, duration),
     duration,
@@ -88,27 +120,44 @@ export function recordProgress(
   // "not watched" choices must survive subsequent progress polls.
   if (!meta.shuffleEpisode && meta.type !== 'movie' && watched === undefined && position / duration > 0.5 &&
       (!previous || previous.duration <= 0 || previous.position / previous.duration <= 0.5)) {
-    const current = meta.videos?.find(v => v.id === videoId) ?? item
-    if (current.episode !== undefined && (current.season ?? 1) > 0) {
-      const known = new Map(older.filter(p => p.type === meta.type).map(p => [p.videoId, p]))
-      const inferred = new Map<string, Progress>()
+    if (item.episode !== undefined && (item.season ?? 1) > 0) {
+      const inferred = new Map<string, NonNullable<Meta['videos']>[number]>()
       for (const video of meta.videos ?? []) {
-        if (video.id === videoId || inferred.has(video.id) || (video.season ?? 1) <= 0 ||
-            video.episode === undefined || compareEpisodes(video, current) >= 0) continue
-        const before = known.get(video.id)
+        if (video.id === videoId || edited?.has(video.id) || inferred.has(video.id) ||
+            (video.season ?? 1) <= 0 || video.episode === undefined || compareEpisodes(video, item) >= 0) continue
+        const before = findProgress(items, meta.type, video.id)
         if (isWatched(before) || (before?.updatedAt ?? 0) >= updatedAt) continue
-        inferred.set(video.id, {
+        const deletion = removed?.get(meta.type, video.id)
+        if (deletion && (!before || before.updatedAt <= deletion.updatedAt)) continue
+        inferred.set(video.id, video)
+      }
+      // Reserve space for explicit journal edits. On a long series, select
+      // the closest episodes before allocating hundreds of history records.
+      let room = 499
+      if (edited?.size) {
+        // The journal can be older than every retained row. Reserve only
+        // through its last surviving edit in the chronological history.
+        for (let i = 0; i < older.length; i++) {
+          if (older[i].type === meta.type && edited.has(older[i].videoId)) room = Math.max(0, 498 - i)
+        }
+      }
+      const candidates = [...inferred.values()]
+      if (candidates.length > room) {
+        candidates.sort((a, b) => compareEpisodes(b, a))
+        candidates.length = room
+        inferred.clear()
+        for (const video of candidates) inferred.set(video.id, video)
+      }
+      const prior = candidates.map(video => {
+        const before = findProgress(items, meta.type, video.id)
+        return {
           id: meta.id, type: meta.type, name: meta.name, poster: meta.poster,
           category: meta.category, episodeThumbnail: video.thumbnail, episode: video.episode,
           season: video.season, seasonCount: item.seasonCount, ...before,
           videoId: video.id, position: before?.position ?? 0, duration: before?.duration || 1,
           watched: true, updatedAt,
-        })
-      }
-      // When one inference alone fills the history, keep the episodes
-      // immediately before the current one regardless of provider order.
-      const prior = [...inferred.values()]
-      if (prior.length > 499) prior.sort((a, b) => compareEpisodes(b, a))
+        }
+      })
       return recent([
         item, ...prior,
         ...older.filter(p => p.type !== meta.type || !inferred.has(p.videoId)),
@@ -174,31 +223,35 @@ export function mergeNativeProgress(state: UserState, event: NativeProgress): Us
     }
   }
   let manual: boolean | undefined
+  let edited: Set<string> | undefined
   if (Array.isArray(event.watchedChanges) && event.watchedChanges.length) {
     // Older players could resend an entire, unordered journal. Do not let a
     // stale, duplicated or deleted entry take a slot from a live title.
     const active = c.profileId === state.activeProfileId
     const items = active ? state.progress : profile.progress
     const deleted = active ? state.deletedProgress : profile.deletedProgress
-    const known = new Map(items.filter(p => p.type === c.meta.type).map(p => [p.videoId, p]))
     const updates = new Map<string, Progress>()
-    const removed = deleted?.find(p => p.type === c.meta.type && p.videoId === c.videoId)
+    const removed = deleted?.length ? deletionIndex(deleted) : undefined
+    edited = new Set()
     let markedAt = -1
     for (const change of event.watchedChanges) {
       if (!change || typeof change.videoId !== 'string' || !change.videoId ||
           typeof change.watched !== 'boolean' || !Number.isFinite(change.updatedAt) ||
           change.updatedAt < 0 || change.updatedAt > event.updatedAt) continue
+      if ((removed?.get(c.meta.type, change.videoId)?.updatedAt ?? -1) >= change.updatedAt)
+        continue
+      const previous = findProgress(items, c.meta.type, change.videoId)
       if (change.videoId === c.videoId && event.duration > 0) {
         // A manual mark does not replace the live playhead. Only a later
         // crossing of 95% supersedes an explicit "unwatched" for this title.
-        if (change.updatedAt >= markedAt && change.updatedAt > (removed?.updatedAt ?? -1)) {
+        if (change.updatedAt >= markedAt && change.updatedAt >= (previous?.updatedAt ?? -1)) {
           markedAt = change.updatedAt
           manual = change.watched || (Number.isFinite(change.position) && (change.duration ?? 0) > 0 &&
             change.position! / change.duration! < 0.95 && event.position / event.duration >= 0.95)
         }
         continue
       }
-      const previous = known.get(change.videoId)
+      if ((previous?.updatedAt ?? -1) <= change.updatedAt) edited.add(change.videoId)
       if ((previous?.updatedAt ?? -1) >= change.updatedAt ||
           (updates.get(change.videoId)?.updatedAt ?? -1) > change.updatedAt) continue
       updates.delete(change.videoId)
@@ -208,6 +261,7 @@ export function mergeNativeProgress(state: UserState, event: NativeProgress): Us
         updatedAt: change.updatedAt, season: change.season ?? previous?.season,
         episode: change.episode ?? previous?.episode, episodeThumbnail: previous?.episodeThumbnail,
         seasonCount: c.meta.seasonCount ?? previous?.seasonCount,
+        resumePercent: previous?.resumePercent,
         position: previous?.position ?? 0, duration: previous?.duration || 1,
       })
     }
@@ -270,6 +324,7 @@ export function mergeNativeProgress(state: UserState, event: NativeProgress): Us
       event.updatedAt,
       manual,
       state.deletedProgress,
+      edited,
     )
     return { ...state, profiles, progress }
   }
@@ -288,6 +343,7 @@ export function mergeNativeProgress(state: UserState, event: NativeProgress): Us
               event.updatedAt,
               manual,
               p.deletedProgress,
+              edited,
             ),
           }
         : p,

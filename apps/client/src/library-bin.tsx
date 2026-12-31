@@ -5,20 +5,9 @@ import { t } from './i18n'
 import { changeLocal, loadLocal } from './local-scope'
 import { collectionKey, collectionLimit, libraryLimit, validTitle } from './library-key'
 import { findProgress } from './progress'
-import type { UserState, Collection, Progress } from './types'
-type Payload =
-  | { kind: 'collection'; value: Collection }
-  | { kind: 'title'; value: UserState['library'][number]; groups: string[] }
-  | { kind: 'history'; value: Progress }
-type Deleted = Payload & { uid: string; at: number }
-const day = 86400000
-export const liveBin = (items: Deleted[] | undefined, now = Date.now()) =>
-  Array.isArray(items) ? items.filter((v) => v?.value && v.at > now - day * 30) : []
-export function archive(scope: string, payload: Payload) {
-  return changeLocal<Deleted[]>('libraryBin', scope, (rows) =>
-    [{ ...payload, uid: crypto.randomUUID(), at: Date.now() }, ...liveBin(rows)].slice(0, 200),
-  )
-}
+import type { UserState } from './types'
+import { day, liveBin, type Deleted } from './library-archive'
+
 export function recover(state: UserState, entry: Deleted, now = Date.now()): UserState {
   if (!liveBin([entry], now).length) return state
   const collections = state.collections ?? []

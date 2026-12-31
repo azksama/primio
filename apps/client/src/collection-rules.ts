@@ -113,62 +113,66 @@ function values(
       return undefined
   }
 }
-// Unknown metadata never satisfies a negative condition either.
-function conditionMatches(
-  meta: Meta,
-  c: CollectionCondition,
-  progress: Progress[],
-  settings: Settings,
-): boolean | undefined {
-  if (!validCondition(c)) return false
-  if (numericFields.has(c.field)) {
-    const n = numericValue(meta, c.field),
-      target = Number(c.value)
-    if (n === undefined) return undefined
-    return c.operator === 'gte'
-      ? n >= target
-      : c.operator === 'lte'
-        ? n <= target
-        : c.operator === 'between'
-          ? n >= target && n <= Number(c.to)
-          : c.operator === 'not'
-            ? n !== target
-            : n === target
+// Validate once per rule set. Unknown data never satisfies a negative condition.
+// The public result is true only for a definite match, so AND and OR can
+// short-circuit without allocating a list of intermediate results per title.
+type Predicate = (meta: Meta, progress: Progress[], settings: Settings) => boolean
+function combine(match: 'all' | 'any', predicates: Predicate[]): Predicate {
+  const all = match === 'all'
+  return (meta, progress, settings) => {
+    for (const test of predicates) {
+      if (test(meta, progress, settings) !== all) return !all
+    }
+    return all
   }
-  const candidates = values(meta, c, progress, settings)
-  if (!candidates?.length) return undefined
-  const compare = c.field === 'country' ? countryCode : normalize
-  const target = compare(c.value),
-    contains = c.operator.includes('contains')
-  const found = candidates.some((value) =>
-    contains ? compare(value).includes(target) : compare(value) === target,
-  )
-  return c.operator === 'not' || c.operator === 'not_contains' ? !found : found
 }
-function combine(match: 'all' | 'any', results: (boolean | undefined)[]): boolean | undefined {
-  if (match === 'all')
-    return results.includes(false) ? false : results.includes(undefined) ? undefined : true
-  return results.includes(true) ? true : results.includes(undefined) ? undefined : false
+
+function compileRules(rules: CollectionRules, normalized = new Map<string, string>()): Predicate {
+  if (!validRules(rules)) return () => false
+  function cached(value: string) {
+    let result = normalized.get(value)
+    if (result === undefined) {
+      result = normalize(value)
+      normalized.set(value, result)
+    }
+    return result
+  }
+  function compile(c: CollectionCondition): Predicate {
+    if (numericFields.has(c.field)) {
+      const target = Number(c.value), upper = Number(c.to)
+      return meta => {
+        const n = numericValue(meta, c.field)
+        if (n === undefined) return false
+        switch (c.operator) {
+          case 'gte': return n >= target
+          case 'lte': return n <= target
+          case 'between': return n >= target && n <= upper
+          case 'not': return n !== target
+          default: return n === target
+        }
+      }
+    }
+    const compare = c.field === 'country' ? countryCode : cached
+    const target = compare(c.value)
+    const contains = c.operator.includes('contains')
+    const negative = c.operator === 'not' || c.operator === 'not_contains'
+    return (meta, progress, settings) => {
+      const candidates = values(meta, c, progress, settings)
+      if (!candidates?.length) return false
+      for (const value of candidates) {
+        const text = compare(value)
+        if (contains ? text.includes(target) : text === target) return !negative
+      }
+      return negative
+    }
+  }
+  return combine(rules.match, rules.groups.map(g => combine(g.match, g.conditions.map(compile))))
 }
-export function matchesRules(
-  meta: Meta,
-  rules: CollectionRules,
-  progress: Progress[],
-  settings: Settings,
-) {
-  if (!validRules(rules)) return false
-  return (
-    combine(
-      rules.match,
-      rules.groups.map((g) =>
-        combine(
-          g.match,
-          g.conditions.map((c) => conditionMatches(meta, c, progress, settings)),
-        ),
-      ),
-    ) === true
-  )
+
+export function matchesRules(meta: Meta, rules: CollectionRules, progress: Progress[], settings: Settings) {
+  return compileRules(rules)(meta, progress, settings)
 }
+
 export function matchesCollection(
   meta: Meta,
   collection: Collection,
@@ -181,6 +185,40 @@ export function matchesCollection(
   if (membership ? membership.included.has(key) : collection.items.includes(key)) return true
   return !!collection.rules && matchesRules(meta, collection.rules, progress, settings)
 }
+// One projection for counts, covers and the active grid. Keep the original
+// library objects and order, even when rules are evaluated on enriched data.
+export function collectionGroups(
+  collections: Collection[],
+  library: Meta[],
+  metas: Meta[],
+  progress: Progress[],
+  settings: Settings,
+) {
+  const groups = new Map<Collection, Meta[]>()
+  if (!collections.length) return groups
+  const automatic = collections.some(c => c.rules)
+  const full = new Map(automatic ? metas.map(m => [collectionKey(m), m]) : [])
+  const history = collections.some(c => c.rules?.groups.some(g => g.conditions.some(c => c.field === 'status')))
+    ? historyByTitle(progress) : null
+  const rows = library.map(item => {
+    const key = collectionKey(item)
+    const enriched = full.get(key)
+    return { key, item, meta: enriched ? { ...item, ...enriched } : item, history: history?.get(key) ?? [] }
+  })
+  const normalized = new Map<string, string>()
+  for (const collection of collections) {
+    const included = new Set(collection.items), excluded = new Set(collection.excluded)
+    const test = collection.rules && compileRules(collection.rules, normalized)
+    const members: Meta[] = []
+    for (const row of rows) {
+      if (!excluded.has(row.key) && (included.has(row.key) || test?.(row.meta, row.history, settings)))
+        members.push(row.item)
+    }
+    groups.set(collection, members)
+  }
+  return groups
+}
+
 export function collectionMembers(
   collection: Collection,
   library: Meta[],
@@ -188,21 +226,7 @@ export function collectionMembers(
   progress: Progress[],
   settings: Settings,
 ) {
-  const full = new Map(collection.rules ? metas.map((m) => [collectionKey(m), m]) : [])
-  const membership = { included: new Set(collection.items), excluded: new Set(collection.excluded) }
-  const history = collection.rules?.groups?.some(g => g.conditions?.some(c => c.field === 'status'))
-    ? historyByTitle(progress) : null
-  return library.filter((m) => {
-    const key = collectionKey(m)
-    if (!collection.rules) return membership.included.has(key) && !membership.excluded.has(key)
-    return matchesCollection(
-      { ...m, ...full.get(key) },
-      collection,
-      history ? history.get(key) ?? [] : progress,
-      settings,
-      membership,
-    )
-  })
+  return collectionGroups([collection], library, metas, progress, settings).get(collection)!
 }
 export function sortCollection(
   items: Meta[],

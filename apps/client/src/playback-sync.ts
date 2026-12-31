@@ -1,21 +1,11 @@
-import { useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react'
-import { applyDeletions, type ProgressDeletion } from './progress-deletions'
+import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react'
+import { applyDeletions, latestByVideo, type ProgressDeletion, type VideoIndex } from './progress-deletions'
 import { api } from './platform'
 import { snapshotState } from './preferences'
-import { progressKey } from './progress'
+import { sameSnapshot } from './sync-storage'
 import type { Progress, UserState } from './types'
 import { createSyncQueue } from './sync-queue'
 import { validHistory } from './state-validation'
-
-function mergePlayback(local: Progress[], remote: Progress[]) {
-  const items = new Map<string, Progress>()
-  for (const item of [...local, ...remote]) {
-    const key = progressKey(item.type, item.videoId),
-      previous = items.get(key)
-    if (!previous || item.updatedAt > previous.updatedAt) items.set(key, item)
-  }
-  return [...items.values()].sort((a, b) => b.updatedAt - a.updatedAt)
-}
 
 export function mergePlaybackState(
   state: UserState,
@@ -25,18 +15,19 @@ export function mergePlaybackState(
   const snapshot = snapshotState(state)
   const profiles = snapshot.profiles.map((p) => {
     const other = remote.find((r) => r.id === p.id)
+    const history = latestByVideo(p.progress, other?.progress)
     const { deletedProgress, progress } = applyDeletions(
-      mergePlayback(p.progress, other?.progress ?? []), p.deletedProgress, other?.deletedProgress,
+      history.items, p.deletedProgress, other?.deletedProgress,
     )
+    progress.sort((a, b) => b.updatedAt - a.updatedAt)
     return { ...p, deletedProgress, progress: progress.slice(0, 500) }
   })
+  const active = profiles.find((p) => p.id === state.activeProfileId)
   return {
     ...state,
     profiles,
-    deletedProgress:
-      profiles.find((p) => p.id === state.activeProfileId)?.deletedProgress ??
-      state.deletedProgress,
-    progress: profiles.find((p) => p.id === state.activeProfileId)?.progress ?? state.progress,
+    deletedProgress: active?.deletedProgress ?? state.deletedProgress,
+    progress: active?.progress ?? state.progress,
   }
 }
 
@@ -48,12 +39,16 @@ export function playbackDelta(profiles: History[], acknowledged?: History[]): Hi
   return profiles.flatMap(({ id, progress, deletedProgress }) => {
     const saved = acknowledged?.find(p => p.id === id)
     if (!saved) return [{ id, progress, deletedProgress }]
-    function changed<T extends { type: string; videoId: string }>(items: T[], previous: T[]) {
+    function changed<T extends ProgressDeletion>(items: T[], previous: T[]) {
       if (items === previous) return []
-      const byId = new Map(previous.map(p => [progressKey(p.type, p.videoId), p]))
-      return items.filter(p => {
-        const old = byId.get(progressKey(p.type, p.videoId))
-        return old !== p && JSON.stringify(old) !== JSON.stringify(p)
+      // Most acknowledgements have the same ordering. Only index a list if
+      // an insertion, removal or move shifts the positions.
+      let byId: VideoIndex<T> | undefined
+      return items.filter((p, i) => {
+        const old = previous[i]
+        if (old?.type === p.type && old.videoId === p.videoId) return !sameSnapshot(old, p)
+        byId ??= latestByVideo(previous)
+        return !sameSnapshot(byId.get(p.type, p.videoId), p)
       })
     }
     const updates = changed(progress, saved.progress)
@@ -73,7 +68,9 @@ export function usePlaybackSync(
   const current = useRef(state)
   current.current = state
   const run = useRef<() => Promise<void>>(async () => {})
+  const lastChanges = useRef<History[] | undefined>(undefined)
   useEffect(() => {
+    lastChanges.current = undefined
     if (!token || !ready) return
     let active = true
     let lastSent: UserState | undefined
@@ -94,14 +91,16 @@ export function usePlaybackSync(
           token,
         )
         if (!active) return
-        current.current = mergePlaybackState(current.current, result.profiles)
+        const apply = (now: UserState) => {
+          const next = mergePlaybackState(now, result.profiles)
+          return sameSnapshot(snapshotState(now), next) ? now : next
+        }
+        const before = current.current
+        const merged = apply(before)
+        current.current = merged
         acknowledged.current = result.profiles
         lastSent = sent
-        setState((s) => {
-          const snapshot = snapshotState(s)
-          const next = mergePlaybackState(s, result.profiles)
-          return JSON.stringify(snapshot) === JSON.stringify(next) ? s : next
-        })
+        setState((s) => s === before ? merged : apply(s))
       } catch {
         /* Offline progress remains persisted locally and is retried on reconnect. */
       }
@@ -122,16 +121,13 @@ export function usePlaybackSync(
       document.removeEventListener('visibilitychange', sync)
     }
   }, [token, ready, modern, acknowledged])
-  const changes = useMemo(
-    () =>
-      !ready || !token
-        ? ''
-        : JSON.stringify(
-            snapshotState(state).profiles.map((p) => [p.id, p.progress, p.deletedProgress]),
-          ),
-    [ready, token, state],
-  )
   useEffect(() => {
-    void run.current()
-  }, [changes, ready, token])
+    if (!ready || !token) return
+    const changes = snapshotState(state).profiles.map(({ id, progress, deletedProgress }) => ({
+      id, progress, deletedProgress,
+    }))
+    const unchanged = sameSnapshot(lastChanges.current, changes)
+    lastChanges.current = changes
+    if (!unchanged) void run.current()
+  }, [state, ready, token, modern, acknowledged])
 }

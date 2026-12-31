@@ -104,6 +104,11 @@ await withLocalClient(async ({ url, newPage }) => {
     const detail = page.locator('.feature-detail')
     await detail.locator('.detail-play').waitFor()
     await detail.locator('.detail-trailer').waitFor()
+    if (tablet && await page.locator('html.native-android').count()) {
+      const gap = await detail.evaluate(el => el.querySelector('.detail-copy > :first-child').getBoundingClientRect().top -
+        el.querySelector('.detail-toolbar .back-button').getBoundingClientRect().bottom)
+      assert.ok(gap >= 32, 'No space below Back on tablet: '+width+' ('+gap+'px)')
+    }
     await snap('detail')
     if (android) await expect(page.locator('.cinema-nav[data-page=detail]')).not.toBeVisible()
     if (tablet || !android) {

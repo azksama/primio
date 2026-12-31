@@ -3033,7 +3033,7 @@ dependencies = [
 
 [[package]]
 name = "primio"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "arboard",
  "base64 0.22.1",

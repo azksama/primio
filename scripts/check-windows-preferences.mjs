@@ -31,6 +31,7 @@ async function run(outro) {
       previewPath: path.join(output, 'preview.bgra'),
       locale: 'en',
       currentVideoId: 'qa:1',
+      nextVideoId: 'qa:2',
       trackPreferences: {
         audio: { language: 'fr', forced: false },
         subtitle: { language: 'fr', forced: false },
@@ -157,10 +158,24 @@ async function run(outro) {
     const step=Math.min(74,(height-2*y-114)/6)
     const option=i=>clickRow(top+(i+.5)*step-2)
     await open('playback')
+    await option(1)
+    await until(()=>get('user-data/primio/pick-sub'),v=>typeof v==='number')
+    await open('playback')
+    await option(3)
+    await until(()=>get('audio-delay'),v=>Math.abs(v+.05)<.001)
+    await option(2)
+    await until(()=>get('audio-delay'),v=>v===0)
     await option(4)
     await until(()=>get('audio-delay'),v=>Math.abs(v-.05)<.001)
     await option(5)
     await until(()=>get('audio-delay'),v=>v===0)
+    for (const [i,minutes,count] of [[2,30,0],[3,60,0],[4,0,1],[5,0,2],[0,0,0]]) {
+      await option(0)
+      await until(()=>get('user-data/primio/ui'),v=>v?.panel==='timer')
+      await option(i)
+      await until(()=>get('user-data/primio/sleep'),v=>v?.count===count &&
+        (minutes?Math.abs(v.deadline-Date.now()-minutes*60000)<5000:v.deadline===0))
+    }
     await option(0)
     await until(()=>get('user-data/primio/ui'),v=>v?.panel==='timer')
     await option(1)
@@ -178,7 +193,7 @@ async function run(outro) {
       (v) => v?.id === 'qa:1' && v.auto === false,
     )
     console.log(
-      'PASS: Windows restores semantic audio/subtitle preferences, remembers manual audio, skips recaps, changes speed and requests a new source for the current episode.',
+      'PASS: Windows restores semantic audio/subtitle preferences, remembers manual audio, skips recaps, checks the subtitle picker, audio delay and timer, changes speed and requests a new source for the current episode.',
     )
   } finally {
     socket?.destroy()

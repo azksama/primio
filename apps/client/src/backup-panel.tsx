@@ -84,7 +84,7 @@ export function BackupPanel({
   }
   return (
     <>
-      <button className="secondary media-backup-open" onClick={() => show(true)}>
+      <button className="secondary home-customize media-backup-open" aria-haspopup="dialog" onClick={() => show(true)}>
         <Download size={18} />
         {t('Sauvegarde locale')}
       </button>

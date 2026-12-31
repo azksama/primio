@@ -107,7 +107,7 @@ export function SimklPanel({
     }
   }
   return (
-    <article className="glass integration-card">
+    <article className="glass integration-card simkl-settings">
       <h3>SIMKL</h3>
       <p className="muted">
         {t(
@@ -149,6 +149,7 @@ export function SimklPanel({
               {t('Ouvrir SIMKL')}
             </button>
             <button
+              className="secondary"
               onClick={() => {
                 ticket.current++
                 show('')
@@ -178,12 +179,12 @@ export function SimklPanel({
               </button>
             )}
             {preview && (
-              <button disabled={busy} onClick={() => display(undefined)}>
+              <button className="secondary" disabled={busy} onClick={() => display(undefined)}>
                 {t('Annuler')}
               </button>
             )}
             {connected && (
-              <button disabled={busy} onClick={() => void run('disconnect')}>
+              <button className="secondary" disabled={busy} onClick={() => void run('disconnect')}>
                 {t('Déconnecter')}
               </button>
             )}

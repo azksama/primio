@@ -24,6 +24,8 @@ const API: &str = "https://api.openai.com/v1";
 const INITIAL: &str = "dynamic_agent_client";
 const SCOPE: &str = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 static LOCK: Mutex<()> = Mutex::const_new(());
+type PendingLogin = (String, tokio::sync::oneshot::Sender<()>);
+static BROWSER: Mutex<Option<PendingLogin>> = Mutex::const_new(None);
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Default, Serialize, Deserialize)]
@@ -225,13 +227,78 @@ async fn receive(
     }
     None
 }
+fn callback_page(status: Option<Result<bool>>, android: bool) -> String {
+    // Only static strings reach the browser. The deep link is a wake-up signal,
+    // never proof of authentication and never a vehicle for credentials.
+    let (fr, en) = match status {
+        Some(Ok(true)) => (
+            "Compte ChatGPT connecté. Vous pouvez revenir dans Primio.",
+            "ChatGPT connected. Return to Primio.",
+        ),
+        Some(Ok(false)) => (
+            "Compte connecté. L’utilisation du forfait ChatGPT reste à autoriser.",
+            "Signed in. ChatGPT plan access still needs permission.",
+        ),
+        None => (
+            "Vérification en cours. Revenez dans Primio pour voir le résultat.",
+            "Still checking. Return to Primio to see the result.",
+        ),
+        Some(Err("denied")) => ("Connexion annulée.", "Sign-in cancelled."),
+        Some(Err("vault")) => (
+            "Session non enregistrée sur cet appareil. Vérifiez le stockage.",
+            "Session could not be saved on this device. Check storage.",
+        ),
+        Some(Err("network")) => (
+            "Réseau indisponible. Réessayez depuis Primio.",
+            "Network unavailable. Try again in Primio.",
+        ),
+        Some(Err("identity" | "issuer" | "discovery")) => (
+            "Identité non vérifiée. Réessayez avec le même compte ChatGPT.",
+            "Identity verification failed. Try the same ChatGPT account again.",
+        ),
+        Some(Err(_)) => (
+            "Connexion incomplète. Réessayez depuis Primio.",
+            "Sign-in incomplete. Try again in Primio.",
+        ),
+    };
+    let action = if android {
+        r#"<p><a href="primio://chatgpt-return">Retourner dans Primio / Return to Primio</a></p>"#
+    } else {
+        ""
+    };
+    format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'\r\nConnection: close\r\n\r\n<!doctype html><html lang=fr><meta name=viewport content='width=device-width'><meta name=color-scheme content='dark light'><title>Primio</title><h1>Primio</h1><p>{fr}</p><p lang=en>{en}</p>{action}</html>")
+}
+
+// Sending the return page before exchange used to show the same apparent
+// success even when authorization was denied or storage had failed.
+async fn finish_callback(
+    mut stream: TcpStream,
+    exchange: impl std::future::Future<Output = Result<bool>>,
+    android: bool,
+) -> Result<()> {
+    tokio::pin!(exchange);
+    // Android may restrict background network access while the browser is
+    // foregrounded. Always let the user return without cancelling the exchange.
+    let ready = timeout(Duration::from_secs(4), &mut exchange).await.ok();
+    let page = callback_page(ready, android);
+    let _ = timeout(Duration::from_secs(1), async {
+        stream.write_all(page.as_bytes()).await?;
+        stream.shutdown().await
+    })
+    .await;
+    match ready {
+        Some(result) => result,
+        None => exchange.await,
+    }
+    .map(|_| ())
+}
 async fn authorize(
     app: &AppHandle,
     host: &str,
     prior: &str,
     verifier: &str,
     nonce: &str,
-) -> Result<(Grant, String)> {
+) -> Result<(Result<Grant>, String, TcpStream)> {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|_| "listen")?;
@@ -259,18 +326,28 @@ async fn authorize(
         url.query_pairs_mut()
             .append_pair("agent_name_hint", "Primio");
     }
+    #[cfg(target_os = "android")]
+    crate::mobile_call(app, "openLink", json!({"url":url.as_str(),"browser":true}))
+        .map_err(|_| "browser")?;
+    #[cfg(not(target_os = "android"))]
     crate::open_link(app.clone(), url.to_string())
         .await
         .map_err(|_| "browser")?;
-    timeout(Duration::from_secs(180),async {
-        loop{
-            let (mut stream,_)=listener.accept().await.map_err(|_|"listen")?;
-            if let Ok(Some(outcome))=timeout(Duration::from_secs(3),receive(&mut stream,port,&state,prior)).await{
-                let _=stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'\r\nConnection: close\r\n\r\n<!doctype html><meta name=viewport content='width=device-width'><title>Primio</title><h1>Primio</h1><p>Retournez dans Primio pour terminer la connexion.</p><p>Return to Primio to finish signing in.</p>").await;
-                return Ok((outcome?,redirect))
+    timeout(Duration::from_secs(300), async {
+        loop {
+            let (mut stream, _) = listener.accept().await.map_err(|_| "listen")?;
+            if let Ok(Some(outcome)) = timeout(
+                Duration::from_secs(3),
+                receive(&mut stream, port, &state, prior),
+            )
+            .await
+            {
+                return Ok((outcome, redirect, stream));
             }
         }
-    }).await.map_err(|_|"timeout")?
+    })
+    .await
+    .map_err(|_| "timeout")?
 }
 
 #[derive(Deserialize)]
@@ -334,33 +411,55 @@ async fn login(app: &AppHandle, key: &str, client: &Client, c: &mut Connection) 
     };
     let verifier = random();
     let nonce = random();
-    let (grant, redirect) = authorize(app, &host, &c.client, &verifier, &nonce).await?;
-    c.client = grant.client;
-    persist(app, key, c)?;
-    let tokens = document(client.post(TOKEN).form(&[
-        ("grant_type", "authorization_code"),
-        ("code", &grant.code),
-        ("client_id", &c.client),
-        ("code_verifier", &verifier),
-        ("redirect_uri", &redirect),
-        ("resource", API),
-    ]))
-    .await?;
-    let who = identity(
-        client,
-        tokens["id_token"].as_str().ok_or("identity")?,
-        &c.client,
-        &nonce,
+    let (cancel, cancelled) = tokio::sync::oneshot::channel();
+    *BROWSER.lock().await = Some((key.to_owned(), cancel));
+    let attempt = tokio::select! {
+        result = authorize(app, &host, &c.client, &verifier, &nonce) => result,
+        _ = cancelled => Err("denied"),
+    };
+    BROWSER.lock().await.take();
+    let (grant, redirect, stream) = attempt?;
+    finish_callback(
+        stream,
+        async {
+            let grant = grant?;
+            if c.client.is_empty() {
+                c.client = grant.client;
+                persist(app, key, c)?;
+            }
+            let tokens = document(client.post(TOKEN).form(&[
+                ("grant_type", "authorization_code"),
+                ("code", &grant.code),
+                ("client_id", &c.client),
+                ("code_verifier", &verifier),
+                ("redirect_uri", &redirect),
+                ("resource", API),
+            ]))
+            .await?;
+            let who = identity(
+                client,
+                tokens["id_token"].as_str().ok_or("identity")?,
+                &c.client,
+                &nonce,
+            )
+            .await?;
+            if !c.subject.is_empty() && c.subject != who.sub {
+                return Err("identity");
+            }
+            c.subject = who.sub;
+            c.email = who.email.unwrap_or_default();
+            c.scope.clear();
+            update(c, &tokens)?;
+            let saved = serde_json::to_string(c).map_err(|_| "vault")?;
+            write(app, key, &saved)?;
+            if read(app, key)?.as_deref() != Some(&saved) {
+                return Err("vault");
+            }
+            Ok(scope_ok(&c.scope))
+        },
+        cfg!(target_os = "android"),
     )
-    .await?;
-    if !c.subject.is_empty() && c.subject != who.sub {
-        return Err("identity");
-    }
-    c.subject = who.sub;
-    c.email = who.email.unwrap_or_default();
-    c.scope.clear();
-    update(c, &tokens)?;
-    persist(app, key, c)
+    .await
 }
 async fn refresh(app: &AppHandle, key: &str, client: &Client, c: &mut Connection) -> Result<()> {
     if c.refresh.is_empty() {
@@ -682,6 +781,16 @@ pub async fn chatgpt(
         "chatgpt_{:.48}",
         format!("{:x}", Sha256::digest(scope.as_bytes()))
     );
+    // Cancellation must not queue behind the browser wait it is cancelling.
+    if action == "cancelLogin" {
+        let mut current = BROWSER.lock().await;
+        if current.as_ref().is_some_and(|(owner, _)| owner == &key) {
+            if let Some((_, cancel)) = current.take() {
+                let _ = cancel.send(());
+            }
+        }
+        return Ok(Value::Null);
+    }
     let _guard = LOCK.lock().await;
     let mut c: Connection = match read(&app, &key)? {
         Some(s) => serde_json::from_str(&s).map_err(|_| "vault")?,
@@ -689,6 +798,7 @@ pub async fn chatgpt(
     };
     let first = c.subject.is_empty();
     let http = Client::builder()
+        .user_agent(concat!("Primio/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(60))
         .connect_timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
@@ -807,6 +917,54 @@ mod tests {
         assert!(conversation(&json!({"messages":[{"role":"developer"}],"context":[]})).is_err());
         assert_eq!(response_text(b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"Test\"}\n\ndata: {\"type\":\"response.completed\"}").unwrap(),"Test");
     }
+    #[test]
+    fn callback_messages_never_trust_the_redirect_alone() {
+        for status in [
+            None,
+            Some(Err("denied")),
+            Some(Err("vault")),
+            Some(Err("identity")),
+            Some(Err("network")),
+            Some(Err("registration")),
+            Some(Ok(false)),
+        ] {
+            let page = callback_page(status, true);
+            assert!(!page.contains("ChatGPT connected."));
+            assert!(page.contains("primio://chatgpt-return\""));
+            assert!(!page.contains("chatgpt-return?"));
+            assert!(page.contains("no-store"));
+        }
+        assert!(!callback_page(Some(Ok(true)), false).contains("primio://"));
+    }
+
+    #[tokio::test]
+    async fn browser_waits_for_exchange_and_reports_its_outcome() {
+        for status in [Ok(true), Err("vault")] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let mut caller = TcpStream::connect(addr).await.unwrap();
+            let (stream, _) = listener.accept().await.unwrap();
+            let (saved, wait) = tokio::sync::oneshot::channel();
+            let task = tokio::spawn(finish_callback(
+                stream,
+                async move { wait.await.unwrap() },
+                true,
+            ));
+            let mut response = String::new();
+            assert!(timeout(
+                Duration::from_millis(20),
+                caller.read_to_string(&mut response)
+            )
+            .await
+            .is_err());
+            assert!(response.is_empty());
+            saved.send(status).unwrap();
+            caller.read_to_string(&mut response).await.unwrap();
+            assert_eq!(response.contains("ChatGPT connected."), status.is_ok());
+            assert_eq!(task.await.unwrap(), status.map(|_| ()));
+        }
+    }
+
     #[test]
     fn loopback_is_bound_to_attempt_and_issued_registration() {
         let parse = |path: &str, prior: &str| {

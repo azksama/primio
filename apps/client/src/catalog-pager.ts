@@ -7,6 +7,7 @@ export interface CatalogTarget {
   catalog: NonNullable<Manifest['catalogs']>[number]
   anime?: boolean
   genre?: string
+  localGenre?: string
 }
 export function catalogTargets(
   addons: Addon[],
@@ -69,6 +70,26 @@ export function catalogTargets(
   return targets
 }
 
+// A provider without a genre parameter can still return useful genres on its cards.
+// Never invent a remote parameter, or relax a required parameter in a manifest.
+export function explorerTargets(
+  addons: Addon[], type: string, choice: string, query: string, anime: boolean, genre = '',
+) {
+  const targets = catalogTargets(addons, type, choice, query, anime, genre)
+  if (genre) {
+    for (const target of catalogTargets(addons, type, choice, query, anime)) {
+      if (!target.catalog.extra?.some(e => e.name === 'genre'))
+        targets.push({ ...target, localGenre: genre })
+    }
+  }
+  return targets
+}
+
+export function catalogMatches(target: CatalogTarget, meta: Meta) {
+  return !target.localGenre || meta.genres?.some(g =>
+    canonicalGenre(g) === canonicalGenre(target.localGenre!))
+}
+
 // Each provider owns its offset; merged/deduplicated counts must never become API offsets.
 export function createCatalogPager(
   targets: CatalogTarget[],
@@ -88,13 +109,14 @@ export function createCatalogPager(
       selected.map((target) =>
         fetchPage(target.addon, target.catalog.type, target.catalog.id, {
           ...(query ? { search: query } : {}),
-          ...(target.genre || genre ? { genre: target.genre || genre } : {}),
+          ...(!target.localGenre && (target.genre || genre) ? { genre: target.genre || genre } : {}),
           ...(target.offset ? { skip: String(target.offset) } : {}),
         }).then((page) => {
           if (preview && firstPaint && page.length) {
             firstPaint = false
             const initial = new Map<string, Meta>()
             for (const meta of page) {
+              if (!catalogMatches(target, meta)) continue
               const id = meta.type + ':' + meta.id
               if (!initial.has(id))
                 initial.set(id, target.anime ? { ...meta, category: 'anime' } : meta)
@@ -118,7 +140,7 @@ export function createCatalogPager(
         const key = meta.type + ':' + meta.id
         if (!target.seen.has(key)) fresh++
         target.seen.add(key)
-        if (!items.has(key)) items.set(key, target.anime ? { ...meta, category: 'anime' } : meta)
+        if (catalogMatches(target, meta) && !items.has(key)) items.set(key, target.anime ? { ...meta, category: 'anime' } : meta)
       }
       const receivedCount = response.value.receivedCount ?? response.value.length
       target.offset += receivedCount

@@ -130,6 +130,7 @@ function PublicTitles({
   const items = result.items?.filter((m) => matches(m.name))
   return (
     <>
+      <div className="lumio-actions">
       {lines.length > 1 && (
         <div className="lumio-lines chips" role="group" aria-label={t('Catalogue')}>
           {lines.map(({ label }, i) => (
@@ -145,8 +146,9 @@ function PublicTitles({
           ))}
         </div>
       )}
-      {result.retry}
       {items && <QueueButton items={items}/>}
+      </div>
+      {result.retry}
       {items?.length === 0 && <p>{t('Aucun résultat')}</p>}
       <ProgressiveList
         key={index}

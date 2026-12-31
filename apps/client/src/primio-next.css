@@ -68,6 +68,11 @@ body:has(dialog[open]) .conversation-launch {visibility:hidden}
 dialog.conversation[open] {display:flex;flex-direction:column;gap:14px;width:min(452px,96vw);max-width:96vw;height:min(764px,calc(100dvh - 60px));max-height:calc(100dvh - 32px);border:1px solid #ffffff20;background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(32px);border-radius:26px;padding:18px 22px 22px;overflow:hidden;text-align:left}
 .desktop-modal:has(.conversation){justify-content:flex-end;align-items:flex-end;padding:24px}
 .desktop-modal dialog.conversation[open]{margin:0 0 0 auto}
+dialog.conversation[open]:has(.chat-connect) {height:fit-content;max-height:90dvh}
+.conversation:has(.chat-connect) section {flex:0 1 auto}
+.conversation .chat-connect {gap:16px}
+.conversation .chat-connect p {margin:0;line-height:1.55}
+.conversation .chat-connect button {min-height:48px}
 .conversation :is(header,form,.chat-check,.chat-tools,.voice-actions,.chat-tools button,.chat-prompt) {display:flex;align-items:center;gap:10px;justify-content:space-between}
 .conversation header {border-bottom:1px solid var(--line);padding-bottom:12px}
 .conversation header strong {flex:1;font-size:1.13rem}
@@ -188,7 +193,7 @@ dialog.circles-dialog[open]:has(.watch-banner) {position:relative;max-width:728p
 .universes .poster-rail,.universe-route .poster-rail {display:flex;gap:14px;overflow-x:auto;margin:0;padding:4px;scrollbar-width:none}
 .universes .poster-rail>button,.universe-route .poster-rail>button {position:relative;flex:0 0 min(280px,70vw);background:var(--raised);border-radius:16px;overflow:hidden;padding:0;white-space:normal;text-align:left}
 .universes .poster-rail>button .media-image,.universe-route .poster-rail .media-image {display:block;width:100%;aspect-ratio:16/9}
-.universes button>span:last-child {display:flex;align-items:center;gap:8px;position:absolute;inset:auto 0 0;padding:42px 12px 12px;background:linear-gradient(transparent,#070a0df7);font-weight:650;color:white}
+.universes>.poster-rail>button>span:last-child {display:flex;align-items:center;gap:8px;position:absolute;inset:auto 0 0;padding:42px 12px 12px;background:linear-gradient(transparent,#070a0df7);font-weight:650;color:white}
 .universes button small {margin-left:auto;white-space:nowrap}
 dialog.universe-route[open]{overflow:auto;width:min(1140px,96vw);max-width:96vw;padding:0 0 20px;background:var(--bg);border-radius:24px}
 .universe-hero {position:relative;display:grid;align-items:end;min-height:clamp(270px,44vh,490px);isolation:isolate;color:white}

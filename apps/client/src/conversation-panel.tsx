@@ -3,15 +3,15 @@ import { ArrowLeft, ArrowUp, AudioLines, ChevronRight, Mic, MicOff, ShieldCheck,
 import { invoke } from '@tauri-apps/api/core'
 import { DialogShell } from './dialog-shell'
 import { locale,t } from './i18n'
-import { availableModels,request,problem,type Model,type Connection,type Sharing } from './chatgpt'
+import { ChatLogin,availableModels,request,problem,type Model,type Connection,type Sharing } from './chatgpt'
 import { isAndroid } from './platform'
 import { profileContext,sections,suggestions } from './conversation'
 import { indexTitles,preferredVoice,spokenReply } from './conversation-replies'
 import { ConversationReply } from './conversation-reply'
 import type {Meta,UserState} from './types'
 
-export type ChatProps={state:UserState;scope:string;enriched:Meta[];items:Meta[];configure:()=>void;open:(m:Meta)=>void;search:(title:string)=>void}
-export function Conversation({state,scope,enriched,items,open,search,configure,close}:ChatProps&{close:()=>void}){
+export type ChatProps={state:UserState;scope:string;enriched:Meta[];items:Meta[];authorize:()=>Promise<boolean>;open:(m:Meta)=>void;search:(title:string)=>void}
+export function Conversation({state,scope,enriched,items,open,search,authorize,close}:ChatProps&{close:()=>void}){
   const [profile]=useState(()=>profileContext(state,enriched))
   const index=useMemo(()=>indexTitles(items),[items])
   const selectTitle=useCallback((title:string,meta?:Meta)=>{
@@ -186,20 +186,20 @@ export function Conversation({state,scope,enriched,items,open,search,configure,c
       <button className="secondary" onClick={back}>{t('Transcription')}</button><button className="icon" aria-label={t('Terminer')} onClick={close}><X/></button></div>
     </>:<>
       <section aria-live="polite">
-        {!lines.length&&<><h2>{t('Une idée pour ce soir ?')}</h2><p>{t('Suggestions pour')} {name}</p>
+        {login&&<ChatLogin scope={scope} authorize={authorize} onConnected={()=>retry(v=>v+1)}/>}
+        {!login&&!lines.length&&<><h2>{t('Une idée pour ce soir ?')}</h2><p>{t('Suggestions pour')} {name}</p>
           {suggestions(context ? profile.filter(r=>context.includes(r.description)) : profile).map(p=><button key={p.question} className="chat-prompt" onClick={()=>{write(p.question);field.current?.focus()}}>
             <span>{p.label&&<small>{p.label}</small>}{p.question}</span><ChevronRight/></button>)}</>}
         {lines.map((line,i)=>i%2?<ConversationReply key={i} text={line} index={index} select={selectTitle}/>:<p key={i} className="question">{line}</p>)}
         {pending&&<p role="status" className="chat-stream" aria-live="off">{stream.replace(/\*\*/g,'')||t('Un instant…')}</p>}
         {error&&<p role="alert">{error}</p>}
         {!model&&!login&&error&&<button className="secondary" onClick={()=>retry(v=>v+1)}>{t('Réessayer')}</button>}
-        {login&&<button className="primary" onClick={()=>{close();configure()}}>{t('Continuer avec ChatGPT')}</button>}
         <div ref={end}/></section>
-      <div className="chat-tools"><button disabled={pending||!model} onClick={()=>show('privacy')}><ShieldCheck size={16}/>{t('Données partagées')} {context?.length??0}</button>
+      {!login&&<><div className="chat-tools"><button disabled={pending||!model} onClick={()=>show('privacy')}><ShieldCheck size={16}/>{t('Données partagées')} {context?.length??0}</button>
         {!!models.length&&<select aria-label={t('Modèle')} value={model} disabled={pending} onChange={e=>select(e.target.value)}>{models.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>}</div>
       <form onSubmit={e=>{e.preventDefault();if(text.trim())start('send')}}><input ref={field} readOnly={pending} maxLength={1800} placeholder={t('Poser une question…')} aria-label={t('Poser une question…')} value={text} onChange={e=>write(e.target.value)}/>
       <button type="button" className="icon" disabled={!model||pending} aria-label={t('Mode vocal')} onClick={()=>start('voice')}><AudioLines/></button>
-      {text.trim()&&<button className="icon" aria-label={t('Envoyer')} disabled={!model||pending}><ArrowUp/></button>}</form>
+      {text.trim()&&<button className="icon" aria-label={t('Envoyer')} disabled={!model||pending}><ArrowUp/></button>}</form></>}
     </>}
   </DialogShell>
 }

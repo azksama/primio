@@ -185,18 +185,54 @@ class PlayerFlowTest {
         assertSame(full,TrackPolicy.subtitle(listOf(forced,full),"jpn","fra"))
         assertNull(TrackPolicy.subtitle(listOf(full),"fra","fra"))
     }
+    @Test fun chatSignInTargetsTheBrowserAndReturnsToPrimio() {
+        val uri = android.net.Uri.parse("https://auth.openai.com/")
+        val browser = signInBrowser(context,uri)
+        assertNotNull(browser.resolveActivity(context.packageManager))
+        if (browser.action != Intent.ACTION_CHOOSER) {
+            assertEquals(Intent.ACTION_VIEW,browser.action)
+            assertNotNull(browser.getPackage())
+            assertEquals(uri,browser.data)
+            assertTrue(browser.hasCategory(Intent.CATEGORY_BROWSABLE))
+        }
+        assertTrue(runCatching { signInBrowser(context,android.net.Uri.parse("https://example.invalid/")) }.isFailure)
+        val back = Intent(Intent.ACTION_VIEW,android.net.Uri.parse("primio://chatgpt-return"))
+            .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(context.packageName)
+        assertEquals(MainActivity::class.java.name,back.resolveActivity(context.packageManager)?.className)
+    }
+    private fun checkAction(label:String) {
+        waitUntil("Missing action: $label"){find(label)?.isLaidOut==true}
+        val item=find(label)!!
+        instrumentation.runOnMainSync {
+            val row=generateSequence(item){it.parent as? View}.first{it.isClickable}
+            val side=(48 * row.resources.displayMetrics.density).toInt()
+            assertTrue("Small touch target: $label",row.width >= side && row.height >= side)
+            assertTrue("No accessible label: $label",row.contentDescription?.contains(label)==true)
+            if(item is TextView)assertTrue("Text clipped: $label",item.layout.height<=item.height)
+        }
+    }
     @Test fun timerAndAudioDelayAreAccessibleDuringPlayback(){
         start(multiTrack=true)
         waitUntil("Player not ready"){playerState().optBoolean("loaded")}
         click("Audio et sous-titres")
         waitUntil("Missing file picker"){find("Ouvrir un fichier de sous-titres")!=null}
-        assertNotNull(find("Minuteur"))
+        listOf("Minuteur","Décalage audio","Ouvrir un fichier de sous-titres").forEach(::checkAction)
+        click("Minuteur")
+        listOf("Désactivé","Fin de la lecture","Après deux épisodes","15 min","30 min","60 min").forEach(::checkAction)
+        click("30 min")
+        val opts=PlayerActivity::class.java.getDeclaredField("options").apply{isAccessible=true}.get(activity) as JSONObject
+        waitUntil("Timer did not start"){opts.optJSONObject("sleepSession")?.optLong("until")?.let{it>System.currentTimeMillis()}==true}
+        click("Audio et sous-titres")
         click("Décalage audio")
+        listOf("− 50 ms","+ 50 ms","Réinitialiser").forEach(::checkAction)
         click("+ 50 ms")
         val options=PlayerActivity::class.java.getDeclaredField("options").apply{isAccessible=true}.get(activity) as JSONObject
         waitUntil("Shift not applied"){options.optInt("audioShift")==50}
         click("− 50 ms")
         waitUntil("Shift not reset"){options.optInt("audioShift")==0}
+        click("− 50 ms")
+        click("Réinitialiser")
+        waitUntil("Reset not applied"){options.optInt("audioShift")==0}
     }
     @Test fun timingAndStreamInfo(){
         start(next=false,tools=true)

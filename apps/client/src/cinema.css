@@ -405,7 +405,11 @@ dialog.quick-search {width:min(calc(100vw - 32px),590px);padding:12px;max-height
 }
 label.relay-option {display:flex;align-items:center;gap:12px;min-height:44px;overflow-wrap:anywhere}
 .relay-option input {width:19px;height:19px;accent-color:var(--accent);flex:none}
-.connected-service .chat-signin {border-radius:24px;background:white;color:#101114;padding-inline:20px}
+.chat-connect {display:flex;flex-wrap:wrap;gap:10px;align-items:center;min-width:0}
+.chat-connect p {width:100%;margin:0;line-height:1.55}
+.chat-connect button.secondary {width:auto;min-height:48px;max-width:100%;margin:0;white-space:normal;overflow-wrap:anywhere}
+.conversation .chat-connect .chat-signin {width:100%}
+.chat-connect .chat-signin {border-radius:24px;background:white;color:#101114;padding-inline:20px}
 /* Profile controls share the surfaces and focus states of the detail view. */
 .watch-controls {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .personal-score,.shuffle-episode.icon {display:inline-flex;align-items:center;justify-content:center;gap:8px;

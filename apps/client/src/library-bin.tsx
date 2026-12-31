@@ -84,6 +84,7 @@ export function LibraryBin({
     <>
       <button
         className="secondary bin-trigger"
+        aria-label={t('Corbeille')} title={t('Corbeille')} aria-haspopup="dialog"
         onClick={() => {
           error(false)
           void loadLocal<Deleted[]>('libraryBin', scope)
@@ -95,7 +96,7 @@ export function LibraryBin({
         }}
       >
         <Trash2 size={18} />
-        {t('Corbeille')}
+        <span>{t('Corbeille')}</span>
       </button>
       {rows && (
         <Dialog className="extension-sheet" title={t('Corbeille')} onClose={() => set(undefined)}>

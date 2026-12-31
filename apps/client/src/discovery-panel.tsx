@@ -230,8 +230,8 @@ export function SearchSuggestions({
             .slice(0,6),
         })
       }
-      void discoveryPool(request.addons, request.query, request.library, request.category,
-        request.choice, false, publish, undefined, controller.signal, 'search')
+      void discoveryPool(request.addons, request.query, request.choice === 'all' ? request.library : [], request.category,
+        request.choice, false, publish, undefined, controller.signal, 'search', request.criteria.genre)
         .then(publish, () => publish([]))
     }, 300)
     return () => { controller.abort(); clearTimeout(timer) }
@@ -239,11 +239,12 @@ export function SearchSuggestions({
   const choices = useMemo(() => {
     if (!open || !request.suggest) return []
     const items = result?.request === request ? result.items : []
-    const local = library.filter(m => fuzzyScore(m.name, query) > 0 && matchesDiscovery(m, request.criteria))
+    const source = request.choice === 'all' ? library : []
+    const local = source.filter(m => fuzzyScore(m.name, query) > 0 && matchesDiscovery(m, request.criteria))
     const titles = groupAnimeCards([...new Map([...local,...items].map(m => [m.type+':'+m.id,m])).values()]).slice(0,6)
-    const people = [...new Set([...library,...items].flatMap(m => [...(m.cast ?? []), ...(m.director ?? [])]))]
+    const people = [...new Set([...source,...items].flatMap(m => [...(m.cast ?? []), ...(m.director ?? [])]))]
       .filter(p => fuzzyScore(p,query) > 0).slice(0,3)
-    const lists = collections.filter(c => fuzzyScore(c.name,query) > 0).slice(0,3)
+    const lists = request.choice !== 'all' ? [] : collections.filter(c => fuzzyScore(c.name,query) > 0).slice(0,3)
     return [
       ...titles.map(m => ({ id:'title-'+m.type+'-'+m.id, name:m.name,
         label:t(matchesCategory(m, 'anime') ? 'Anime' : m.type === 'movie' ? 'Film' : 'Série'),
@@ -280,9 +281,10 @@ export function SearchSuggestions({
             e.preventDefault()
             e.stopPropagation()
             setOpen(false)
-          } else if (e.key === 'Enter' && active >= 0) {
+          } else if (e.key === 'Enter') {
             e.preventDefault()
-            choose(active)
+            if (active >= 0) choose(active)
+            else setOpen(false)
           } else if (['ArrowDown', 'ArrowUp'].includes(e.key) && !document.documentElement.classList.contains('tv-mode')) {
             if (!open) { setOpen(true); return }
             if (!choices.length) return
@@ -351,18 +353,19 @@ export function UniversalSearch({
     setMatches([])
     const controller=new AbortController()
     void (async () => {
+      const local = choice === 'all' ? library : []
       const preview = (items: Meta[]) => {
         if (!active || parsed.similar) return
-        const titles = [...new Map([...library, ...items].map(m => [m.type+':'+m.id,m])).values()]
+        const titles = [...new Map([...local, ...items].map(m => [m.type+':'+m.id,m])).values()]
           .filter(m => !parsed.query || fuzzyScore(m.name, parsed.query) > 0)
         if (titles.length) setMatches(titles)
       }
       preview([])
-      let pool = await discoveryPool(addons, parsed.query, library, combined.type, choice, false, preview, undefined, controller.signal, 'search')
+      let pool = await discoveryPool(addons, parsed.query, local, combined.type, choice, true, preview, undefined, controller.signal, 'search', combined.genre)
       if (!active) return
       const seeds = pool.filter((m) => fuzzyScore(m.name, parsed.query) > 0).slice(0, 3)
       if (parsed.similar || (parsed.query && !pool.some((m) => fuzzyScore(m.name, parsed.query) > 0)))
-        pool = [...pool, ...(await discoveryPool(addons, '', [], combined.type, choice, false, undefined, undefined, controller.signal))]
+        pool = [...pool, ...(await discoveryPool(addons, '', [], combined.type, choice, false, undefined, undefined, controller.signal, 'search', combined.genre))]
       if (!active) return
       preview(pool)
       pool = await enrichDiscovery(addons, pool, 36, () => active, false, controller.signal, preview)
@@ -395,7 +398,7 @@ export function UniversalSearch({
     return () => {
       active = false;controller.abort()
     }
-  }, [query, addons, library, combined.type, choice])
+  }, [query, addons, library, combined.type, combined.genre, choice])
   return (
     <>
       <p className="muted">
@@ -404,10 +407,10 @@ export function UniversalSearch({
       {Object.keys(combined).length > 0 && (
         <p className="search-criteria">
           {[
-            combined.type,
+            combined.type && t(combined.type === 'movie' ? 'Films' : combined.type === 'series' ? 'Séries' : 'Animes'),
             combined.genre && genreLabel(combined.genre),
             combined.country,
-            combined.from && `${combined.from}–${combined.to ?? '…'}`,
+            (combined.from || combined.to) && `${combined.from ?? '…'}–${combined.to ?? '…'}`,
             combined.rating && `≥ ${combined.rating}`,
             combined.minutes && `≤ ${combined.minutes} min`,
           ]
@@ -417,7 +420,7 @@ export function UniversalSearch({
       )}
       {busy && !items.length ? (
         <p role="status">{t('Recherche…')}</p>
-      ) : error ? (
+      ) : error && !items.length ? (
         <p role="alert">{t('Impossible de charger les catalogues. Réessayez.')}</p>
       ) : items.length ? (
         (['movie', 'series', 'anime'] as const).map((type) => {

@@ -74,9 +74,10 @@ export function Universes({state,pool,plugins,open,play,follow}:{state:UserState
         <button className="icon" aria-label={t('Fermer')} onClick={()=>select('')}><X/></button>
         <div><small>{t('UNIVERS')}</small><h2>{group.name}</h2><p>{next.description}</p>
           <div className="universe-actions"><button className="primary" onClick={()=>{select('');play(next)}}><Play size={16} fill="currentColor"/>{t(current.status==='watching'?'Reprendre':'Regarder')} · {next.name}</button>
-          <button className="secondary" aria-pressed={subscribed} onClick={()=>follow(id)}>{subscribed?<Check/>:<BookMarked/>}{t(subscribed?'Suivi':'Suivre')}</button></div></div>
+          <button className="secondary" aria-pressed={subscribed} onClick={()=>follow(id)}>{subscribed?<Check/>:<BookMarked/>}{t(subscribed?'Suivi':'Suivre')}</button>
+          <QueueButton items={order.map(({m})=>m)} close={()=>select('')}/>
+          </div></div>
       </div>
-      <QueueButton items={items} close={()=>select('')}/>
       <div className="route-bar"><strong>{t('Parcours')}</strong><span>{order.filter(v=>v.status==='completed').length} / {items.length} {t('terminés')}{total>0&&' · '+total+' min '+t('restantes')}</span>
         {group.ordered?<button className="secondary" onClick={()=>sort(!release)}>{t(release?'Ordre de sortie':'Ordre du plugin')}<ChevronRight/></button>:<small>{t('Ordre de sortie')}</small>}</div>
       <div className="poster-rail">{order.map(({m,status},i)=><button key={collectionKey(m)} aria-current={m===next} onClick={()=>{select('');open(m)}}>

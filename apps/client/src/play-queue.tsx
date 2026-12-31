@@ -26,9 +26,9 @@ export function QueueButton({ items, close }: { items: Meta[]; close?: () => voi
   }
   return (
     <>
-      <button type="button" className="secondary queue-start" onClick={() => set(movies)}>
+      <button type="button" className="secondary queue-start" aria-haspopup="dialog" aria-label={t('Lire à la suite')} title={t('Lire à la suite')} onClick={() => set(movies)}>
         <Play size={16} />
-        {t('Lire à la suite')}
+        <span>{t('Lire à la suite')}</span>
       </button>
       {queue && (
         <DialogShell

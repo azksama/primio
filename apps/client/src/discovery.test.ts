@@ -3,6 +3,7 @@ import {
   affinity,
   durationMinutes,
   discoveryPool,
+  discoveryTargets,
   fuzzyScore,
   matchesDiscovery,
   parseDiscoveryQuery,
@@ -37,6 +38,34 @@ describe('discovery', () => {
     const result = await discoveryPool([addon], 'result', [], 'all')
     expect(result.map(meta => meta.type)).toEqual(types)
     expect(result.find(meta => meta.type === 'anime')).toMatchObject({ id: 'anime-result', category: 'anime' })
+  })
+  it('queries each installed provider, maps genre aliases and keeps explicit selections isolated', async () => {
+    const source = (id: string, count: number, genre?: string): Addon => ({
+      url: 'https://' + id + '.invalid/manifest.json', enabled: true,
+      manifest: { id, name: id, version: '1', types: ['movie'], resources: ['catalog'],
+        catalogs: Array.from({length: count}, (_,i) => ({
+          type:'movie', id: 'list'+i,
+          extra:[{name:'search'}, ...genre ? [{name:'genre', options:[genre], isRequired:true}] : []],
+        })) },
+    })
+    const addons = [source('cinemeta',3,'Comedy'), source('second',1,'Comédie'),source('local',1),
+      {...source('disabled',1),enabled:false},source('drama',1,'Drama')]
+    const calls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      calls.push(decodeURIComponent(url))
+      const id = new URL(url).hostname
+      return new Response(JSON.stringify({ metas: [{ type:'movie', name:'Film', id, genres:['Comedy'] }] }))
+    }))
+    const results = await discoveryPool(addons,'film',[],'movie','all',true,undefined,undefined,undefined,'search','Comedy')
+    expect(results.map(m=>m.id)).toEqual(['cinemeta.invalid','second.invalid','local.invalid'])
+    expect(calls.some(u=>u.includes('second.invalid') && u.includes('genre=Comédie'))).toBe(true)
+    expect(calls.find(u=>u.includes('local.invalid'))).not.toContain('genre=')
+    expect(calls).toHaveLength(5)
+    expect(discoveryTargets(addons,['movie'],'all','','Comedy',true).map(t=>t.addon.manifest.id))
+      .toEqual(['cinemeta','cinemeta','second','local'])
+    expect(discoveryTargets(addons,['movie'],addons[1].url+'|movie|list0','','Comedy',true))
+      .toMatchObject([{genre:'Comédie',addon:addons[1]}])
+    expect(discoveryTargets(addons,['movie'],'all','','',true)).toMatchObject([{addon:addons[2]}])
   })
   it('combines natural Japanese 90s SF criteria', () => {
     const parsed = parseDiscoveryQuery('films de SF japonais des années 90')

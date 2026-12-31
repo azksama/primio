@@ -13,7 +13,21 @@ import app.tauri.plugin.Invoke
 @InvokeArg class NotificationArgs { var request:Boolean=false }
 @InvokeArg class AuthArgs { var register:Boolean=false;var success:Boolean=false;var message:String="" }
 @InvokeArg class StoreArgs { var key:String=""; var value:String="" }
-@InvokeArg class LinkArgs { var url:String="" }
+@InvokeArg class LinkArgs { var url:String="";var browser:Boolean=false }
+
+// Resolve a neutral HTTPS address so a domain-specific app link cannot take
+// over sign-in. Only the chosen browser receives the authorization request.
+internal fun signInBrowser(context:android.content.Context,uri:Uri):Intent {
+ require(uri.scheme=="https" && uri.host=="auth.openai.com")
+ val probe=Intent(Intent.ACTION_VIEW,Uri.parse("https://browser.invalid/")).addCategory(Intent.CATEGORY_BROWSABLE)
+ val pm=context.packageManager
+ val flags=android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+ val preferred=pm.resolveActivity(probe,flags)?.activityInfo?.packageName
+ val browsers=pm.queryIntentActivities(probe,flags).map{it.activityInfo.packageName}.distinct()
+ val choices=browsers.map{Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(it)}
+ return choices.find{it.`package`==preferred} ?: choices.singleOrNull()
+   ?: Intent.createChooser(choices.first(),null).putExtra(Intent.EXTRA_INITIAL_INTENTS,choices.drop(1).toTypedArray())
+}
 @InvokeArg class PlayArgs {
  var playerExtra:String="{}"
  var progressContext:String="{}"
@@ -108,7 +122,8 @@ class PrimioPlugin(private val activity:Activity):Plugin(activity) {
   val args=invoke.parseArgs(LinkArgs::class.java)
   activity.runOnUiThread {try{
    require(Uri.parse(args.url).scheme=="https")
-   activity.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(args.url)).addCategory(Intent.CATEGORY_BROWSABLE))
+   val uri=Uri.parse(args.url)
+   activity.startActivity(if(args.browser) signInBrowser(activity,uri) else Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE))
    invoke.resolve()
   }catch(e:Exception){invoke.reject("Aucun navigateur disponible.")}}
  }

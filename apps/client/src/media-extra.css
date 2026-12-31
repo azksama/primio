@@ -11,17 +11,104 @@
   gap: 12px;
 }
 .cinema .page-head .live-entry {
-  margin-inline-start: 18px;
-  min-height: 44px;
+  width: auto;
+  margin: 0;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 24px;
+  gap: 8px;
   font-size: 15px;
-  flex-shrink: 0;
+  flex: none;
 }
-.cinema .queue-start {
-  min-height: 44px;
+.cinema .page-head:has(.live-entry) {
+  flex-wrap: wrap;
+}
+.cinema .queue-start,
+.cinema .library-subhead .bin-trigger {
   width: fit-content;
-  margin: 10px 0 18px;
-  font-size: 0.95rem;
-  padding-inline: 18px;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  gap: 8px;
+  border-radius: 24px;
+  color: var(--text);
+  font-size: 0.9rem;
+  margin: 0;
+  flex: none;
+}
+.cinema .library-subhead {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cinema .library-subhead > button.icon {
+  width: 44px;
+  min-width: 44px;
+  height: 48px;
+}
+.cinema .library-subhead h2 {
+  margin-inline-end: auto;
+}
+.lumio-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lumio-page .lumio-actions .lumio-lines {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+}
+.lumio-actions:not(:empty),
+.cinema .lumio-page :not(.lumio-actions) > .queue-start {
+  margin-bottom: 18px;
+}
+.cinema .settings-content .media-backup-open {
+  margin-bottom: 0;
+}
+.cinema .simkl-settings .collection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.cinema .simkl-settings .collection-actions button {
+  min-height: 48px;
+  margin: 0;
+  width: auto;
+  max-width: 100%;
+  flex: 1 1 max-content;
+  white-space: normal;
+  overflow-wrap: break-word;
+  padding-inline: 14px;
+}
+@media (max-width: 540px) {
+  .cinema .library-subhead .queue-start {
+    padding-inline: 10px;
+    font-size: 13px;
+    gap: 5px;
+  }
+  .cinema .library-subhead .bin-trigger {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+    background: transparent;
+  }
+  .library-subhead .bin-trigger span {
+    display: none;
+  }
+}
+@media (max-width: 379px) {
+  .cinema .page-head .live-entry,
+  .cinema .library-subhead .queue-start,
+  .cinema .lumio-actions .lumio-lines + .queue-start {
+    width: 48px;
+    padding: 0;
+    justify-content: center;
+  }
+  .live-entry span,
+  .library-subhead .queue-start span,
+  .lumio-lines + .queue-start span {
+    display: none;
+  }
 }
 :is(.live-tv, .movie-queue, .live-menu, .live-detail, .media-extra) button {
   touch-action: manipulation;
@@ -29,7 +116,7 @@
   min-height: 44px;
 }
 :is(.live-tv, .movie-queue, .live-menu, .live-detail, .media-extra) button:active:not(:disabled) {
-  background-color: #ffffff20;
+  filter: brightness(0.84);
 }
 dialog:is(.media-extra, .movie-queue, .live-detail, .live-menu, .live-confirm) {
   width: min(510px, 94vw);
@@ -68,7 +155,9 @@ dialog:is(.media-extra, .movie-queue, .live-detail, .live-menu, .live-confirm) {
 .media-extra .collection-actions button {
   margin: 0;
   min-width: 110px;
-  flex: 1;
+  max-width: 100%;
+  white-space: normal;
+  flex: 1 1 max-content;
 }
 .simkl-pin {
   display: block;
@@ -413,14 +502,9 @@ dialog.live-detail > .primary {
     width: 100%;
   }
   .movie-queue li {
-    gap: 3px;
+    gap: 6px;
   }
   .movie-queue li small {
-    margin-inline-end: 7px;
-  }
-  .cinema .page-head .live-entry {
-    margin-inline-start: 12px;
-    gap: 7px;
-    padding: 0 14px;
+    display: none;
   }
 }

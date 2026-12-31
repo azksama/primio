@@ -1492,7 +1492,7 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
  private fun audioShift(){
   val d=PrimioSheet(this,tr("Décalage audio"),true)
   d.backTo{tracks()}
-  val label=text("",23f).apply{gravity=Gravity.CENTER}
+  val label=text("",23f).apply{gravity=Gravity.CENTER;accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE}
   fun change(delta:Int){
    val ms=if(delta==0)0 else (options.optInt("audioShift")+delta).coerceIn(-10000,10000)
    options.put("audioShift",ms)
@@ -1500,8 +1500,8 @@ class PlayerActivity:ComponentActivity(),SurfaceHolder.Callback,PrimioThemeOwner
    label.text="$ms ms"
   }
   label.text=options.optInt("audioShift").toString()+" ms";d.content.addView(label)
-  for(delta in listOf(-50,50))d.content.addView(d.row((if(delta<0)"− 50 ms" else "+ 50 ms")){change(delta)})
-  d.content.addView(d.row(tr("Réinitialiser")){change(0)})
+  for(delta in listOf(-50,50))d.option(if(delta<0)"− 50 ms" else "+ 50 ms"){change(delta)}
+  d.option(tr("Réinitialiser")){change(0)}
   showPlayerSheet(d)
  }
  private fun pickSubtitle(){

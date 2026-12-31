@@ -144,7 +144,7 @@ import {
   matchesCategory,
   isAnime,
 } from './preferences'
-import { catalogTargets } from './catalog-pager'
+import { catalogTargets, explorerTargets } from './catalog-pager'
 import {
   findProgress,
   isWatched,
@@ -795,6 +795,7 @@ export default function App() {
     const receive = (urls: string[]) => {
       if (!disposed && urls[0]) {
         if (urls[0] === 'primio://notifications') setTab('notifications')
+        else if (urls[0] === 'primio://chatgpt-return') window.dispatchEvent(new Event('primio:chatgpt-return'))
         else setPendingLink(urls[0])
       }
     }
@@ -2505,7 +2506,7 @@ export default function App() {
       </h1>
       {more}
       {title===t('Explorer')&&tab==='explore'&&family.loaded&&!family.limit&&!guest&&
-        <button className="secondary live-entry" onClick={()=>navigate('direct')}><TvMinimalPlay size={18}/>{t('Direct')}</button>}
+        <button className="secondary live-entry" aria-label={t('Direct')} title={t('Direct')} onClick={()=>navigate('direct')}><TvMinimalPlay size={19}/><span>{t('Direct')}</span></button>}
       {library && (
           <div className="library-header-actions">
           <button className="icon" aria-label={t('Historique')} title={t('Historique')} onClick={() => navigate('history')}>
@@ -3028,7 +3029,7 @@ export default function App() {
         ) : !searching && (
           <CatalogFeed
             key={JSON.stringify([playbackScope, language, animeFilter, kind, catalogChoice, genre, searchQuery, catalogAddons])}
-            targets={catalogTargets(
+            targets={explorerTargets(
               catalogAddons,
               kind,
               catalogChoice,
@@ -3534,6 +3535,7 @@ export default function App() {
                 }}
               />
               <div className="section-head library-subhead"><h2>{t('Mes titres')}</h2>
+                {!selectingLibrary&&<QueueButton items={visibleLibrary}/>}
                 <LibraryBin key={'LibraryBin:'+playbackScope} scope={playbackScope} state={state} change={setState}/>
                 <button className="icon" aria-label={t('Filtres')} aria-expanded={libraryTools} onClick={() => setLibraryTools(open => !open)}><SlidersHorizontal /></button>
               </div>
@@ -3632,7 +3634,6 @@ export default function App() {
                 }
               />
               </div>
-              {!selectingLibrary&&<QueueButton items={visibleLibrary}/>}
               {visibleLibrary.length ? (
                 <ProgressiveList
                   key={state.activeProfileId + libraryFilter + collectionId}
@@ -3984,7 +3985,7 @@ export default function App() {
       {unlocked && !tv && isTauri() && !['direct','settings','options','integrations','player','subtitles','diagnostics','account','addons','plugins','downloads','history'].includes(page) &&
         !dockOpen && quickSearch === null && !sourceTarget && !invitation && !circles && !authOpen &&
         <ChatButton key={'conversation:'+playbackScope} state={state} scope={playbackScope} enriched={libraryMetas}
-          items={searchItems} open={m=>void details(m)} search={setQuickSearch} configure={()=>navigate('integrations')}/>}
+          items={searchItems} open={m=>void details(m)} search={setQuickSearch} authorize={family.authorize}/>}
       {unlocked && token && !expired && boundCircle && !circles && !sourceTarget && !invitation && !playback &&
         <CircleSession key={boundCircle.id} room={boundCircle} token={token} detach={bindCircle}
           open={()=>showCircles()} join={code=>setInvitation({code})}/>}

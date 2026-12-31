@@ -1,6 +1,6 @@
 import type { Addon, Meta } from './types'
 import { catalog, metadata, mergeMetadata } from './addons'
-import { catalogTargets } from './catalog-pager'
+import { catalogTargets, explorerTargets, type CatalogTarget } from './catalog-pager'
 import { matchesCategory } from './preferences'
 import { canonicalGenre } from './genres'
 
@@ -197,6 +197,34 @@ export function affinity(candidate: Meta, seeds: Meta[], mood = 'similar') {
   }
   return { score, reasons: [...new Set(reasons)] }
 }
+// Keep speculative shelves small. An explicit search gets a first pass over
+// every enabled provider, including those installed after large catalog bundles.
+export function discoveryTargets(
+  addons: Addon[], types: string[], choice: string, query: string, genre: string, search: boolean,
+) {
+  const seen = new Set<string>()
+  const targets: CatalogTarget[] = []
+  for (const kind of types) {
+    const rows = search
+      ? explorerTargets(addons, kind, choice, query, kind === 'anime', genre)
+      : catalogTargets(addons, kind, choice, query, kind === 'anime').slice(0, 2)
+    const counts = new Map<string, number>()
+    for (const row of rows) {
+      const { addon, catalog, genre: facet } = row
+      const key = JSON.stringify([addon.url, catalog.type, catalog.id, facet])
+      if (seen.has(key)) continue
+      const count = counts.get(addon.url) ?? 0
+      // Browsable bundles can contain thousands of shelves. The catalogue
+      // selector still addresses any one of them directly.
+      if (search && !query && count >= 2) continue
+      seen.add(key)
+      counts.set(addon.url, count + 1)
+      targets.push(row)
+    }
+  }
+  return targets
+}
+
 export async function discoveryPool(
   addons: Addon[],
   query = '',
@@ -208,14 +236,28 @@ export async function discoveryPool(
   onComplete?: () => void,
   signal?: AbortSignal,
   lane?: import('./addon-queue').Lane,
+  genre = '',
 ): Promise<Meta[]> {
   const types = type && type !== 'all' ? [type] : ['movie', 'series', 'anime']
-  const targets = types.flatMap((kind) =>
-    catalogTargets(addons, kind, choice, query, kind === 'anime', '').slice(0, 2),
-  )
-  // Home shelves need only the first paint. A title search may have no match
-  // in the first response, so publish subsequent pages in provider order too.
+  const search = lane === 'search' || !!query
+  const targets = discoveryTargets(addons, types, choice, query, genre, search)
   const pages: Meta[][] = []
+  // Distribute the finite metadata budget over providers, preserving the
+  // manifest order within each round. Home shelves keep their original order.
+  function combine(pages: Meta[][]) {
+    if (!search) return pages.flat()
+    const result = new Map<string, Meta>()
+    for (let i = 0; i < 100; i++) {
+      for (const page of pages) {
+        const item = page?.[i]
+        if (!item) continue
+        const key = item.type + ':' + item.id
+        const existing = result.get(key)
+        result.set(key, existing ? mergeMetadata(existing, item) : item)
+      }
+    }
+    return [...result.values()]
+  }
   const results = await Promise.allSettled(
     targets.map(async (target) =>
       (
@@ -229,27 +271,39 @@ export async function discoveryPool(
         )
       )
         .slice(0, 100)
-        .map((m) => (target.anime ? { ...m, category: 'anime' as const } : m)),
+        .map(m => {
+          const card = target.anime ? { ...m, category: 'anime' as const } : m
+          return genre && target.genre && !card.genres?.length
+            ? { ...card, genres: [target.genre] } : card
+        }),
     ).map(async (request, index) => {
       const items = await request
-      if (preview && (query || !pages.length) && items.length) {
+      if (preview && (search || !pages.length) && items.length) {
         pages[index] = items
-        preview(pages.flat())
+        preview(combine(pages))
       }
       return items
     }
     ),
   )
-  const map = new Map(seeds.map((m) => [`${m.type}:${m.id}`, m]))
+  const map = new Map<string, Meta>()
+  if (!search) {
+    for (const m of seeds) map.set(m.type + ':' + m.id, m)
+  }
   if (onComplete && targets.length && results.every(r => r.status === 'fulfilled')) onComplete()
   if (requireSuccess && targets.length && results.every(r => r.status === 'rejected'))
     throw Error('Catalog providers unavailable')
-  results.forEach((result) => {
-    if (result.status === 'fulfilled')
-      result.value.forEach((m) =>
-        map.set(`${m.type}:${m.id}`, { ...map.get(`${m.type}:${m.id}`), ...m }),
-      )
-  })
+  for (const m of combine(results.map(result => result.status === 'fulfilled' ? result.value : []))) {
+    const key = m.type + ':' + m.id
+    map.set(key, search ? m : { ...map.get(key), ...m })
+  }
+  if (search) {
+    for (const m of seeds) {
+      const key = m.type + ':' + m.id
+      const existing = map.get(key)
+      map.set(key, existing ? mergeMetadata(existing, m) : m)
+    }
+  }
   return [...map.values()]
 }
 export async function enrichDiscovery(addons: Addon[], pool: Meta[], limit = 36, active = () => true, verifyOrigin = false, signal?: AbortSignal, update?: (items: Meta[]) => void) {

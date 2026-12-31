@@ -497,6 +497,10 @@ html.native-android:not(.tv-mode) .live-main .page-head {
 html.native-android:not(.tv-mode) .live-main .live-tv {padding-top:10px}
 html.native-android:not(.tv-mode) .feature-detail {--nav:0px}
 html.native-android:not(.tv-mode) .feature-detail .detail-toolbar {z-index:2}
+html.native-android:not(.tv-mode) .feature-detail[data-tablet] .detail-copy {
+  /* 10px above Back, 44px target and 38px clear before the title. */
+  padding-top:calc(var(--inset) + var(--bar) + 92px);
+}
 
 /* Keep Back in the Android artwork. The two rows below use the PC controls. */
 .feature-detail[data-tablet] .detail-toolbar .back-button {margin-right:auto}

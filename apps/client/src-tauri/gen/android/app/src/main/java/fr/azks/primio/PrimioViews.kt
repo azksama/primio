@@ -113,13 +113,15 @@ class PrimioSheet(context:Context,title:String,private val lateral:Boolean=false
   content.addView(View(context).apply{setBackgroundColor(0x2bffffff)},LinearLayout.LayoutParams(-1,1.dp))
   val line=LinearLayout(context).apply{
    gravity=Gravity.CENTER_VERTICAL;isFocusable=true;background=PrimioStyle.bare(context);setOnClickListener{action()}
-   setPadding(6.dp,0,6.dp,0)
+   minimumHeight=48.dp
+   contentDescription=listOf(label,value).filter{it.isNotBlank()}.joinToString(", ")
+   setPadding(6.dp,6.dp,6.dp,6.dp)
   }
   line.addView(ImageView(context).apply{setImageDrawable(PrimioIconDrawable(context,symbol))},LinearLayout.LayoutParams(18.dp,18.dp))
   line.addView(PrimioStyle.text(context,label,14f),LinearLayout.LayoutParams(0,-2,1f).apply{leftMargin=10.dp})
   line.addView(PrimioStyle.text(context,value,14f).apply{setTextColor(0xffcccccc.toInt())})
   line.addView(ImageView(context).apply{setImageDrawable(PrimioIconDrawable(context,"next"))},LinearLayout.LayoutParams(16.dp,16.dp).apply{leftMargin=10.dp})
-  content.addView(line,LinearLayout.LayoutParams(-1,48.dp))
+  content.addView(line,LinearLayout.LayoutParams(-1,-2))
  }
  override fun onStop(){if(docked)player?.panelBlur(false);super.onStop()}
  override fun onStart(){

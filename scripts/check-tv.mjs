@@ -1,9 +1,28 @@
 import assert from 'node:assert/strict'
+import { expect } from '../apps/client/node_modules/@playwright/test/index.mjs'
 import { withLocalClient } from './fixtures/benchmark.mjs'
 
 // This is a D-pad UI fixture, not a check of the Android launcher or the device decoder.
 await withLocalClient(async ({ url, newPage }) => {
   if (process.env.PRIMIO_ANDROID_QA_BUNDLE === '1') {
+    for (const width of [960,1920]) {
+      const {page,errors}=await newPage({viewport:{width,height:width*9/16}}, {tv:true,language:'fr'})
+      page.setDefaultTimeout(5200)
+      await page.goto(url)
+      await page.locator('.tv-rail [aria-label="Réglages"]').press('Enter')
+      await page.locator('.settings-link[aria-label^="Options Apparence"]').first().press('Enter')
+      const toggle=page.getByRole('switch',{name:/épisodes suivants sur l’accueil Android TV/})
+      await expect(toggle).toHaveAttribute('aria-checked','false')
+      await toggle.press('Enter')
+      await expect(toggle).toHaveAttribute('aria-checked','true')
+      await expect(toggle).toBeInViewport()
+      if (process.env.PRIMIO_MEDIA_QA) await page.screenshot({path:process.env.PRIMIO_MEDIA_QA+'/television-'+width+'.png'})
+      await toggle.press('Enter')
+      await expect(toggle).toHaveAttribute('aria-checked','false')
+      assert.deepEqual(errors,[])
+      await page.close()
+      console.log('TV resume toggle OK',width)
+    }
     // The Android build flag takes precedence over a tablet's desktop user agent.
     for (const [width, height, portrait, landscape] of [[360,800,3,3],[599,960,3,3],[600,960,4,5],[800,1280,4,5],[1024,1366,4,5]]) {
       const {page,errors}=await newPage({viewport:{width,height},hasTouch:true})

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { expect } from '../apps/client/node_modules/@playwright/test/index.mjs'
+import { checkControls } from './fixtures/controls.mjs'
 import { withLocalClient } from './fixtures/benchmark.mjs'
 import { goTo } from './fixtures/navigation.mjs'
 
@@ -157,6 +159,9 @@ await withLocalClient(async ({ url, newPage }) => {
     await netflix.click()
     const cards = collection.locator('.poster')
     await cards.nth(1).waitFor()
+    await checkControls(collection.locator('.lumio-actions .queue-start'))
+    await collection.locator('.lumio-actions .queue-start').click()
+    await page.locator('.movie-queue header button').click()
     await cards.nth(1).locator('img[src="/avatars/02.jpg"]').waitFor()
     await cards.first().locator('.image-ready').waitFor()
     await cards.nth(2).locator('img.image-ready[src*="live.metahub.space"]').waitFor()
@@ -229,6 +234,12 @@ await withLocalClient(async ({ url, newPage }) => {
     const universe = page.locator('.universes').getByRole('button', { name: /Voyages/ })
     await universe.click()
     await page.locator('dialog.universe-route').waitFor()
+    const actions = page.locator('.universe-actions')
+    await checkControls(actions.locator('button'))
+    await actions.locator('.queue-start').click()
+    await expect(page.locator('.movie-queue li')).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('dialog.universe-route')).toBeVisible()
     await page.keyboard.press('Escape')
     assert.deepEqual(errors, [])
     console.log('OK', width, 'Lumio, covers, navigation, keyboard, anime, universes')

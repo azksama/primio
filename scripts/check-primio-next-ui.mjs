@@ -1,15 +1,25 @@
 import { createRequire } from 'node:module'
 import { mkdir } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { prepareDiscoveryFixtures } from './fixtures/discovery.mjs'
 
 const require = createRequire(new URL('../apps/client/package.json', import.meta.url))
 const { chromium, expect } = require('@playwright/test')
-const output = fileURLToPath(new URL('../.impeccable/review/next/', import.meta.url))
+const output = process.env.PRIMIO_MEDIA_QA ? process.env.PRIMIO_MEDIA_QA + '/' : fileURLToPath(new URL('../.impeccable/review/next/', import.meta.url))
 await mkdir(output, { recursive:true })
 const browser = await chromium.launch({headless:true})
+let server
 try {
-  for (const width of [390,1440]) {
+  if (!process.env.PRIMIO_UI_URL) {
+    const { preview } = await import(pathToFileURL(require.resolve('vite')))
+    server = await preview({
+      root:resolve('apps/client'),configFile:false,
+      ...(process.env.PRIMIO_BENCHMARK_DIST ? {build:{outDir:resolve(process.env.PRIMIO_BENCHMARK_DIST)}} : {}),
+      preview:{host:'127.0.0.1',port:0},
+    })
+  }
+  for (const width of process.env.PRIMIO_ANDROID_QA_BUNDLE==='1' ? [390] : [390,1440]) {
     const mobile = width === 390
     const page = await browser.newPage({ viewport:{ width,height:mobile ? 844 : 900 }, hasTouch:mobile,
       userAgent:mobile?'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36':undefined })
@@ -58,7 +68,7 @@ try {
         return original(command,args)
       }
     })
-    await page.goto(process.env.PRIMIO_UI_URL??'http://127.0.0.1:9477',{waitUntil:'domcontentloaded'})
+    await page.goto(process.env.PRIMIO_UI_URL ?? server.resolvedUrls.local[0],{waitUntil:'domcontentloaded'})
     const launch=page.locator('.conversation-launch')
     await expect(launch).toBeVisible()
     const capture=async name=>page.screenshot({path:output+width+'-'+name+'.png'})
@@ -206,4 +216,4 @@ try {
     console.log('Conversation, privacy, voice and network error checked at '+width)
     await page.close()
   }
-} finally { await browser.close() }
+} finally { await browser.close(); await server?.close() }

@@ -357,6 +357,12 @@ class PlayerFlowTest {
     }
     @Test fun segmentWarningsPrecedeStartAndFollowPausedVideo() {
         for((kind,label) in listOf("intro" to "Passer l’intro","recap" to "Passer le récap","outro" to "Passer le générique")){
+            // WindowInspector also sees the outgoing activity. Finish that
+            // case before looking up the pause button in the next window.
+            activity?.let { previous ->
+                instrumentation.runOnMainSync { previous.finish() }
+                waitUntil("Previous segment player did not close") { previous.isDestroyed }
+            }
             start(position=7.5,next=false,intro=true,segmentKind=kind)
             waitUntil("Missing player controls"){find("Lecture ou pause")!=null}
             click("Lecture ou pause")
@@ -553,7 +559,11 @@ class PlayerFlowTest {
         start(position = 8.0, automatic = true, outro = true)
         waitForNext()
         assertTrue(journal().getBoolean("autoPlay"))
-        assertTrue(activity!!.isFinishing)
+        // requestEpisode writes the journal just before calling finish().
+        // Check the activity after that main-thread callback returns.
+        var finishing = false
+        instrumentation.runOnMainSync { finishing = activity!!.isFinishing }
+        assertTrue("Automatic outro did not close the player", finishing)
     }
 
     @Test fun endOfFileAutomaticallyRequestsNextEpisode() {
